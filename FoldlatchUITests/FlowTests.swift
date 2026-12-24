@@ -355,7 +355,7 @@ import XCTest
     func testChatSending() {
         chat(["-showall"]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("ping"); app.buttons["Send"].tap(); wait(app.staticTexts["pong"], 15); wait(app.staticTexts["Seen"], 15)
         app.staticTexts["pong"].press(forDuration: 0.8); wait(app.buttons["React with ❤️"]); shot("c10-marks"); app.buttons["React with ❤️"].tap(); sleep(1)
-        app.buttons["Stickers"].tap(); wait(app.buttons["sticker-heart"]); sleep(1); shot("c11-stickers"); app.buttons["sticker-heart"].tap(); sleep(2)
+        app.buttons["Stickers"].tap(); wait(app.buttons["Folded"]).tap(); wait(app.buttons["sticker-heart"]); sleep(1); shot("c11-stickers"); app.buttons["sticker-heart"].tap(); sleep(2)
         app.buttons["Share something"].tap(); wait(app.buttons["From your vault"]).tap(); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); wait(p.element(boundBy: 1), 15).tap(); app.buttons["Next"].tap(); wait(app.buttons["way-once"], 15); sleep(1); shot("c12-send")
         app.buttons["way-keep"].tap(); sleep(1); shot("c13-keep"); app.buttons["way-brief"].tap(); app.buttons["Send to Ana"].tap(); wait(app.alerts["A second camera always works"]); shot("c14-honest"); app.buttons["I understand"].tap(); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Opened'")).firstMatch, 30); sleep(1); shot("c15-sent")
         box.tap(); box.typeText("record on"); app.buttons["Send"].tap(); wait(app.descendants(matching: .any)["recording-banner"], 15); sleep(1); shot("c16-recording")
@@ -372,9 +372,10 @@ import XCTest
     }
     /// From an empty list to a first chat, with the rules, the code and the question who it is.
     func testChatBeginning() {
-        chat(["-showall", "-chatempty"]); wait(app.staticTexts["Talk to one person, privately"]); sleep(1); shot("c30-empty"); app.buttons["Invite someone"].tap(); wait(app.buttons["I agree"]); shot("c31-rules"); app.buttons["I agree"].tap(); wait(app.descendants(matching: .any)["invite-code"], 15); shot("c32-invite"); wait(app.staticTexts["Ana answered"], 20); app.buttons["Done"].tap()
-        wait(app.buttons["talk-Ana"]).tap(); wait(app.staticTexts["Is this Ana?"]); shot("c33-answer"); app.buttons["Yes, start chatting"].tap(); wait(app.descendants(matching: .any)["message"].firstMatch); sleep(1); shot("c34-first"); back()
-        app.buttons["Start a chat"].tap(); wait(app.buttons["My profile"]).tap(); wait(app.descendants(matching: .any)["my-name"]).tap(); app.typeText("Sam"); app.buttons["Choose a photo"].tap(); wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).element(boundBy: 2), 15).tap(); sleep(2); shot("c35-profile"); app.buttons["Save"].tap()
+        chat(["-showall", "-chatempty"]); wait(app.staticTexts["Talk to one person, privately"]); sleep(1); shot("c30-empty"); app.buttons["Invite someone"].tap(); wait(app.buttons["I agree"]); shot("c31-rules"); app.buttons["I agree"].tap(); let first = app.textFields["first-name"]; if first.waitForExistence(timeout: 5) { shot("c31b-name"); first.tap(); first.typeText("Sam"); app.buttons["Continue"].tap() }; wait(app.descendants(matching: .any)["invite-code"], 15); shot("c32-invite"); wait(app.staticTexts["Ana answered"], 20); app.buttons["Done"].tap()
+        wait(app.buttons["talk-Ana"]).tap(); wait(app.staticTexts["Is this Ana?"]); shot("c33-answer"); shot("c33b-words"); app.buttons["The words match, start chatting"].tap(); wait(app.descendants(matching: .any)["message"].firstMatch); XCTAssertFalse(app.buttons["not-checked"].exists, "checked when it began"); sleep(1); shot("c34-first")
+        app.buttons["chat-more"].tap(); let nick = app.textFields["nickname"]; wait(nick).tap(); nick.typeText("Ana from book club"); app.buttons["Done"].firstMatch.tap(); wait(app.staticTexts["Ana from book club"]); shot("c34b-nickname"); back()
+        app.buttons["Start a chat"].tap(); wait(app.buttons["My profile"]).tap(); XCTAssertEqual(wait(app.textFields["my-name"]).value as? String, "Sam", "the name asked for first is the profile"); app.buttons["Choose a photo"].tap(); wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).element(boundBy: 2), 15).tap(); sleep(2); shot("c35-profile"); app.buttons["Save"].tap()
         wait(app.buttons["My status"].firstMatch).tap(); let w = app.descendants(matching: .any)["status-words"]; wait(w).tap(); w.typeText("Home by six"); app.swipeUp(); app.buttons["Ana"].firstMatch.tap(); shot("c36-status"); app.buttons["Post"].tap(); sleep(2); shot("c37-posted")
     }
     /// Someone can be removed straight from the list, and from the ⋯ button inside the chat.
@@ -384,6 +385,20 @@ import XCTest
         ana.press(forDuration: 1.0); wait(app.buttons["End or block Ana"]); shot("c51-hold"); app.buttons["End or block Ana"].tap()
         let end = wait(app.buttons["End this chat"]); for _ in 0..<3 where !end.isHittable { app.swipeUp() }; end.tap(); wait(app.buttons["Only end the chat"]).tap()
         XCTAssertTrue(ana.waitForNonExistence(timeout: 15), "the chat is gone"); sleep(1); shot("c52-ended")
+    }
+    /// The new sticker packs, a warning that fits what is sent, a check before a password goes, notices of screenshots and recordings, and "Not checked yet".
+    func testChatWarningsStickersAndNotices() {
+        chat(["-showall"]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap()
+        wait(app.buttons["not-checked"]); shot("c60-not-checked")
+        let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("screenshot please"); app.buttons["Send"].tap()
+        wait(app.staticTexts["Ana tried to take a screenshot. It came out empty."], 20); shot("c61-their-shot")
+        box.tap(); box.typeText("record on"); app.buttons["Send"].tap(); wait(app.descendants(matching: .any)["recording-banner"], 20); wait(app.staticTexts["Ana’s screen is being recorded or shared."], 10); shot("c62-their-recording")
+        app.buttons["Stickers"].tap(); for p in ["Sweet", "Moods", "Spicy", "Folded"] { wait(app.buttons[p]).tap(); sleep(1); shot("c63-stickers-\(p.lowercased())") }
+        app.buttons["Spicy"].tap(); wait(app.buttons["sticker-spicy.comehere"]).tap(); wait(app.descendants(matching: .any)["Sticker, Come here"], 10); sleep(1); shot("c64-sticker-sent")
+        app.buttons["Share something"].tap(); wait(app.buttons["From your vault"]).tap(); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); wait(p.element(boundBy: 1), 15).tap(); app.buttons["Next"].tap()
+        wait(app.descendants(matching: .any)["send-reminder"], 15); shot("c65-photo-reminder"); app.buttons["Send to Ana"].tap(); wait(app.alerts["Before you send a photo"]); shot("c66-photo-warning"); app.alerts.buttons["Cancel"].tap(); app.buttons["Cancel"].firstMatch.tap()
+        app.buttons["Share something"].tap(); wait(app.buttons["A password or record"]).tap(); let r = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'record-'")).firstMatch
+        if r.waitForExistence(timeout: 10) { r.tap(); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Send “'")).firstMatch, 10); shot("c67-record-confirm"); wait(app.buttons["Send to Ana"]).tap(); sleep(3); shot("c68-record-sent") } else { shot("c67-no-records"); app.buttons["Cancel"].firstMatch.tap() }
     }
     /// Without the test switch, a screenshot of the chat holds no words and no pictures.
     func testChatScreenshotsAreEmpty() { chat(); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); wait(app.staticTexts["Good. Nobody else ever should."]); sleep(1); shot("c40-shielded") }

@@ -16,6 +16,8 @@ struct PersonPage: View {
             PaperForm {
                 Section { VStack(spacing: 10) { Portrait(name: t.name, picture: t.profile.picture, tint: t.tint, size: 104); Text(t.name).font(.display(.title)); if let n = t.them?.name, !n.isEmpty, n != t.name { Text("Joined as \(n)").font(.subheadline).foregroundStyle(Color.inkSoft) } }.frame(maxWidth: .infinity).padding(.vertical, 6) }.listRowBackground(Color.clear)
                 Section { VStack(spacing: 12) { LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) { ForEach(Array(t.words.enumerated()), id: \.offset) { Text($1).font(.display(.title3)) } } }.padding(.vertical, 8).frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityIdentifier("words"); Toggle("The words match", isOn: .init(get: { t.verified }, set: { do { try center.verify(id, $0) } catch { failure = .init(error) } })) } header: { Text("Four words") } footer: { Text("Read them to each other in person or on a call where you know the voice. If they match, nobody is in between.") }
+                Section { TextField("Your name for them", text: .init(get: { t.nickname ?? "" }, set: { try? center.rename(id, $0) }), prompt: Text(t.shown)).accessibilityIdentifier("nickname") } header: { Text("What you call them") } footer: { Text("Only you see this. Anyone can write any name, so it helps to keep your own.") }
+                Section { NavigationLink { ChatProfileView(id: id) } label: { HStack(spacing: 12) { Portrait(name: (t.mine ?? center.me.profile).name, picture: (t.mine ?? center.me.profile).picture, size: 40); VStack(alignment: .leading, spacing: 2) { Text((t.mine ?? center.me.profile).name.isEmpty ? "No name yet" : (t.mine ?? center.me.profile).name); Text(t.mine == nil ? "Your main profile" : "Only for this chat").font(.caption).foregroundStyle(Color.inkSoft) } } }.accessibilityIdentifier("my-profile-here") } header: { Text("How \(t.name) sees you") }
                 Section { Button("Take back everything I sent", systemImage: "arrow.uturn.backward") { asking = .back } } footer: { Text("Photos, videos, voice messages, records and words disappear from their chat. What you let them save stays, and so do passwords they copied or kept.") }
                 Section { Button("End this chat", systemImage: "door.left.hand.closed", role: .destructive) { asking = .leave }; Button("Block \(t.name)", systemImage: "hand.raised", role: .destructive) { asking = .block }; Button("Report", systemImage: "exclamationmark.bubble") { reporting = true } }
                 Section { NavigationLink { HelpView(topic: .threat) } label: { Label("Someone is threatening me", systemImage: "lifepreserver") } }
@@ -64,7 +66,7 @@ struct RecordChooser: View {
     let pick: (PrivateRecord) -> Void
     var body: some View {
         let all = store.index.records.filter { $0.archived != true }
-        NavigationStack { ScrollView { if all.isEmpty { EmptyFold(title: "No records yet", message: "Add a password, card or note under Records first.").padding(.top, 60) } else { VStack(spacing: 12) { Text("They get their own copy. Passkeys and old passwords stay with you.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center); ForEach(all) { r in Button { pick(r) } label: { RecordRow(record: r) }.buttonStyle(.plain) } }.padding(18) } }
+        NavigationStack { ScrollView { if all.isEmpty { EmptyFold(title: "No records yet", message: "Add a password, card or note under Records first.").padding(.top, 60) } else { VStack(spacing: 12) { Text("They get their own copy. Passkeys and old passwords stay with you.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center); ForEach(all) { r in Button { pick(r) } label: { RecordRow(record: r) }.buttonStyle(.plain).accessibilityIdentifier("record-\(r.id)") } }.padding(18) } }
             .foregroundStyle(Color.ink).paperBackground().navigationTitle("Share a record").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } } }
     }
 }
@@ -92,11 +94,17 @@ struct StickerPicker: View {
     let pick: (String?, Data?) -> Void
     @State private var making = false
     @State private var busy = false
+    @AppStorage("sticker-pack") private var pack = StickerPack.sweet
     @State private var failure: Failure?
     private let grid = [GridItem(.adaptive(minimum: 88), spacing: 12)]
     var body: some View {
         NavigationStack { ScrollView { VStack(alignment: .leading, spacing: 16) {
-            LazyVGrid(columns: grid, spacing: 14) { ForEach(ChatSticker.names, id: \.self) { n in Button { pick(n, nil) } label: { PaperSticker(name: n, size: 84) }.buttonStyle(.plain).accessibilityIdentifier("sticker-\(n)") } }
+            Picker("Pack", selection: $pack) { ForEach(StickerPack.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented).accessibilityIdentifier("sticker-packs")
+            if let n = pack.note { Text(n).font(.footnote).foregroundStyle(Color.inkSoft) }
+            LazyVGrid(columns: grid, spacing: 14) {
+                if pack == .folded { ForEach(ChatSticker.names, id: \.self) { n in Button { pick(n, nil) } label: { PaperSticker(name: n, size: 84) }.buttonStyle(.plain).accessibilityIdentifier("sticker-\(n)") } }
+                else { ForEach(pack.items, id: \.id) { i in Button { pick(i.id, nil) } label: { PackSticker(item: i, size: 84) }.buttonStyle(.plain).accessibilityIdentifier("sticker-\(i.id)") } }
+            }
             Text("Your own").font(.display(.title3)); Text("Made from photos in your vault, on this phone. Only the people you send them to ever see them.").font(.subheadline).foregroundStyle(Color.inkSoft)
             LazyVGrid(columns: grid, spacing: 14) {
                 Button { making = true } label: { ZStack { FoldedSheet(fold: 20, radius: 16).fill(Color.sheet); if busy { ProgressView() } else { Image(systemName: "plus").font(.title).foregroundStyle(Color.coral) } }.frame(width: 84, height: 84) }.buttonStyle(.plain).accessibilityLabel("Make a sticker")
@@ -134,6 +142,57 @@ struct ProfileView: View {
         .onAppear { name = center.me.profile.name; picture = center.me.profile.picture }.failureAlert($failure)
         .sheet(isPresented: $choosing) { PhotoPick(title: "Profile picture", hint: "Choose a photo from your vault.") { i in choosing = false; Task { do { picture = try await ChatWork.portrait(store.data(i)) } catch { failure = .init(error) } } } }
     }
+}
+
+/// What one chat sees of me: my main profile, or a name and picture only for it.
+struct ChatProfileView: View {
+    @Environment(ChatCenter.self) private var center
+    @Environment(VaultStore.self) private var store
+    let id: UUID
+    @State private var own = false
+    @State private var name = ""
+    @State private var picture: Data?
+    @State private var choosing = false
+    @State private var busy = false
+    @State private var failure: Failure?
+    var body: some View {
+        PaperForm {
+            Section { Toggle("A different name for this chat", isOn: $own).accessibilityIdentifier("own-profile") } footer: { Text("Use another name and picture here, so this chat can’t be linked to your others by name.") }
+            if own {
+                Section { VStack(spacing: 14) { Portrait(name: name, picture: picture, size: 104); HStack(spacing: 20) { Button("Choose a photo") { choosing = true }; if picture != nil { Button("Remove", role: .destructive) { picture = nil } } }.font(.subheadline.weight(.semibold)).buttonStyle(.borderless) }.frame(maxWidth: .infinity).padding(.vertical, 6) }.listRowBackground(Color.clear)
+                Section { TextField("Name for this chat", text: $name).textContentType(.name).accessibilityIdentifier("chat-name") }
+            }
+            Section { Button(busy ? "Saving…" : "Save") { save() }.disabled(busy || (own && name.trimmingCharacters(in: .whitespaces).isEmpty)).frame(maxWidth: .infinity) } footer: { Text("They’re told when the name changes. It travels sealed, like a message.") }
+        }.paperBackground().navigationTitle("How they see you").navigationBarTitleDisplayMode(.inline).failureAlert($failure)
+        .onAppear { let t = center.talk(id); own = t?.mine != nil; let p = t?.mine ?? center.me.profile; name = p.name; picture = p.picture }
+        .sheet(isPresented: $choosing) { PhotoPick(title: "Picture for this chat", hint: "Choose a photo from your vault.") { i in choosing = false; Task { do { picture = try await ChatWork.portrait(store.data(i)) } catch { failure = .init(error) } } } }
+    }
+    private func save() { busy = true; Task { defer { busy = false }; do { try await center.setProfile(own ? .init(name: name, picture: picture) : nil, in: id); Haptic.crease() } catch { failure = .init(error) } } }
+}
+
+/// Asked once, before the first invitation or join: the name the other person sees.
+struct NameFirst: View {
+    @Environment(ChatCenter.self) private var center
+    @Environment(VaultStore.self) private var store
+    @State private var name = ""
+    @State private var picture: Data?
+    @State private var choosing = false
+    @State private var busy = false
+    @State private var failure: Failure?
+    var body: some View {
+        ScrollView { VStack(spacing: 18) {
+            Text("How should they see you?").font(.display(.largeTitle)).multilineTextAlignment(.center).padding(.top, 30)
+            Text("Your name travels sealed inside the invitation, so only the person you chat with sees it. There’s no public profile and nobody can search for you.").multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
+            Portrait(name: name, picture: picture, size: 124).padding(.top, 6)
+            HStack(spacing: 20) { Button(picture == nil ? "Add a photo" : "Change photo") { choosing = true }; if picture != nil { Button("Remove", role: .destructive) { picture = nil } } }.font(.subheadline.weight(.semibold))
+            TextField("Your name", text: $name).textContentType(.name).submitLabel(.continue).padding(16).background(Color.sheet, in: .rect(cornerRadius: 16)).accessibilityIdentifier("first-name").onSubmit(go)
+            Button(busy ? "Saving…" : "Continue") { go() }.buttonStyle(PrimaryButton()).disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            Text("A photo is optional. You can change both, or use a different name for one chat, at any time.").font(.footnote).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center)
+        }.padding(26).frame(maxWidth: 460).frame(maxWidth: .infinity) }
+        .foregroundStyle(Color.ink).paperBackground().failureAlert($failure)
+        .sheet(isPresented: $choosing) { PhotoPick(title: "Profile picture", hint: "Choose a photo from your vault.") { i in choosing = false; Task { do { picture = try await ChatWork.portrait(store.data(i)) } catch { failure = .init(error) } } } }
+    }
+    private func go() { guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }; busy = true; Task { defer { busy = false }; do { try await center.setProfile(.init(name: name, picture: picture)) } catch { failure = .init(error) } } }
 }
 
 struct StatusComposer: View {

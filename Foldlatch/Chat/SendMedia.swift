@@ -31,6 +31,21 @@ struct SendMedia: View {
     enum Ask: Identifiable { case camera, recording; var id: Self { self } }
     struct Film { let url: URL, length: Double, strip: [CGImage], player: AVPlayer }
     private var isVoice: Bool { if case .voice? = sources.first { true } else { false } }
+    /// What is being sent, for a warning that fits it.
+    enum Kind: String { case photo, video, voice, mixed }
+    private var kind: Kind {
+        if isVoice { return .voice }
+        let videos = sources.filter { switch $0 { case .vault(let i): i.kind == .video; case .file(let u): MediaTools.kind(of: .init(filenameExtension: u.pathExtension) ?? .data) == .video; case .voice: false } }.count
+        return videos == 0 ? .photo : videos == sources.count ? .video : .mixed
+    }
+    private var warning: (title: String, words: String, line: String) {
+        switch kind {
+        case .photo: ("Before you send a photo", "Foldlatch blocks screenshots and screen recordings of it, and tells you if \(name) tries. But nobody can stop another phone or camera from photographing the screen. Send photos only to someone you trust.", "Another phone can still photograph \(name)’s screen.")
+        case .video: ("Before you send a video", "Foldlatch blocks screenshots and screen recordings of it, and tells you if \(name) tries. But another phone or camera can still film the screen while it plays, sound included. Send videos only to someone you trust.", "Another phone can still film \(name)’s screen while it plays, sound included.")
+        case .voice: ("Before you send a voice message", "Screen recordings don’t capture it, and you’re told if \(name) tries. But another phone or recorder nearby can still record the sound while it plays. Send voice messages only to someone you trust.", "Another phone nearby can still record the sound while it plays.")
+        case .mixed: ("Before you send these", "Foldlatch blocks screenshots and screen recordings, and tells you if \(name) tries. But another phone or camera can still photograph or film the screen, sound included. Send private things only to someone you trust.", "Another phone can still photograph or film \(name)’s screen.")
+        }
+    }
     private var name: String { center.talk(id)?.name ?? "them" }
     private var rule: ViewRule { switch way { case .once: .once; case .brief: .brief(seconds); case .until: .init(until: .now.addingTimeInterval(days * 86_400)); case .keep: .init(save: maySave && !isVoice) } }
     var body: some View {
@@ -41,9 +56,9 @@ struct SendMedia: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() }.disabled(part != nil) } }
         }.interactiveDismissDisabled(part != nil).failureAlert($failure).task { await prepare() }.onDisappear { film?.player.pause(); clean() }
         .sheet(isPresented: .init(get: { asking == .recording }, set: { if !$0, asking == .recording { asking = nil } })) { RecordingWarning(name: name, words: "It stays covered on their screen while they record, and isn’t used up. Wait until it stops, or send this one anyway.") { go() } }
-        .alert("A second camera always works", isPresented: .init(get: { asking == .camera }, set: { if !$0, asking == .camera { asking = nil } })) {
-            Button("Cancel", role: .cancel) {}; Button("I understand") { try? center.changeMe { $0.warned = true }; check() }
-        } message: { Text("Foldlatch blocks screenshots and recordings, but nobody can stop another phone from photographing the screen. Send private things only to someone you trust.") }
+        .alert(warning.title, isPresented: .init(get: { asking == .camera }, set: { if !$0, asking == .camera { asking = nil } })) {
+            Button("Cancel", role: .cancel) {}; Button("I understand") { let k = kind.rawValue; try? center.changeMe { $0.warned = true; $0.warnedKinds = Array(Set(($0.warnedKinds ?? []) + [k])) }; check() }
+        } message: { Text(warning.words) }
     }
     private var needsFilm: Bool { switch sources.first { case .vault(let i)?: sources.count == 1 && i.kind == .video; case .file(let u)?: MediaTools.kind(of: .init(filenameExtension: u.pathExtension) ?? .data) == .video; default: false } }
     @ViewBuilder private var look: some View {
@@ -69,6 +84,7 @@ struct SendMedia: View {
             case .until: Picker("Until", selection: $days) { Text("1 hour").tag(1.0 / 24); Text("1 day").tag(1.0); Text("7 days").tag(7.0); Text("30 days").tag(30.0) }.pickerStyle(.segmented); Text("They can open it as often as they like until then, while connected. Their phone never stores it.").foregroundStyle(Color.inkSoft)
             case .keep: Text("It stays in the chat until you take it back.").foregroundStyle(Color.inkSoft); if !isVoice { Toggle("\(name) may save a copy", isOn: $maySave); if maySave { Text("A copy they saved can’t be taken back.").font(.footnote).foregroundStyle(Color.coral) } }
             }
+            Label(warning.line, systemImage: "camera.metering.unknown").font(.footnote).foregroundStyle(Color.inkSoft).accessibilityIdentifier("send-reminder")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -90,7 +106,7 @@ struct SendMedia: View {
     private func folder() throws -> URL { let d = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete]); dirs.append(d); return d }
     private func clean() { for d in dirs { try? FileManager.default.removeItem(at: d) }; for case .file(let u) in sources { try? FileManager.default.removeItem(at: u) } }
 
-    private func check() { asking = nil; if !center.me.warned { asking = .camera } else if center.talk(id)?.recording == true { asking = .recording } else { go() } }
+    private func check() { asking = nil; if !(center.me.warnedKinds ?? []).contains(kind.rawValue) { asking = .camera } else if center.talk(id)?.recording == true { asking = .recording } else { go() } }
     private func go() {
         part = 0; film?.player.pause(); let r = rule, n = Double(sources.count), line = caption
         Task {

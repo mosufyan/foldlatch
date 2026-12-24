@@ -52,7 +52,7 @@ struct ChatsView: View {
     private var empty: some View {
         ScrollView {
             VStack(spacing: 20) {
-                ZStack { PaperSticker(name: "plane", size: 170).offset(x: 24, y: -10); PaperSticker(name: "heart", size: 84).offset(x: -74, y: 46) }.frame(height: 200).accessibilityHidden(true)
+                ZStack { PaperSticker(name: "plane", size: 130).offset(x: 24, y: -6); PaperSticker(name: "heart", size: 66).offset(x: -64, y: 36) }.frame(height: 150).accessibilityHidden(true)
                 Text("Talk to one person, privately").font(.display(.title)).multilineTextAlignment(.center)
                 VStack(alignment: .leading, spacing: 14) {
                     point("envelope.badge.shield.half.filled", "Nobody can find you here. A chat begins with an invitation you give yourself.")
@@ -60,8 +60,8 @@ struct ChatsView: View {
                     point("eye.slash", "Screenshots come out empty, and you’re told if someone tries.")
                 }.padding(.vertical, 4)
                 Button("Invite someone") { begin(.invite) }.buttonStyle(PrimaryButton())
+                Menu { Button("Scan an invitation", systemImage: "qrcode.viewfinder") { begin(.scan) }; Button("Paste an invitation", systemImage: "doc.on.clipboard") { begin(.paste) } } label: { Text("I have an invitation").font(.headline).frame(maxWidth: .infinity, minHeight: 44) }.accessibilityIdentifier("have-invitation")
                 Text("Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.").font(.system(.subheadline, design: .serif)).italic().multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
-                Button("I have an invitation") { begin(.scan) }.font(.headline).frame(minHeight: 44)
             }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }
     }
@@ -135,14 +135,14 @@ struct InviteView: View {
     private var talk: Talk? { center.talks.first { $0.id == id } }
     var body: some View {
         NavigationStack {
-            if !center.me.agreed { ChatRules {}.toolbar { cancel } } else {
+            if !center.me.agreed { ChatRules {}.toolbar { cancel } } else if center.me.profile.name.isEmpty { NameFirst().toolbar { cancel } } else {
                 ScrollView { VStack(spacing: 20) {
-                    if let t = talk, t.stage != .invited { Label("\(t.name) answered", systemImage: "checkmark.circle.fill").font(.display(.title2)).foregroundStyle(Color.tint(2).back).padding(.top, 60); Text("Open the chat to say yes or no.").foregroundStyle(Color.inkSoft); Button("Done") { dismiss() }.buttonStyle(PrimaryButton()) }
+                    if let t = talk, t.stage != .invited { Spacer(minLength: 80); Portrait(name: t.name, picture: nil, tint: t.tint, size: 110); Label("\(t.name) answered", systemImage: "checkmark.circle.fill").font(.display(.title)).foregroundStyle(Color.tint(2).back); Text("Open the chat and compare the four words with them before you say yes.").multilineTextAlignment(.center).foregroundStyle(Color.inkSoft); Button("Done") { dismiss() }.buttonStyle(PrimaryButton()).padding(.top, 10) }
                     else if let p = talk?.pending { code(p) } else if center.server == nil { EmptyFold(title: "Chat isn’t available yet", message: "This version of Foldlatch isn’t connected to a relay.") } else { ProgressView().controlSize(.large).padding(.top, 120) }
                 }.padding(24).frame(maxWidth: 460).frame(maxWidth: .infinity) }.toolbar { cancel }
             }
         }.foregroundStyle(Color.ink).background(Color.paper.ignoresSafeArea()).failureAlert($failure)
-        .task(id: center.me.agreed) { guard center.me.agreed, id == nil, center.server != nil else { return }; if let t = center.talks.first(where: { $0.stage == .invited && ($0.pending?.until ?? .distantPast) > .now }) { id = t.id } else { do { id = try await center.invite().id } catch { failure = .init(error) } } }
+        .task(id: center.me.agreed && !center.me.profile.name.isEmpty) { guard center.me.agreed, !center.me.profile.name.isEmpty, id == nil, center.server != nil else { return }; if let t = center.talks.first(where: { $0.stage == .invited && ($0.pending?.until ?? .distantPast) > .now }) { id = t.id } else { do { id = try await center.invite().id } catch { failure = .init(error) } } }
         .sheet(isPresented: $sending) { if let l = talk?.pending?.link { ActivityText(text: "Join me in a private chat on Foldlatch. Open this on your iPhone. It works once, for one person.\n\n\(center.server.flatMap { ChatStart.Ticket(l)?.web($0) } ?? l)") } }
     }
     private var cancel: some ToolbarContent { ToolbarItem(placement: .cancellationAction) { Button("Close", role: .cancel) { dismiss() } } }
@@ -167,7 +167,7 @@ struct JoinView: View {
     @State private var busy = false
     var body: some View {
         NavigationStack {
-            if !center.me.agreed { ChatRules {} } else {
+            if !center.me.agreed { ChatRules {} } else if center.me.profile.name.isEmpty { NameFirst() } else {
                 VStack(spacing: 20) {
                     if let (v, raw) = found {
                         Spacer(); Portrait(name: v.card.name, picture: nil, tint: Int(v.card.id.first ?? 0), size: 110); Text("\(v.card.name.isEmpty ? "Someone" : v.card.name) invites you").font(.display(.title)).multilineTextAlignment(.center)

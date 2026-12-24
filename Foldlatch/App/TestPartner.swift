@@ -43,6 +43,7 @@ import SwiftUI
             for n in t.notes where !n.mine { switch n.content {
                 case .media(let m) where n.opened == nil && m.key != nil: _ = try? await ana.open(n.id, in: a); try? await ana.mark(n.id, "😮", in: a)
                 case .text("record on"): if !ana.captured { await ana.screen(captured: true) }
+                case .text("screenshot please"): if !t.notes.contains(where: { $0.mine && $0.content == .event(.iScreenshot) }) { await ana.screenshot(in: a) }
                 case .text("ping"): if !t.notes.contains(where: { $0.mine && $0.content == .text("pong") }) { try? await ana.text("pong", in: a) }
                 default: break
             } }

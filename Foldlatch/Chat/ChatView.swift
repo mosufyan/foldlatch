@@ -12,6 +12,7 @@ struct ChatView: View {
     @State private var secret: Secret?
     @State private var held: UUID?
     @State private var risky: Risky?
+    @State private var sharing: PrivateRecord?
     @State private var here = false
     @State private var failure: Failure?
     @FocusState private var typing: Bool
@@ -25,6 +26,7 @@ struct ChatView: View {
     private func chat(_ t: Talk) -> some View {
         VStack(spacing: 0) {
             if t.recording { Label("\(t.name)’s screen is being recorded or shared", systemImage: "record.circle").font(.subheadline.weight(.semibold)).foregroundStyle(.white).padding(.vertical, 9).frame(maxWidth: .infinity).background(Color.coralFill, ignoresSafeAreaEdges: []).accessibilityIdentifier("recording-banner") }
+            if t.stage == .open, !t.verified { Button { page = .person } label: { HStack(spacing: 10) { Image(systemName: "checkmark.shield").font(.title3).foregroundStyle(Color.coral); VStack(alignment: .leading, spacing: 2) { Text("Not checked yet").font(.subheadline.weight(.semibold)); Text("Compare the four words with \(t.name) in person or on a call.").font(.caption).foregroundStyle(Color.inkSoft) }; Spacer(); Text("Check").font(.subheadline.weight(.semibold)).foregroundStyle(Color.coral) }.padding(.horizontal, 16).padding(.vertical, 10).background(Color.sheet) }.buttonStyle(.plain).accessibilityIdentifier("not-checked") }
             Shield { ChatPaper(talk: t, playing: player.note, part: player.part, open: open, hold: { n in typing = false; withAnimation(.snappy(duration: 0.25)) { held = n.id }; Haptic.crease() }, record: { page = .card($0) }).environment(center) }
             if t.stage == .ended { ended(t) } else if let n = t.notes.first(where: { $0.id == held }) { MarkBar(note: n, close: { withAnimation(.snappy(duration: 0.25)) { held = nil } }, mark: mark, back: back) } else { bar(t) }
         }
@@ -33,13 +35,17 @@ struct ChatView: View {
         .sheet(item: $page) { p in switch p {
             case .person: PersonPage(id: id) { page = nil; dismiss() }
             case .stickers: StickerPicker { name, image in page = nil; run { try await center.sticker(name: name, image: image, in: id) } }
-            case .records: RecordChooser { r in page = nil; if t.recording { risky = .init(record: r) } else { run { try await center.record(r, in: id) } } }
+            case .records: RecordChooser { r in page = nil; sharing = r }
             case .vault: NavigationStack { VaultPicker(title: "Send from your vault", hint: "Choose up to 10. They get a clean copy, without the place or date.", range: 1...10, fits: { $0.kind != .document }) { SendMedia(id: id, sources: $0.map { .vault($0) }) { page = nil } }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { page = nil } } } }
             case .camera: CameraView { r in switch r { case .success(let u): Task { try? await Task.sleep(for: .milliseconds(600)); page = .send([.file(u)]) }; case .failure(let e): failure = .init(e) } }.ignoresSafeArea()
             case .card(let r): RecordCard(record: r)
             case .send(let s): SendMedia(id: id, sources: s)
         } }
         .fullScreenCover(item: $secret) { SecretView(talk: id, note: $0.id) }
+        .confirmationDialog(sharing.map { "Send “\($0.title.isEmpty ? $0.kind.title : $0.title)” to \(t.name)?" } ?? "", isPresented: .init(get: { sharing != nil }, set: { if !$0 { sharing = nil } }), titleVisibility: .visible, presenting: sharing) { r in
+            Button("Send to \(t.name)") { sharing = nil; if t.recording { risky = .init(record: r) } else { run { try await center.record(r, in: id) } } }
+            Button("Cancel", role: .cancel) { sharing = nil }
+        } message: { _ in Text("\(t.name) gets their own copy. Taking it back removes it from the chat, but not a password they already copied or kept in their Records. If you ever need to stop them using it, change the password.") }
         .sheet(item: $risky) { r in RecordingWarning(name: t.name, words: "What you send could be kept by whoever is recording. Wait until it stops, or send this one anyway.") { run { try await center.record(r.record, in: id) } } }
         .task(id: t.unread) { await center.readAll(id) }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in Task { await center.screenshot(in: id) } }
@@ -85,9 +91,11 @@ private struct AnswerView: View {
     var body: some View {
         ScrollView { VStack(spacing: 20) {
             Portrait(name: talk.name, picture: nil, tint: talk.tint, size: 104).padding(.top, 30); Text("Is this \(talk.name)?").font(.display(.title)).multilineTextAlignment(.center)
-            Text("Someone used your invitation and gave this name. Ask them to read these four words from their screen.").multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
+            Text("Someone used your invitation and gave this name. Ask them to read the four words on their screen, in person or on a call where you know their voice.").multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
             WordCard(words: talk.words)
-            Button("Yes, start chatting") { go { try await center.approve(talk.id) } }.buttonStyle(PrimaryButton()).disabled(busy)
+            Button("The words match, start chatting") { go { try await center.approve(talk.id); try center.verify(talk.id, true) } }.buttonStyle(PrimaryButton()).disabled(busy)
+            Button("Start without checking") { go { try await center.approve(talk.id) } }.font(.headline).frame(minHeight: 44).disabled(busy)
+            Text("You can check the words later. Until then the chat says it isn’t checked.").font(.footnote).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center)
             Button("No, turn them away", role: .destructive) { go { try await center.leave(talk.id, everything: false); dismiss() } }.frame(minHeight: 44).disabled(busy)
         }.padding(26).frame(maxWidth: 460).frame(maxWidth: .infinity) }.navigationTitle("Invitation").navigationBarTitleDisplayMode(.inline).failureAlert($failure)
     }

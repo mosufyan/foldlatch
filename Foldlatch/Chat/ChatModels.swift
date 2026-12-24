@@ -46,12 +46,12 @@ enum ChatContent: Codable, Hashable, Sendable {
     case gone(mine: Bool), event(ChatEvent)
 }
 enum ChatEvent: String, Codable, Hashable, Sendable {
-    case screenshot, recordingOn, recordingOff, iScreenshot, iRecordingOn, iRecordingOff, started, ended, unreadable
+    case screenshot, recordingOn, recordingOff, iScreenshot, iRecordingOn, iRecordingOff, started, ended, unreadable, renamed
     func words(_ them: String) -> String {
         switch self {
         case .screenshot: "\(them) tried to take a screenshot. It came out empty."; case .recordingOn: "\(them)’s screen is being recorded or shared."; case .recordingOff: "\(them)’s screen is no longer being recorded."
         case .iScreenshot: "You tried to take a screenshot. \(them) was told."; case .iRecordingOn: "Your screen is being recorded or shared. \(them) was told."; case .iRecordingOff: "Your screen is no longer being recorded."
-        case .started: "Only you and \(them) can read what’s here."; case .ended: "\(them) ended this chat."; case .unreadable: "A message is missing or couldn’t be opened."
+        case .started: "Only you and \(them) can read what’s here."; case .ended: "\(them) ended this chat."; case .unreadable: "A message is missing or couldn’t be opened."; case .renamed: "They changed the name they show you. It’s now \(them)."
         }
     }
 }
@@ -150,12 +150,18 @@ struct Talk: Codable, Identifiable, Sendable {
     var toldRecording = false
     var notes: [ChatNote] = []
     var profile = ChatProfile()
+    /// A name only this phone uses for them. They can't see or change it.
+    var nickname: String?
+    /// What this chat sees of me, if it isn't my main profile.
+    var mine: ChatProfile?
     var statuses: [ChatStatus] = []
     var recording = false
     var unread = 0
     var readUpTo: Date?
     var made = Date.now
-    var name: String { profile.name.isEmpty ? them?.name.isEmpty == false ? them!.name : "Someone" : profile.name }
+    var name: String { if let n = nickname, !n.isEmpty { return n }; return shown }
+    /// The name they chose for themselves.
+    var shown: String { profile.name.isEmpty ? them?.name.isEmpty == false ? them!.name : "Someone" : profile.name }
     var last: ChatNote? { notes.last }
 
     static let maxNotes = 5000, maxBytes = 10_000_000
@@ -204,6 +210,8 @@ struct ChatMe: Codable, Sendable {
     var stickers: [Data] = []
     /// They have read that a second camera always works.
     var warned = false
+    /// Which kinds of thing they have been warned about before sending: photo, video, voice, mixed.
+    var warnedKinds: [String]? = nil
     var agreed = false
     /// Card ids of people who may not start a chat again.
     var blocked: [Data] = []
