@@ -13,7 +13,7 @@ for m in re.finditer(r'\.init\(id: "(\w+)", title: ' + STR + r', icon: "[^"]+", 
     found[m[1]] = dict(id=m[1], title=m[2], why=m[3], steps=[m[4], m[5], m[6]], note=m[7])
 
 CHAPTERS = [
-    ("keep", "night", "Keep", "Everything you’d hate to lose, or have found.", ["add", "camera", "voice", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "cards"]),
+    ("keep", "night", "Keep", "Everything you’d hate to lose, or have found.", ["add", "camera", "voice", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "cards"]),
     ("talk", "dusk", "Talk", "Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.", ["chat", "seal", "link", "shared"]),
     ("make", "honey", "Make", "Professional tools that never upload a thing.", ["edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video"]),
     ("check", "sage", "Check", "Look before you tap, scan, answer or pay.", ["qr", "message", "people", "browser", "details"]),

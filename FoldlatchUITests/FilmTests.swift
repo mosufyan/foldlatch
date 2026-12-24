@@ -26,6 +26,7 @@ import XCTest
     func testGuideOne() { guide(["add", "camera", "albums", "passwords", "codes", "cards", "hide", "place"]) }
     func testGuideOneMore() { guide(["pdf", "smaller", "mark", "video", "seal", "link", "shared"]) }
     func testGuideNew() { guide(["passkeys", "checkup", "activity"]) }
+    func testGuideLibrary() { guide(["library", "map", "albums"]) }
     func testGuideSix() { guide(["breach", "expiring", "voice", "travel", "trusted"]) }
     func testGuideTwo() { guide(["qr", "message", "people", "browser", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
 

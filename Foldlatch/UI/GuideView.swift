@@ -11,7 +11,9 @@ struct Feature: Identifiable, Hashable {
         ("Keep things private", [
             .init(id: "add", title: "Add photos and papers", icon: "plus.rectangle.on.folder", tint: 0, why: "Move private things out of Photos, where anyone holding your unlocked phone can see them.", steps: ["In Library, tap Add and choose Photos and videos, Files or Scan papers.", "Pick what you want. Each file is encrypted with its own key.", "Foldlatch checks the copies, then offers to remove the originals."], go: .tab("library"), note: "Removed originals stay in Recently Deleted in Photos for up to 30 days. Delete them there too."),
             .init(id: "camera", title: "Take it straight into the vault", icon: "camera", tint: 3, why: "The picture never appears in Photos, so there’s nothing to clean up later.", steps: ["In Library, tap the camera.", "Take a photo or film a video.", "It goes straight into your vault."], go: .tab("library")),
-            .init(id: "albums", title: "Albums with their own PIN", icon: "rectangle.stack.badge.person.crop", tint: 1, why: "Hand your phone to someone inside the vault, and the private album stays shut.", steps: ["Tap New album and choose a paper colour.", "Open Album options and tap Set a PIN.", "The album folds shut and needs its PIN to open."], go: .tab("library"), note: "An album’s PIN keeps it shut on screen. The vault’s own PIN is what encrypts it."),
+            .init(id: "library", title: "Browse like Photos", icon: "square.grid.3x3", tint: 2, why: "Find any photo fast: newest at the bottom, sorted by the day it was taken.", steps: ["Pinch the grid to see more photos at once, or fewer and bigger.", "Tap Years or Months to jump through time, then tap one to land there.", "Tap Collections for albums, videos, screenshots, receipts and more."], go: .tab("library"), note: "Foldlatch sorts everything on your phone. Nothing is sent anywhere to do it."),
+            .init(id: "map", title: "Your photos on a private map", icon: "map", tint: 3, why: "See where your trips were, without any map company learning where you’ve been.", steps: ["In Library, tap Collections, then Map.", "Pinch and drag. Nearby photos gather into one bubble.", "Tap a bubble to see the photos taken there."], go: .tab("library"), note: "The map is drawn on your phone from a world outline inside the app. Places are read from your photos and stay encrypted in your vault."),
+            .init(id: "albums", title: "Albums with their own PIN", icon: "rectangle.stack.badge.person.crop", tint: 1, why: "Hand your phone to someone inside the vault, and the private album stays shut.", steps: ["In Library, tap Collections, then + by Albums, and choose a paper colour.", "Open Album options and tap Set a PIN.", "The album folds shut and needs its PIN to open."], go: .tab("library"), note: "An album’s PIN keeps it shut on screen. The vault’s own PIN is what encrypts it."),
             .init(id: "search", title: "Find anything", icon: "magnifyingglass", tint: 4, why: "Find a photo by what’s in it or by the words on it. Your phone works this out by itself.", steps: ["Open Search.", "Type what you remember, such as beach or receipt.", "Matching photos and papers appear as you type."], go: .tab("search"))]),
         ("Passwords and cards", [
             .init(id: "passwords", title: "Fill in passwords", icon: "key", tint: 1, why: "A different strong password everywhere, and you don’t have to remember any of them.", steps: ["In Settings, open Passwords and codes and turn on Foldlatch.", "Tap a sign-in box in Safari or an app and choose Foldlatch.", "Show your face, and it fills in. New passwords can be saved as you sign up."], go: .autofill),
@@ -207,6 +209,8 @@ struct DemoStage: View {
         case "add": AnyView(addDemo)
         case "camera": AnyView(cameraDemo)
         case "albums": AnyView(albumsDemo)
+        case "library": AnyView(libraryDemo)
+        case "map": AnyView(mapDemo)
         case "search": AnyView(searchDemo)
         case "passwords": AnyView(passwordsDemo)
         case "codes": AnyView(codesDemo)
@@ -260,6 +264,50 @@ struct DemoStage: View {
             case 0: title("Library"); grid(); Image(systemName: "camera.fill").font(.system(size: 18)).foregroundStyle(Color.coral).position(x: 164, y: 28); finger(80, 230, 164, 28)
             case 1: Color.black; photo(3, 176, 190).position(x: w / 2, y: 110); Circle().fill(.white).frame(width: 40).overlay { Circle().strokeBorder(.black, lineWidth: 2).padding(3) }.position(x: w / 2, y: 236); Color.white.opacity(hump(0.6, 0.8) * 0.9); finger(150, 180, w / 2, 236, 0.1, 0.5)
             default: fold(1 - e(0.5, 0.95)); photo(3, 100, 110).scaleEffect(1 - 0.85 * e(0.05, 0.55)).opacity(1 - e(0.45, 0.6)).position(x: w / 2, y: 80 + 54 * e(0.05, 0.55)) }
+    }
+    /// The Library's bottom bar, with one choice lit.
+    private func spans(_ lit: Int) -> some View {
+        HStack(spacing: 0) { ForEach(Array(["Years", "Months", "All", "Collections"].enumerated()), id: \.offset) { k, t in Text(t).font(.system(size: 8.5, weight: .semibold)).foregroundStyle(Color.ink).frame(width: k == 3 ? 52 : 38, height: 20).background(k == lit ? Color.sheet : .clear, in: .capsule).shadow(color: .black.opacity(k == lit ? 0.1 : 0), radius: 2, y: 1) } }
+            .padding(3).background(Color.ink.opacity(0.08), in: .capsule).position(x: w / 2, y: h - 26)
+    }
+    @ViewBuilder private var libraryDemo: some View {
+        switch step {
+        case 0:
+            // Pinch: three across, then five.
+            let k = e(0.35, 0.75), n = 3 + 2 * k, side = (w - 4) / n
+            ZStack { ForEach(0..<30) { i in photo(i, side - 1.5, side - 1.5).clipShape(.rect(cornerRadius: 1)).position(x: 2 + side / 2 + Double(i % 5) * side, y: 46 + side / 2 + Double(i / 5) * side).opacity(Double(i % 5) < n - 0.01 ? 1 : 0) } }
+            Text("Dec 2 – 24, 2026").font(.system(size: 13, weight: .semibold, design: .serif)).position(x: 76, y: 28)
+            ForEach([-1.0, 1.0], id: \.self) { d in Circle().fill(Color.ink.opacity(0.28)).overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 2) }.frame(width: 26).position(x: w / 2 + d * (48 - 34 * e(0.2, 0.8)), y: 140 + d * (38 - 26 * e(0.2, 0.8))).opacity(1 - e(0.85, 1)) }
+            spans(2)
+        case 1:
+            ForEach(0..<3) { i in photo(i + 3, 168, 62).overlay(alignment: .topLeading) { VStack(alignment: .leading, spacing: 1) { Text(["October", "November", "December"][i]).font(.system(size: 13, weight: .bold, design: .rounded)); Text("\([4, 2, 5][i]) items").font(.system(size: 8, weight: .semibold)) }.foregroundStyle(.white).shadow(color: .black.opacity(0.3), radius: 2).padding(8) }.position(x: w / 2, y: 50 + Double(i) * 68 + 10 * (1 - e(0, 0.4))).opacity(e(0, 0.3)) }
+            finger(150, 230, w / 2, 186, 0.35, 0.75); spans(1)
+        default:
+            Text("Collections").font(.system(size: 14, weight: .semibold, design: .serif)).position(x: w / 2, y: 26)
+            Text("Pinned").font(.system(size: 11, weight: .bold, design: .serif)).position(x: 32, y: 50)
+            HStack(spacing: 8) { photo(2, 52, 52); photo(5, 52, 52); photo(7, 52, 52) }.position(x: w / 2 - 4 + 14 * (1 - e(0, 0.4)), y: 84).opacity(e(0, 0.3))
+            Text("Media Types").font(.system(size: 11, weight: .bold, design: .serif)).position(x: 43, y: 128)
+            ForEach(0..<3) { i in card(168, 26) { HStack(spacing: 7) { Image(systemName: ["video", "camera.viewfinder", "receipt"][i]).font(.system(size: 10)).foregroundStyle(Color.coral).frame(width: 14); Text(["Videos", "Screenshots", "Receipts"][i]).font(.system(size: 10)); Spacer(); Text("\([3, 8, 2][i])").font(.system(size: 9)).foregroundStyle(Color.inkSoft) }.padding(.horizontal, 9) }.position(x: w / 2, y: 152 + Double(i) * 30).opacity(e(0.15 + Double(i) * 0.1, 0.45 + Double(i) * 0.1)) }
+            spans(3)
+        }
+    }
+    @ViewBuilder private var mapDemo: some View {
+        let spots: [(Double, Double, Int, Int)] = [(64, 96, 4, 2), (100, 112, 2, 5), (128, 186, 2, 3), (40, 150, 3, 0)]
+        switch step {
+        case 0:
+            Text("Collections").font(.system(size: 14, weight: .semibold, design: .serif)).position(x: w / 2, y: 26)
+            Text("Pinned").font(.system(size: 11, weight: .bold, design: .serif)).position(x: 32, y: 50)
+            MiniMap(places: [[38.7, -9.1], [48.9, 2.3], [35.7, 139.7], [40.7, -74], [-33.9, 18.4]]).frame(width: 76, height: 76).clipShape(.rect(cornerRadius: 12)).position(x: 52, y: 100).scaleEffect(1 + 0.06 * hump(0.5, 0.75), anchor: .topLeading)
+            Text("Map").font(.system(size: 10, weight: .semibold)).position(x: 26, y: 148)
+            photo(5, 76, 76).position(x: 138, y: 100)
+            finger(150, 230, 52, 100, 0.2, 0.55)
+        case 1:
+            MiniMap(places: []).frame(width: w * 2.6, height: w * 1.3).position(x: w / 2 + 40 - 30 * e(0.1, 0.8), y: h / 2 + 24).scaleEffect(1 + 0.25 * e(0.1, 0.8))
+            ForEach(Array(spots.enumerated()), id: \.offset) { k, s in photo(s.3, 34, 34).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }.clipShape(.rect(cornerRadius: 8)).overlay(alignment: .topTrailing) { Text("\(s.2)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).frame(width: 15, height: 15).background(Color.coralFill, in: .circle).offset(x: 6, y: -6) }.position(x: s.0, y: s.1 + 30).scaleEffect(e(0.05 + Double(k) * 0.12, 0.3 + Double(k) * 0.12)) }
+        default:
+            MiniMap(places: []).frame(width: w * 3.2, height: w * 1.6).position(x: w / 2 + 10, y: h / 2 + 30).opacity(0.55)
+            card(176, 132) { VStack(alignment: .leading, spacing: 6) { Text("4 photos").font(.system(size: 11, weight: .semibold)); HStack(spacing: 3) { ForEach(0..<4) { k in photo(k + 2, 38, 38) } } }.padding(10) }.position(x: w / 2, y: h - 80 + 60 * (1 - e(0.05, 0.4)))
+        }
     }
     @ViewBuilder private var albumsDemo: some View {
         switch step {

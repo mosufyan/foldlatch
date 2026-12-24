@@ -49,7 +49,7 @@ struct LibraryView: View {
         }
         .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { spans } }
         .navigationDestination(for: UUID.self) { AlbumView(id: $0) }
-        .navigationDestination(for: Place.self) { p in switch p { case .duplicates: DuplicatesView(); default: CollectionView(place: p) } }
+        .navigationDestination(for: Place.self) { p in switch p { case .duplicates: DuplicatesView(); case .map: PhotoMapView(); default: CollectionView(place: p) } }
         .sheet(isPresented: $naming) { AlbumEditor(album: nil) }.failureAlert($failure)
     }
 
@@ -146,7 +146,7 @@ private struct CollectionsPage: View {
         let has = { (p: Place) in store.visible.contains(where: p.holds) }
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                let pinned = [Place.favorites, .recent, .videos, .screenshots].filter(has)
+                let pinned = [Place.favorites, .map, .recent, .videos, .screenshots].filter(has)
                 if !pinned.isEmpty {
                     section("Pinned") {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -187,7 +187,7 @@ private struct CollectionsPage: View {
         let inside = store.visible.filter(p.holds)
         return NavigationLink(value: p) {
             VStack(alignment: .leading, spacing: 6) {
-                Group { if let c = inside.first(where: { $0.kind == .photo }) ?? inside.first(where: { $0.kind != .document }) ?? inside.first { Thumb(item: c) } else { Color.ink.opacity(0.08).overlay { Image(systemName: p.icon).font(.title) } } }
+                Group { if p == .map { MiniMap(places: inside.compactMap(\.place)) } else if let c = inside.first(where: { $0.kind == .photo }) ?? inside.first(where: { $0.kind != .document }) ?? inside.first { Thumb(item: c) } else { Color.ink.opacity(0.08).overlay { Image(systemName: p.icon).font(.title) } } }
                     .frame(width: 150, height: 150).clipShape(.rect(cornerRadius: 16))
                     .overlay(alignment: .bottomLeading) { Image(systemName: p.icon).font(.footnote.weight(.semibold)).foregroundStyle(.white).shadow(radius: 3).padding(10) }
                 Text(p.title).font(.subheadline.weight(.semibold)); Text(inside.count.formatted()).font(.caption).foregroundStyle(Color.inkSoft)

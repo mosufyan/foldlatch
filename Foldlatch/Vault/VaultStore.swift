@@ -157,6 +157,14 @@ final class VaultStore {
         for i in suspect { guard !isClosed else { return }; if let d = try? await data(i), let t = await Task.detached(priority: .background, operation: { MediaTools.taken(in: d) }).value { found[i.id] = t } }
         try? update { x in for n in x.items.indices { if let t = found[x.items[n].id] { x.items[n].createdAt = t } }; x.redated = true }
     }
+    /// Once: reads where older photos were taken, in memory, inside the vault, for the map.
+    func locate() async {
+        guard index.placed != true, !isClosed else { return }
+        let missing = index.items.filter { $0.kind == .photo && $0.place == nil && $0.byteCount < 80_000_000 }
+        var found: [UUID: [Double]] = [:]
+        for i in missing { guard !isClosed else { return }; if let d = try? await data(i), let p = await Task.detached(priority: .background, operation: { MediaTools.place(in: d) }).value { found[i.id] = p } }
+        try? update { x in for n in x.items.indices { if let p = found[x.items[n].id] { x.items[n].place = p } }; x.placed = true }
+    }
     func item(_ id: UUID) -> VaultItem? { index.items.first { $0.id == id } }
     func album(_ id: UUID) -> Album? { index.albums.first { $0.id == id } }
     func cover(of a: Album) -> VaultItem? { let all = items(in: a.id); return all.first { $0.id == a.coverID } ?? all.first }
@@ -211,6 +219,8 @@ final class VaultStore {
         var stillOnly = false
         /// When Photos says it was taken. Used before what the file itself says, as Photos sorts by it.
         var takenAt: Date?
+        /// Where Photos says it was taken, used when the file itself doesn't say.
+        var place: [Double]?
     }
 
     @discardableResult
@@ -231,7 +241,7 @@ final class VaultStore {
                 if let m = incoming.motion { let (id, d) = try files.store(file: m); film = id; guard try files.reader(id).digest() == d else { throw VaultError.damaged }; motion = .init(id: id, digest: d, size: try m.fileSize()) }
                 var made = VaultItem(kind: kind, filename: incoming.name, type: incoming.type.identifier, byteCount: size, width: info.width, height: info.height, duration: info.duration,
                                  createdAt: incoming.takenAt ?? info.createdAt ?? (try? incoming.url.resourceValues(forKeys: [.creationDateKey]).creationDate).flatMap { $0 < .now.addingTimeInterval(-120) ? $0 : nil } ?? .now, albumID: album, blobID: blob, thumbID: thumb, digest: digest, visualHash: info.visualHash, labels: info.labels, text: info.text)
-                made.motion = motion; return made
+                made.motion = motion; made.place = info.place ?? incoming.place; return made
             } catch { files.remove(blob); film.map(files.remove); throw error }
         }.value
         do { try update { $0.items.append(item) } } catch { item.files.forEach(files.remove); throw error }

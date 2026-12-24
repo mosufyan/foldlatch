@@ -1,15 +1,16 @@
 import SwiftUI
 
 enum Place: Hashable {
-    case all, favorites, trash, duplicates, videos, live, animated, documents, recent, screenshots, panoramas, receipts, handwriting, pets
-    var title: String { switch self { case .all: "Everything"; case .favorites: "Favourites"; case .trash: "Recently Deleted"; case .duplicates: "Duplicates"; case .videos: "Videos"; case .live: "Live Photos"; case .animated: "Animated"; case .documents: "Documents"; case .recent: "Recently Added"; case .screenshots: "Screenshots"; case .panoramas: "Panoramas"; case .receipts: "Receipts"; case .handwriting: "Handwriting"; case .pets: "Pets" } }
-    var icon: String { switch self { case .all: "photo.on.rectangle"; case .favorites: "heart"; case .trash: "trash"; case .duplicates: "square.on.square"; case .videos: "video"; case .live: "livephoto"; case .animated: "square.stack.3d.forward.dottedline"; case .documents: "doc.text"; case .recent: "square.and.arrow.down"; case .screenshots: "camera.viewfinder"; case .panoramas: "pano"; case .receipts: "receipt"; case .handwriting: "pencil.and.scribble"; case .pets: "pawprint" } }
+    case all, favorites, trash, duplicates, videos, live, animated, documents, recent, screenshots, panoramas, receipts, handwriting, pets, map
+    var title: String { switch self { case .all: "Everything"; case .favorites: "Favourites"; case .trash: "Recently Deleted"; case .duplicates: "Duplicates"; case .videos: "Videos"; case .live: "Live Photos"; case .animated: "Animated"; case .documents: "Documents"; case .recent: "Recently Added"; case .screenshots: "Screenshots"; case .panoramas: "Panoramas"; case .receipts: "Receipts"; case .handwriting: "Handwriting"; case .pets: "Pets"; case .map: "Map" } }
+    var icon: String { switch self { case .all: "photo.on.rectangle"; case .favorites: "heart"; case .trash: "trash"; case .duplicates: "square.on.square"; case .videos: "video"; case .live: "livephoto"; case .animated: "square.stack.3d.forward.dottedline"; case .documents: "doc.text"; case .recent: "square.and.arrow.down"; case .screenshots: "camera.viewfinder"; case .panoramas: "pano"; case .receipts: "receipt"; case .handwriting: "pencil.and.scribble"; case .pets: "pawprint"; case .map: "map" } }
     /// Worked out from what each item is and what this phone saw in it. Nothing is sent anywhere to sort them.
     func holds(_ i: VaultItem) -> Bool {
         let ratio = Double(i.width ?? 0) / Double(max(1, i.height ?? 1))
         let words = Set(i.labels)
         switch self {
         case .favorites: return i.favorite
+        case .map: return i.place != nil
         case .videos: return i.kind == .video
         case .live: return i.motion != nil
         case .animated: return i.utType.conforms(to: .gif)

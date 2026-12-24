@@ -60,7 +60,7 @@ struct MainView: View {
             if store.openedFromPrevious { notice = "The newest copy of your vault’s list was damaged, so Foldlatch opened the one before it. Your last change may be missing." }
             else if model.newAttempts > 0 { attempts = true }
         }
-        .task { if store.index.autoBackup { await autoBackup() }; try? await store.watchBreaches(); await store.checkTrust(); await store.redate() }
+        .task { if store.index.autoBackup { await autoBackup() }; try? await store.watchBreaches(); await store.checkTrust(); await store.redate(); await store.locate() }
         .alert("Someone asked for emergency access", isPresented: .init(get: { store.index.trusted.map { $0.asked != nil && $0.noticed != $0.asked } ?? false }, set: { _ in })) {
             Button("Refuse") { Task { try? await store.refuseTrust() } }
             Button("Allow it", role: .cancel) { try? store.update { let a = $0.trusted?.asked; $0.trusted?.noticed = a } }
@@ -144,6 +144,11 @@ struct ProgressSheet: View {
     }
 
     /// When Photos says a picture was taken. Asked only if Foldlatch can already see the library, so no prompt appears for it.
+    /// Where Photos says it was taken, only if Foldlatch already has Photos access, so this never asks.
+    static func place(_ asset: String) -> [Double]? {
+        guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)), let l = PHAsset.fetchAssets(withLocalIdentifiers: [asset], options: nil).firstObject?.location else { return nil }
+        return [l.coordinate.latitude, l.coordinate.longitude]
+    }
     static func taken(_ asset: String) -> Date? {
         guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)) else { return nil }
         return PHAsset.fetchAssets(withLocalIdentifiers: [asset], options: nil).firstObject?.creationDate
@@ -156,7 +161,7 @@ struct ProgressSheet: View {
         if island { LiveStatus.start(.working(done: 0, total: work.count)) }
         for w in work {
             if store.isClosing { break }
-            do { var i = try await w.load(); if i.takenAt == nil, let a = w.assetID { i.takenAt = Self.taken(a) }; try await store.add(i, to: album); if i.stillOnly { live += 1 } else if let a = w.assetID { done.append(a); if i.motion != nil { whole.insert(a) } } } catch { p.failed.append(error.localizedDescription) }
+            do { var i = try await w.load(); if let a = w.assetID { if i.takenAt == nil { i.takenAt = Self.taken(a) }; if i.place == nil { i.place = Self.place(a) } }; try await store.add(i, to: album); if i.stillOnly { live += 1 } else if let a = w.assetID { done.append(a); if i.motion != nil { whole.insert(a) } } } catch { p.failed.append(error.localizedDescription) }
             p.done += 1; store.progress = p
             if island { LiveStatus.update(.working(done: p.done, total: p.total)) }
         }
