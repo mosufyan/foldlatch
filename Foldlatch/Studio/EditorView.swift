@@ -108,13 +108,22 @@ struct EditorCanvas: View {
             let c = m.edit.shape.finished(a.centre, m.size), r = a.radius * max(b.width, b.height) / max(0.05, max(m.edit.shape.crop.width, m.edit.shape.crop.height)), on = m.area == a.id
             Circle().strokeBorder(on ? Color.studio : .white.opacity(0.6), style: .init(lineWidth: on ? 2 : 1, dash: [6, 5])).frame(width: r * 2, height: r * 2).overlay { Circle().fill(on ? Color.studio : .white).frame(width: 14, height: 14) }.position(x: c.x * b.width, y: c.y * b.height).allowsHitTesting(false)
         }.clipped()
-        case .hide: ForEach(m.edit.marks.filter { $0.kind == .cover }) { k in
-            let q = [k.box.origin, CGPoint(x: k.box.maxX, y: k.box.maxY), CGPoint(x: k.box.maxX, y: k.box.minY), CGPoint(x: k.box.minX, y: k.box.maxY)].map { m.edit.shape.finished($0, m.size) }, x = q.map(\.x), y = q.map(\.y)
-            Button { m.edit.marks.removeAll { $0.id == k.id }; m.commit(); Haptic.tap() } label: { Rectangle().fill(.white.opacity(0.001)).overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.black, .white).offset(x: 8, y: -8) } }.buttonStyle(.plain)
-                .frame(width: max(24, (x.max()! - x.min()!) * b.width), height: max(24, (y.max()! - y.min()!) * b.height)).position(x: (x.max()! + x.min()!) / 2 * b.width, y: (y.max()! + y.min()!) / 2 * b.height).accessibilityLabel("Remove this cover")
-        }
+        case .hide: ForEach(m.edit.marks.filter { $0.kind == .cover }) { k in removeCover(k, in: b) }
         default: EmptyView()
         }
+    }
+    /// A tap target over a cover, shown where the cover now sits after any crop or turn.
+    private func removeCover(_ k: Mark, in b: CGSize) -> some View {
+        let corners: [CGPoint] = [k.box.origin, CGPoint(x: k.box.maxX, y: k.box.maxY), CGPoint(x: k.box.maxX, y: k.box.minY), CGPoint(x: k.box.minX, y: k.box.maxY)]
+        let q: [CGPoint] = corners.map { m.edit.shape.finished($0, m.size) }
+        let left: CGFloat = q.map(\.x).min() ?? 0, right: CGFloat = q.map(\.x).max() ?? 0
+        let top: CGFloat = q.map(\.y).min() ?? 0, bottom: CGFloat = q.map(\.y).max() ?? 0
+        let width: CGFloat = max(24, (right - left) * b.width), height: CGFloat = max(24, (bottom - top) * b.height)
+        let centre = CGPoint(x: (left + right) / 2 * b.width, y: (top + bottom) / 2 * b.height)
+        return Button { m.edit.marks.removeAll { $0.id == k.id }; m.commit(); Haptic.tap() } label: {
+            Rectangle().fill(.white.opacity(0.001)).overlay(alignment: .topTrailing) { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.black, .white).offset(x: 8, y: -8) }
+        }
+        .buttonStyle(.plain).frame(width: width, height: height).position(centre).accessibilityLabel("Remove this cover")
     }
     private func touch(_ b: CGSize) -> some Gesture {
         func place(_ p: CGPoint) -> CGPoint { m.edit.shape.original(CGPoint(x: min(1, max(0, p.x / b.width)), y: min(1, max(0, p.y / b.height))), m.size) }

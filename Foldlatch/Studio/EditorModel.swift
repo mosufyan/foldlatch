@@ -67,7 +67,12 @@ import SwiftUI
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue), let p = c.data else { return [] }
         c.interpolationQuality = .low; c.draw(i, in: CGRect(x: 0, y: 0, width: w, height: h))
         let px = p.bindMemory(to: UInt8.self, capacity: w * h * 4); var out = [Float](repeating: 0, count: bins)
-        for k in 0..<(w * h) { let r = Float(px[k * 4]), g = Float(px[k * 4 + 1]), b = Float(px[k * 4 + 2]); out[min(bins - 1, Int((0.2126 * r + 0.7152 * g + 0.0722 * b) / 256 * Float(bins)))] += 1 }
+        let scale: Float = Float(bins) / 256
+        for k in 0..<(w * h) {
+            let r: Float = Float(px[k * 4]), g: Float = Float(px[k * 4 + 1]), b: Float = Float(px[k * 4 + 2])
+            let light: Float = 0.2126 * r + 0.7152 * g + 0.0722 * b // how bright it looks, not the plain average
+            out[min(bins - 1, Int(light * scale))] += 1
+        }
         let top = max(out.max() ?? 1, 1); return out.map { $0 / top }
     }
     /// Marks the end of one change, such as letting go of a slider.
