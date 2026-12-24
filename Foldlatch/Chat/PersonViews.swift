@@ -6,6 +6,8 @@ struct PersonPage: View {
     @Environment(ChatCenter.self) private var center
     @Environment(\.dismiss) private var dismiss
     let id: UUID, left: () -> Void
+    /// Opened from the chat list to end or block: the question comes straight up.
+    var first: Ask? = nil
     @State private var asking: Ask?
     @State private var busy = false
     @State private var reporting = false
@@ -21,7 +23,7 @@ struct PersonPage: View {
                 Section { Button("Take back everything I sent", systemImage: "arrow.uturn.backward") { asking = .back } } footer: { Text("Photos, videos, voice messages, records and words disappear from their chat. What you let them save stays, and so do passwords they copied or kept.") }
                 Section { Button("End this chat", systemImage: "door.left.hand.closed", role: .destructive) { asking = .leave }; Button("Block \(t.name)", systemImage: "hand.raised", role: .destructive) { asking = .block }; Button("Report", systemImage: "exclamationmark.bubble") { reporting = true } }
                 Section { NavigationLink { HelpView(topic: .threat) } label: { Label("Someone is threatening me", systemImage: "lifepreserver") } }
-            }.paperBackground().navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }.disabled(busy).overlay { if busy { ProgressView().controlSize(.large) } }
+            }.paperBackground().navigationTitle("").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }.disabled(busy).overlay { if busy { ProgressView().controlSize(.large) } }.task { if let first, asking == nil { try? await Task.sleep(for: .milliseconds(350)); asking = first } }
             .confirmationDialog(title(t), isPresented: .init(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { a in
                 switch a {
                 case .back: Button("Take back everything", role: .destructive) { go(false) { try await center.takeBackAll(in: id) } }

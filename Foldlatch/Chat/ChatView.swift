@@ -42,7 +42,7 @@ struct ChatView: View {
             case .send(let s): SendMedia(id: id, sources: s)
         } }
         .fullScreenCover(item: $secret) { SecretView(talk: id, note: $0.id) }
-        .confirmationDialog(sharing.map { "Send “\($0.title.isEmpty ? $0.kind.title : $0.title)” to \(t.name)?" } ?? "", isPresented: .init(get: { sharing != nil }, set: { if !$0 { sharing = nil } }), titleVisibility: .visible, presenting: sharing) { r in
+        .alert(sharing.map { "Send “\($0.title.isEmpty ? $0.kind.title : $0.title)” to \(t.name)?" } ?? "", isPresented: .init(get: { sharing != nil }, set: { if !$0 { sharing = nil } }), presenting: sharing) { r in
             Button("Send to \(t.name)") { sharing = nil; if t.recording { risky = .init(record: r) } else { run { try await center.record(r, in: id) } } }
             Button("Cancel", role: .cancel) { sharing = nil }
         } message: { _ in Text("\(t.name) gets their own copy. Taking it back removes it from the chat, but not a password they already copied or kept in their Records. If you ever need to stop them using it, change the password.") }

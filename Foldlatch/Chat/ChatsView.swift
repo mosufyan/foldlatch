@@ -24,7 +24,7 @@ struct ChatsView: View {
     @State private var page: Page?
     @State private var ticket: ChatStart.Ticket?
     @State private var managing: Managed?
-    struct Managed: Identifiable { let id: UUID }
+    struct Managed: Identifiable { let id: UUID; var ask: PersonPage.Ask? = nil }
     @State private var watching: Watching?
     @State private var failure: Failure?
     enum Page: String, Identifiable { case rules, invite, scan, paste, me, status; var id: Self { self } }
@@ -38,7 +38,7 @@ struct ChatsView: View {
         }
         .sheet(item: $page) { p in switch p { case .rules: ChatRules { page = nil }; case .invite: InviteView(); case .scan: ScanSheet(hint: "Point at the code on their phone") { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .paste: PasteInvite { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .me: ProfileView(); case .status: StatusComposer() } }
         .sheet(item: $ticket) { t in JoinView(ticket: t) { path = [$0] } }
-        .sheet(item: $managing) { m in PersonPage(id: m.id) { managing = nil } }
+        .sheet(item: $managing) { m in PersonPage(id: m.id, left: { managing = nil }, first: m.ask) }
         .fullScreenCover(item: $watching) { w in StatusShow(who: w.id) }
         .onChange(of: model.pendingInvite, initial: true) { _, s in if let s { model.pendingInvite = nil; if !center.me.agreed { page = .rules }; ticket = parse(s); if ticket == nil { failure = .init("That isn’t a Foldlatch invitation.") } } }
         .failureAlert($failure).task { center.tidy() }
@@ -63,7 +63,7 @@ struct ChatsView: View {
                 Menu { Button("Scan an invitation", systemImage: "qrcode.viewfinder") { begin(.scan) }; Button("Paste an invitation", systemImage: "doc.on.clipboard") { begin(.paste) } } label: { Text("I have an invitation").font(.headline).frame(maxWidth: .infinity, minHeight: 44) }.accessibilityIdentifier("have-invitation")
                 Text("Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.").font(.system(.subheadline, design: .serif)).italic().multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
             }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
-        }
+        }.contentMargins(.bottom, 96, for: .scrollContent) // the last line scrolls clear of the tab bar
     }
     private func point(_ i: String, _ t: String) -> some View { HStack(alignment: .firstTextBaseline, spacing: 14) { Image(systemName: i).foregroundStyle(Color.coral).frame(width: 26); Text(t).fixedSize(horizontal: false, vertical: true) }.accessibilityElement(children: .combine) }
 
@@ -74,7 +74,7 @@ struct ChatsView: View {
                 Button { if t.stage == .invited { page = .invite } else { path = [t.id] } } label: { row(t) }.buttonStyle(.plain).accessibilityIdentifier("talk-\(t.name)")
                     .contextMenu {
                         if t.stage == .invited { Button("Cancel this invitation", systemImage: "xmark.circle", role: .destructive) { Task { do { try await center.leave(t.id, everything: false) } catch { failure = .init(error) } } } }
-                        else { Button("Details", systemImage: "person.crop.circle") { managing = .init(id: t.id) }; Button("End or block \(t.name)", systemImage: "door.left.hand.closed", role: .destructive) { managing = .init(id: t.id) } }
+                        else { Button("Details", systemImage: "person.crop.circle") { managing = .init(id: t.id) }; Button("End this chat", systemImage: "door.left.hand.closed", role: .destructive) { managing = .init(id: t.id, ask: .leave) }; Button("Block \(t.name)", systemImage: "hand.raised", role: .destructive) { managing = .init(id: t.id, ask: .block) } }
                     }
                 if t.id != center.talks.last?.id { Divider().padding(.leading, 90) }
             } }.background(Color.sheet, in: .rect(cornerRadius: 20)).padding(.horizontal, 16)

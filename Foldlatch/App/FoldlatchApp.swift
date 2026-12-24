@@ -12,8 +12,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 @main struct FoldlatchApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel.shared
-    /// Alerts show their safe choice in ink, so only a destructive choice is red.
-    init() { UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(Color.ink) }
     var body: some Scene { WindowGroup { RootView().environment(model).tint(.coral).preferredColorScheme(model.prefs.appearance.scheme).task { if let n = UIApplication.shared.alternateIconName, let new = ["IconPages": "IconNotes", "IconPlain": "IconTimer", "IconSky": "IconTimer"][n] { try? await UIApplication.shared.setAlternateIconName(new) } }.writingToolsBehavior(.disabled).onOpenURL { model.open($0) }.onContinueUserActivity(ASCredentialExchangeActivity) { a in if let t = a.userInfo?[ASCredentialImportToken] as? UUID { model.pendingArrival = .init(id: t) } }.task { Diagnostics.shared.start(); Plus.shared.start()
         #if DEBUG
         TestSupport.plan()
