@@ -42,7 +42,7 @@ struct SettingsView: View {
                 NavigationLink { CheckUpView() } label: { Text("Security check-up") }.accessibilityIdentifier("checkup")
                 NavigationLink { ActivityView() } label: { Text("Activity") }.accessibilityIdentifier("activity")
                 NavigationLink("Backup and space") { BackupView() }; NavigationLink("Recovery key") { Slowed { NewRecoveryView().modifier(CallNotice()) } }
-                LabeledContent("In this vault", value: "\(store.index.items.count) items, \(store.storedBytes.formatted(.byteCount(style: .file)))")
+                LabeledContent("In this vault", value: String.inflect("^[\(store.index.items.count) item](inflect: true), \(store.storedBytes.formatted(.byteCount(style: .file)))"))
             }
             Section("About") {
                 NavigationLink("Guide") { GuideView() }
