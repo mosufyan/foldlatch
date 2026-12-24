@@ -42,23 +42,74 @@ struct PackSticker: View {
     let item: StickerPack.Item
     var size: CGFloat = 120
     var moves = true
+    /// How each sticker comes alive, chosen from what it shows.
+    enum Motion { case kiss, beat, flame, rock, twinkle, hop, shake, jelly, bob }
+    static func motion(_ e: String) -> Motion {
+        if "💋😘".contains(e) { return .kiss }
+        if "❤️🥰😍💕💐".contains(e) { return .beat }
+        if "🔥🥵🌶🤬".contains(e) { return .flame }
+        if "🤗🙏👋🥺".contains(e) { return .rock }
+        if "✨⭐🌟☀️🏆".contains(e) { return .twinkle }
+        if "🎉🏃😆😂☕️🤡💀".contains(e) { return .hop }
+        if "🙄😤🖕😒🤨".contains(e) { return .shake }
+        if "🍑🍆💦".contains(e) { return .jelly }
+        return .bob
+    }
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: still || !moves)) { t in
-            let s = still || !moves ? 0 : t.date.timeIntervalSinceReferenceDate, wave = sin(s * 2.2 + Double(item.id.count))
-            Group { if item.words == nil { cutout } else { label } }
-                .rotationEffect(.degrees(item.tilt + wave * 2.5)).scaleEffect(1 + 0.025 * wave)
+            let s = still || !moves ? 0 : t.date.timeIntervalSinceReferenceDate + Double(item.id.unicodeScalars.reduce(0) { $0 + Int($1.value) } % 7) * 0.37
+            let sway = sin(s * 2.2)
+            Group { if item.words == nil { cutout(s) } else { label(s) } }
+                .rotationEffect(.degrees(item.tilt + sway * 2)).scaleEffect(1 + 0.02 * sway)
         }
         .frame(width: size, height: size).accessibilityElement().accessibilityLabel("Sticker, \(item.words ?? item.emoji)")
     }
-    private var cutout: some View {
-        let e = Text(item.emoji).font(.system(size: size * 0.62))
-        return ZStack { ForEach(0..<12, id: \.self) { k in let a = Double(k) / 12 * 2 * .pi; e.foregroundStyle(.white).colorMultiply(.white).brightness(1).offset(x: cos(a) * size * 0.035, y: sin(a) * size * 0.035) }; e }
-            .compositingGroup().shadow(color: .black.opacity(0.22), radius: size * 0.03, y: size * 0.025)
+    /// The emoji, moving the way its motion says, with whatever flies off it.
+    private func alive(_ s: Double, _ points: CGFloat) -> some View {
+        let m = Self.motion(item.emoji), cycle = 2.4, p = s.truncatingRemainder(dividingBy: cycle) / cycle
+        var scale: CGFloat = 1, x: CGFloat = 0, y: CGFloat = 0, rot = 0.0, sx: CGFloat = 1, sy: CGFloat = 1
+        switch m {
+        case .kiss: // pucker, then smack forward, then settle
+            if p < 0.3 { let q = p / 0.3; scale = 1 - 0.12 * sin(q * .pi); sx = 1 - 0.08 * sin(q * .pi) }
+            else if p < 0.5 { let q = (p - 0.3) / 0.2; scale = 1 + 0.5 * sin(q * .pi); rot = -10 * sin(q * .pi); y = -points * 0.08 * sin(q * .pi) }
+            else { let q = (p - 0.5) / 0.5; scale = 1 + 0.04 * sin(q * .pi * 3) * (1 - q) }
+        case .beat: let a = exp(-pow((p - 0.05) * 14, 2)), b = exp(-pow((p - 0.24) * 14, 2)); scale = 1 + 0.2 * a + 0.14 * b
+        case .flame: sx = 1 + 0.05 * sin(s * 13); sy = 1 + 0.08 * sin(s * 9 + 1); rot = 4 * sin(s * 7)
+        case .rock: rot = 13 * sin(s * 3.6)
+        case .twinkle: rot = 14 * sin(s * 2); scale = 1 + 0.1 * sin(s * 5)
+        case .hop: let h = abs(sin(s * 3.4)); y = -points * 0.16 * h; sy = h < 0.15 ? 0.88 : 1; sx = h < 0.15 ? 1.1 : 1
+        case .shake: if p < 0.35 { x = points * 0.07 * sin(p / 0.35 * .pi * 6); rot = 6 * sin(p / 0.35 * .pi * 6) }
+        case .jelly: sx = 1 + 0.09 * sin(s * 6); sy = 1 - 0.09 * sin(s * 6); rot = 3 * sin(s * 3)
+        case .bob: y = points * 0.06 * sin(s * 2); rot = 4 * sin(s * 1.3)
+        }
+        return Text(item.emoji).font(.system(size: points))
+            .scaleEffect(x: sx * scale, y: sy * scale, anchor: m == .hop || m == .flame ? .bottom : .center)
+            .rotationEffect(.degrees(rot)).offset(x: x, y: y)
     }
-    private var label: some View {
+    private func flying(_ s: Double, _ points: CGFloat) -> some View { let m = Self.motion(item.emoji); return flying(m, s.truncatingRemainder(dividingBy: 2.4) / 2.4, s, points) }
+    /// Little kisses, hearts, embers or sparkles that leave the sticker.
+    @ViewBuilder private func flying(_ m: Motion, _ p: Double, _ s: Double, _ points: CGFloat) -> some View {
+        let bits: (String, Double)? = switch m { case .kiss: ("💋", 0.42); case .beat: ("❤️", 0.1); case .flame: ("•", 0); case .twinkle: ("✦", 0); default: nil }
+        if let (bit, from) = bits, !still, moves {
+            ZStack { ForEach(0..<3, id: \.self) { k in
+                let start = from + Double(k) * 0.08, q = m == .flame || m == .twinkle ? (s * 0.6 + Double(k) / 3).truncatingRemainder(dividingBy: 1) : max(0, min(1, (p - start) / 0.5))
+                let side = [-1.0, 0.15, 1.0][k]
+                Text(bit).font(.system(size: points * (m == .flame ? 0.22 : 0.3))).foregroundStyle(m == .flame ? Color.orange : Color.yellow)
+                    .offset(x: points * (m == .twinkle ? side * 0.6 : side * 0.45 * q), y: m == .twinkle ? -points * 0.45 + points * 0.3 * CGFloat(k) : -points * (0.3 + 0.7 * q))
+                    .scaleEffect(m == .twinkle ? 0.6 + 0.6 * sin(q * .pi) : 0.6 + 0.5 * q)
+                    .opacity(q <= 0 || q >= 1 ? 0 : (m == .twinkle ? sin(q * .pi) : 1 - q))
+            } }.allowsHitTesting(false)
+        }
+    }
+    private func cutout(_ s: Double) -> some View {
+        ZStack { ForEach(0..<12, id: \.self) { k in let a = Double(k) / 12 * 2 * .pi; alive(s, size * 0.62).foregroundStyle(.white).colorMultiply(.white).brightness(1).offset(x: cos(a) * size * 0.035, y: sin(a) * size * 0.035) }; alive(s, size * 0.62) }
+            .compositingGroup().shadow(color: .black.opacity(0.22), radius: size * 0.03, y: size * 0.025)
+            .overlay { flying(s, size * 0.62) }
+    }
+    private func label(_ s: Double) -> some View {
         let t = Color.tint(item.tint)
         return VStack(spacing: size * 0.02) {
-            Text(item.emoji).font(.system(size: size * 0.3))
+            alive(s, size * 0.3).overlay { flying(s, size * 0.3) }
             Text(item.words ?? "").font(.system(size: size * 0.17, weight: .heavy, design: .serif)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.5)
                 .shadow(color: t.back.opacity(0.6), radius: 0, x: 0, y: size * 0.012)
         }

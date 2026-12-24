@@ -127,7 +127,7 @@ struct ChatPaper: View {
         .background { creases }
     }
     /// Two soft creases, as if the chat had been unfolded.
-    private var creases: some View { GeometryReader { g in ZStack { ForEach([0.34, 0.68], id: \.self) { y in LinearGradient(colors: [Color.ink.opacity(0.055), .clear], startPoint: .top, endPoint: .bottom).frame(height: 26).position(x: g.size.width / 2, y: g.size.height * y + 13) } } }.background(Color.paper).accessibilityHidden(true) }
+    private var creases: some View { GeometryReader { g in ZStack { ForEach([0.34, 0.68], id: \.self) { y in LinearGradient(colors: [.clear, Color.ink.opacity(0.028), .clear], startPoint: .top, endPoint: .bottom).frame(height: 14).position(x: g.size.width / 2, y: g.size.height * y) } } }.background(Color.paper).accessibilityHidden(true) }
     private func state(_ n: ChatNote) -> String { if !n.sent { return "Waiting to send" }; if let o = n.opened { return "Opened \(o.formatted(date: .omitted, time: .shortened))" }; if let r = talk.readUpTo, r >= n.at.addingTimeInterval(-1) { return "Seen" }; return "Sent" }
     @ViewBuilder private func line(_ n: ChatNote) -> some View {
         if case .event(let e) = n.content { Label(e.words(talk.name), systemImage: e == .started ? "lock" : e == .ended || e == .unreadable ? "xmark.circle" : "eye.trianglebadge.exclamationmark").font(.footnote).foregroundStyle(e == .started ? Color.inkSoft : Color.coral).multilineTextAlignment(.center).padding(.vertical, 8).padding(.horizontal, 20) }

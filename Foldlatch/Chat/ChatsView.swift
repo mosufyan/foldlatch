@@ -86,12 +86,12 @@ struct ChatsView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 16) {
                 let live = center.me.statuses.contains { $0.status.isLive() }
-                Button { if live { watching = .init(id: nil) } else { page = .status } } label: { face("My status", center.me.profile.picture, 0, live).overlay(alignment: .topTrailing) { if !live { Image(systemName: "plus.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, Color.coralFill).font(.title3).offset(x: 6, y: -6) } } }
+                Button { if live { watching = .init(id: nil) } else { page = .status } } label: { face("My status", center.me.profile.picture, 0, live, portrait: center.me.profile.name).overlay(alignment: .topTrailing) { if !live { Image(systemName: "plus.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, Color.coralFill).font(.title3).offset(x: 6, y: -6) } } }
                 ForEach(center.talks.filter { $0.stage == .open && $0.statuses.contains { $0.isLive() } }) { t in Button { watching = .init(id: t.id) } label: { face(t.name, t.profile.picture, t.tint, true) } }
             }.buttonStyle(.plain).padding(.horizontal, 18).padding(.vertical, 10)
         }
     }
-    private func face(_ n: String, _ p: Data?, _ tint: Int, _ ring: Bool) -> some View { VStack(spacing: 6) { Portrait(name: n, picture: p, tint: tint, size: 60, ring: ring).frame(width: 70, height: 70); Text(n).font(.caption).lineLimit(1).frame(maxWidth: 76) }.accessibilityElement(children: .combine) }
+    private func face(_ n: String, _ p: Data?, _ tint: Int, _ ring: Bool, portrait: String? = nil) -> some View { VStack(spacing: 6) { Portrait(name: portrait ?? n, picture: p, tint: tint, size: 60, ring: ring).frame(width: 70, height: 70); Text(n).font(.caption).lineLimit(1).frame(maxWidth: 76) }.accessibilityElement(children: .combine) }
     private func row(_ t: Talk) -> some View {
         HStack(spacing: 14) {
             if t.stage == .invited { Image(systemName: "qrcode").font(.title).foregroundStyle(Color.inkSoft).frame(width: 56, height: 56) } else { Portrait(name: t.name, picture: t.profile.picture, tint: t.tint, size: 56).saturation(t.stage == .ended ? 0 : 1) }
