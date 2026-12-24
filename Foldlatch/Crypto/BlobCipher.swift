@@ -65,6 +65,21 @@ enum BlobCipher {
     }
 }
 
+extension BlobCipher {
+    /// Re-seals a file's own key under another key, in place; the contents aren't touched.
+    /// Returns false if `from` doesn't open it, so a change that was cut short can be finished from either side.
+    @discardableResult
+    static func rewrap(_ url: URL, id: UUID, from: SymmetricKey, to: SymmetricKey) throws -> Bool {
+        let h = try FileHandle(forUpdating: url); defer { try? h.close() }
+        guard let prefix = try h.read(upToCount: prefixSize), prefix.count == prefixSize, prefix.prefix(4) == magic, Data(prefix[4..<20]) == id.data else { throw VaultError.damaged }
+        let header = Data(prefix.prefix(headerSize))
+        guard let inside = try? Seal.open(Data(prefix.dropFirst(headerSize)), from, aad: header) else { return false }
+        let sealed = try Seal.seal(inside, to, aad: header); guard sealed.count == wrappedKeySize else { throw VaultError.damaged }
+        try h.seek(toOffset: UInt64(headerSize)); try h.write(contentsOf: sealed); try h.synchronize()
+        return true
+    }
+}
+
 /// Random access to an encrypted file, so video can play without ever writing a decrypted copy.
 final class BlobReader: @unchecked Sendable {
     let length: Int

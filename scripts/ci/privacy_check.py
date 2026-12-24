@@ -11,6 +11,7 @@ problems = []
 ALLOWED = {
     "foldlatch.app", "owner.foldlatch.app", "vault.mohammedsufyan.com",  # our own servers
     "api.pwnedpasswords.com",  # checked by the first 5 characters of a hash only
+    "haveibeenpwned.com",  # the public list of breached sites, downloaded whole; nothing is sent
     "duckduckgo.com", "www.google.com", "www.bing.com",  # search choices in the private browser
     "takeitdown.ncmec.org", "stopncii.org",  # help pages opened only when tapped
     "localhost", "www.example.com",

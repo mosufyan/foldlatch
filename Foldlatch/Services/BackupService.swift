@@ -68,7 +68,7 @@ enum BackupService {
             try access(folder) {
                 let fm = FileManager.default; var missing = 0
                 do { try fm.createDirectory(at: blobs, withIntermediateDirectories: true) } catch { throw VaultError.backupUnavailable }
-                let main = Set(index.items.flatMap { [$0.blobID, $0.motion?.id].compactMap { $0 } }), all = main.union(index.items.compactMap(\.thumbID))
+                let main = Set(index.items.flatMap { [$0.blobID, $0.motion?.id].compactMap { $0 } } + index.heldFiles), all = main.union(index.items.compactMap(\.thumbID))
                 // Originals belong only in the backup. A copy found here is left over from an interrupted fetch, so it is used only if whole.
                 for i in index.items {
                     guard let id = i.originalBlobID else { continue }
@@ -95,7 +95,7 @@ enum BackupService {
         guard missing == 0 else { throw VaultError.incompleteBackup(missing) }
         guard !stop.isOn else { throw VaultError.closed }
         // Only what neither the saved index nor the current one mentions is removed.
-        let keep = Set((index.items + store.index.items).flatMap { $0.files.map(\.uuidString) })
+        let keep = Set(((index.items + store.index.items).flatMap(\.files) + index.heldFiles + store.index.heldFiles).map(\.uuidString))
         await Task.detached { access(folder) { for name in (try? FileManager.default.contentsOfDirectory(atPath: blobs.path)) ?? [] where UUID(uuidString: name) != nil && !keep.contains(name) { try? FileManager.default.removeItem(at: blobs.appending(path: name)) } } }.value
         try store.update { $0.lastBackup = .now }
     }
@@ -182,6 +182,8 @@ enum BackupService {
                     if let m = item.motion, try good(m.id, m.digest) == nil { item.motion = nil; skipped += 1 }
                     index.items.append(item)
                 }
+                // What travel mode left behind comes too, still sealed for the recovery key.
+                if let t = saved.travel { do { for id in t.all { try bring(id) } } catch { index.travel = nil } }
                 guard skipped == 0 || allowMissing else { throw VaultError.restoreIncomplete(skipped, of: saved.items.count) }
                 // A new id keeps two phones restored from one backup from overwriting each other.
                 index.backupID = UUID(); index.eraseSet = nil; index.lastBackup = nil; index.autoBackup = false; index.backupBookmark = nil; index.recoveryUnconfirmed = nil

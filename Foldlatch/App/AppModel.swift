@@ -79,7 +79,7 @@ import SwiftUI
     /// Everything this app keeps is removed, and it opens as if just installed. The keys go first, so what follows can't be stopped half way with anything readable left.
     func eraseEverything() {
         for d in draining { d.close() }; draining = []; endBackground()
-        manager.destroy(); Biometrics.disable(); SecondFactor.delete(); VaultStore.forgetAutoFill(); clearLockout(); Keychain.delete(Lockout.albums)
+        manager.destroy(); Task { await ExpiryReminders.schedule([], on: false) }; Biometrics.disable(); SecondFactor.delete(); VaultStore.forgetAutoFill(); clearLockout(); Keychain.delete(Lockout.albums)
         try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "diagnostics"))
         if let id = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: id) }
         prefs.reload(); Self.clearTemporaryFiles(); cover = nil; openError = nil; keysShown = 0; lockTask?.cancel(); lockTask = nil; pendingAction = nil; pendingFiles = []; pendingCode = nil; pendingArrival = nil; pendingInvite = nil; notices = []; newAttempts = 0

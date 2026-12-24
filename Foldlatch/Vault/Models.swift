@@ -125,6 +125,20 @@ struct VaultIndex: Codable, Sendable {
     var recoveryChecked: Date?
     /// What happened in this vault, newest last.
     var activity: [VaultEvent]?
+    /// Travel mode's public key, from the recovery key. Its private half is never on the phone.
+    var travelKey: Data?
+    /// Set while albums or records are left behind.
+    var travel: TravelState?
+    /// The owner turned on reminders before saved dates.
+    var remind: Bool?
+    /// Daily look for sites breached since their password last changed, and what it last found.
+    var breachWatch: Bool?
+    var breachChecked: Date?
+    var breached: [UUID: String]?
+    /// The person I chose for emergency access.
+    var trusted: TrustSet?
+    /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.
+    var heldFiles: [UUID] { travel?.all ?? [] }
 }
 
 struct BreakInRecord: Codable, Identifiable, Sendable {

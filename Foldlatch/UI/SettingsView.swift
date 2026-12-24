@@ -31,6 +31,8 @@ struct SettingsView: View {
             Section("Privacy") {
                 // The same rows appear in the decoy vault, where they do nothing that reaches this one.
                 NavigationLink("Decoy vault") { DecoyView() }
+                NavigationLink("Travel mode") { TravelView() }
+                NavigationLink("Trusted contact") { TrustStatusView() }
                 NavigationLink("Emergency erase") { EraseView() }
                 NavigationLink("Break-in log") { BreakInView() }
                 NavigationLink("Disguise") { DisguiseView() }

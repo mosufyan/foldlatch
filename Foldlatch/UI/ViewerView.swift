@@ -85,6 +85,7 @@ private struct Page: View {
                     VStack { HStack { Button(playing ? "Stop" : "Live", systemImage: playing ? "stop.fill" : "livephoto.play") { playing ? stop() : play() }.font(.subheadline.weight(.semibold)).buttonStyle(.glass).accessibilityHint("Plays the moment around this photo. You can also hold the photo.").accessibilityIdentifier("live"); Spacer() }; Spacer() }.padding(.horizontal, 18).padding(.top, 118)
                 }
             }
+            else if let player, item.utType.conforms(to: .audio) { AudioStage(player: player.player, item: item).padding(.top, 110).padding(.bottom, 100) }
             else if let player { VideoStage(player: player.player, tap: tap).padding(.top, 90).padding(.bottom, 80) }
             else if let data { DocumentPage(item: item, data: data).padding(.top, 120).padding(.bottom, 100) } else { ProgressView().tint(.white) }
         }
@@ -93,6 +94,7 @@ private struct Page: View {
                 switch item.kind {
                 case .video: player = try VaultPlayer(reader: store.files.reader(item.blobID), type: item.utType)
                 case .photo: let d = try await store.data(item); guard let c = await MediaTools.work({ MediaTools.downsample(d, max: 4096) }) else { throw VaultError.unsupported }; if item.utType.conforms(to: .gif), let s = CGImageSourceCreateWithData(d as CFData, nil), CGImageSourceGetCount(s) > 1 { moving = d }; image = UIImage(cgImage: c)
+                case .document where item.utType.conforms(to: .audio): player = try VaultPlayer(reader: store.files.reader(item.blobID), type: item.utType)
                 case .document: data = try await store.data(item)
                 }
             } catch { failed = error.localizedDescription }

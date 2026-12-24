@@ -48,3 +48,34 @@ export const message = (from, to, code) => {
     attachments: [{ filename: "foldlatch.png", content: LOGO, content_type: "image/png", content_id: "foldlatch-logo" }],
   };
 };
+
+/**
+ * Tells the owner that the person they trust asked for emergency access. It names no one: the server doesn't know who.
+ * The subject is plain, so a locked phone shows only that something needs a look.
+ */
+export const trustMessage = (from, to, days) => {
+  const when = days === 1 ? "1 day" : `${days} days`, font = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Foldlatch</title>
+<style>@media (prefers-color-scheme: dark) { .page { background:#11122a !important } .card { background:#1e2044 !important } .ink { color:#f5f0e8 !important } .soft { color:#b9bad4 !important } .note { background:#2a2c58 !important } .link { color:#ff8a70 !important } } @media (max-width: 480px) { .pad { padding:28px 22px !important } }</style></head>
+<body class="page" style="margin:0;padding:0;background:#f7f2ea">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">Open Foldlatch to check. Nothing is released for ${when}.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f7f2ea"><tr><td align="center" style="padding:32px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
+  <tr><td style="padding:0 6px 20px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
+    <td><img src="cid:foldlatch-logo" width="40" height="40" alt="" style="display:block;border-radius:10px"></td>
+    <td style="padding-left:12px;font:700 20px/1 ${font};color:#1b1d3a" class="ink">Foldlatch</td></tr></table></td></tr>
+  <tr><td class="card pad" style="background:#ffffff;border-radius:22px;padding:36px 34px">
+    <h1 class="ink" style="margin:0 0 10px;font:700 26px/1.25 ${font};color:#1b1d3a">Someone asked for emergency access</h1>
+    <p class="soft" style="margin:0 0 22px;font:16px/1.55 ${font};color:#565877">The person you chose as your trusted contact has asked for access to your vault. Unless you refuse, they’ll get your recovery key in ${esc(when)}.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#f7f2ea;border-radius:14px;padding:16px 18px;font:15px/1.55 ${font};color:#1b1d3a">
+      <span class="ink" style="font-weight:600">If this is fine,</span> do nothing.<br><span class="ink" style="font-weight:600">If not,</span> open Foldlatch, go to Settings, Trusted contact, and tap Refuse.
+    </td></tr></table>
+  </td></tr>
+  <tr><td style="padding:22px 8px 0;font:13px/1.6 ${font};color:#565877" class="soft">You get this email because you added this address when you chose a trusted contact. It was sealed so the server could read it only when they asked. <a class="link" href="${SITE}/privacy" style="color:#bf3e36;text-decoration:underline">Privacy</a></td></tr>
+</table></td></tr></table></body></html>`;
+  return {
+    from, to: [to], subject: "Someone asked for emergency access", html,
+    text: `Someone asked for emergency access\n\nThe person you chose as your trusted contact has asked for access to your vault. Unless you refuse, they’ll get your recovery key in ${when}.\n\nIf this is fine, do nothing. If not, open Foldlatch, go to Settings, Trusted contact, and tap Refuse.`,
+    attachments: [{ filename: "foldlatch.png", content: LOGO, content_type: "image/png", content_id: "foldlatch-logo" }],
+  };
+};

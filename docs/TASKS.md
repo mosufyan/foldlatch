@@ -18,7 +18,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [ ] Upload to GitHub after each part passes
 
 ## Built, needs another look on screen
-- [ ] Passkeys
+- [x] Passkeys
 - [x] Signs and landmarks that give a place away: Signs and plates, Blur the background (editor Hide)
 
 ## Built and tested
@@ -97,3 +97,12 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Clip slow zoom aims at what the eye goes to first
 - [x] Photo editor: select the subject, or blur and change the background
 - [x] Guide pages for Security check-up and Activity; Edit, PDF and Mark pages updated
+
+## Six more (December 2026)
+- [x] Travel mode: chosen albums and records leave the phone, sealed so only the recovery key brings them back; backups keep them
+- [x] Expiry reminders: passport and ID lines read and checked on the phone; printed dates near their words; reminders that say nothing about what
+- [x] Private voice notes: recorded straight into the vault, written out on the phone only
+- [x] Breach alerts: the public list of breached sites compared with logins on the phone, once a day, off until chosen
+- [x] Trusted contact: recovery key sealed (post-quantum) for one checked chat; waiting time the owner chooses; refuse from the app or the email
+- [ ] Private photo map, drawn on the phone from bundled land shapes (needs Natural Earth data)
+- [ ] Try on the real iPhone: voice note transcript, scanning a passport, the reminder, emergency access between two phones

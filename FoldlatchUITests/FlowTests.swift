@@ -9,7 +9,7 @@ import XCTest
     func start(_ extra: [String] = ["-reset", "-seed"]) { app.launchArguments = ["-uitest"] + extra; app.launch() }
     @discardableResult func wait(_ e: XCUIElement, _ t: Double = 12, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement { XCTAssertTrue(e.waitForExistence(timeout: t), "missing \(e)", file: file, line: line); return e }
     func type(_ p: String) { for c in p { wait(app.buttons[String(c)]).tap() }; app.buttons["Continue"].tap() }
-    func onboard() {
+    @discardableResult func onboard() -> String {
         wait(app.buttons["Make my vault"]); shot("01-welcome"); app.buttons["Make my vault"].tap()
         type("123456"); wait(app.staticTexts["That one is easy to guess. Try something less regular."])
         type(Self.pin); wait(app.staticTexts["Once more"]); type(Self.pin)
@@ -19,7 +19,7 @@ import XCTest
         box.tap(); box.typeText(String(key.filter { $0 != " " && $0 != "-" }.suffix(4)))
         app.swipeUp(); wait(app.buttons["I’ve saved it"]).tap()
         if app.buttons["Not now"].waitForExistence(timeout: 2) { shot("02-face"); app.buttons["Not now"].tap() } // only when a face is enrolled
-        wait(app.navigationBars["Library"])
+        wait(app.navigationBars["Library"]); return key
     }
     func settings(_ row: String) { tab("Settings"); let b = app.buttons[row].firstMatch; for _ in 0..<5 where !b.exists || !b.isHittable { app.swipeUp() }; b.tap() }
     func tab(_ n: String) {
@@ -146,6 +146,47 @@ import XCTest
         start(["-reset", "-seed", "-shared"]); onboard(); tab("Records"); wait(app.staticTexts["Home Wi-Fi"], 25); app.buttons["More"].firstMatch.tap(); wait(app.buttons["Shared vaults"]).tap(); shot("80-shared"); wait(app.staticTexts["Family"]).tap(); wait(app.staticTexts["Can edit"], 15); sleep(1); shot("81-family")
         settings("Private sharing"); wait(app.buttons["Show my code"]); shot("82-people"); app.buttons["Show my code"].tap(); wait(app.images["Your code"]); shot("83-code"); app.navigationBars.buttons.element(boundBy: 0).tap(); app.navigationBars.buttons.element(boundBy: 0).tap()
         settings("Siri and AI assistants"); wait(app.staticTexts["Turn Siri away"]); shot("84-siri")
+    }
+    func testExpiring() {
+        start(["-reset", "-seed", "-expiry"]); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Records")
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Expiring'")).firstMatch; for _ in 0..<3 where !entry.isHittable { app.swipeUp() }; wait(entry); XCTAssertTrue(entry.label.contains("Passport")); shot("e0-records"); entry.tap()
+        wait(app.navigationBars["Expiring"]); wait(app.staticTexts["Passport"]); XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ends in 2'")).firstMatch.exists); shot("e1-list")
+        let look = app.buttons["Look through my documents"]; for _ in 0..<3 where !look.isHittable { app.swipeUp() }; look.tap()
+        wait(app.staticTexts["Found in your documents"], 30); wait(app.staticTexts["Driving licence"]); shot("e2-found")
+        app.buttons["Remind me"].firstMatch.tap(); gone(app.staticTexts["Found in your documents"]); for _ in 0..<3 { app.swipeDown() }
+        wait(app.staticTexts["Driving licence"]); shot("e3-added")
+        addUIInterruptionMonitor(withDescription: "notifications") { a in a.buttons["Allow"].exists ? (a.buttons["Allow"].tap(), true).1 : false }
+        let sw = app.switches["expiry-remind"]; sw.switches.firstMatch.exists ? sw.switches.firstMatch.tap() : sw.tap()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard"); if springboard.buttons["Allow"].waitForExistence(timeout: 5) { springboard.buttons["Allow"].tap() }
+        app.staticTexts["Coming up"].firstMatch.tap(); sleep(1); XCTAssertEqual(sw.value as? String, "1"); shot("e4-remind")
+    }
+    /// Trusted contact from a checked chat, a private voice note, and breach alerts in the password check.
+    func testSafetyExtras() {
+        chat(["-chatchecked", "-passkeys"]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); ana.tap(); wait(app.buttons["chat-more"]).tap()
+        let make = app.buttons["trust-make"]; for _ in 0..<4 where !make.isHittable { app.swipeUp() }; wait(make); XCTAssertTrue(make.isEnabled); shot("x1-trust-section"); make.tap()
+        wait(app.staticTexts["Time to refuse"]); XCTAssertTrue(app.navigationBars["Trusted contact"].exists); shot("x2-trust-setup"); app.buttons["Cancel"].firstMatch.tap(); wait(make); app.buttons["Done"].firstMatch.tap(); back()
+        tab("Library"); wait(app.staticTexts["Lisbon"], 30); app.buttons["Add"].firstMatch.tap(); wait(app.buttons["Voice note"]).tap(); wait(app.staticTexts["Private voice note"]); shot("x3-voice"); app.buttons["Cancel"].firstMatch.tap()
+        tab("Records"); let check = app.staticTexts["Password check"].firstMatch; for _ in 0..<3 where !check.isHittable { app.swipeUp() }; check.tap()
+        let watch = app.switches["breach-watch"]; for _ in 0..<4 where !watch.isHittable { app.swipeUp() }; wait(watch); XCTAssertEqual(watch.value as? String, "0", "off until they choose it"); shot("x4-breach")
+    }
+    func testTravelMode() {
+        start(["-reset", "-seed", "-passkeys"]); let key = onboard(); tab("Library"); wait(app.staticTexts["Lisbon"], 30)
+        settings("Travel mode"); wait(app.navigationBars["Travel mode"]); shot("t0-setup")
+        let f = wait(app.textFields["travel-key"]); f.tap(); f.typeText("AAAA-BBBB"); app.buttons["Set up travel mode"].tap(); wait(app.alerts.firstMatch).buttons.firstMatch.tap()
+        f.tap(); f.press(forDuration: 1.1); if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }; f.typeText(XCUIKeyboardKey.delete.rawValue + key.replacingOccurrences(of: " ", with: ""))
+        app.buttons["Set up travel mode"].tap(); wait(app.staticTexts["Albums to leave behind"], 20); shot("t1-choose")
+        app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Lisbon'")).firstMatch.switches.firstMatch.tap()
+        let recs = app.switches.matching(NSPredicate(format: "label BEGINSWITH 'Passwords and records'")).firstMatch; for _ in 0..<3 where !recs.isHittable { app.swipeUp() }; recs.switches.firstMatch.tap()
+        let go = app.buttons["Leave them behind"].firstMatch; for _ in 0..<3 where !go.isHittable { app.swipeUp() }; go.tap()
+        wait(app.sheets.buttons["Leave them behind"].firstMatch.exists ? app.sheets.buttons["Leave them behind"].firstMatch : app.buttons.matching(identifier: "Leave them behind").element(boundBy: 1)).tap()
+        wait(app.alerts.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done.'")).firstMatch, 30); shot("t2-done"); app.alerts.buttons["OK"].tap()
+        wait(app.staticTexts["Left behind"]); shot("t3-away")
+        tab("Library"); gone(app.staticTexts["Lisbon"]); XCTAssertTrue(app.staticTexts["Papers"].exists); shot("t4-albums")
+        tab("Records"); let pk = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Passkeys'")).firstMatch; wait(pk); XCTAssertFalse(pk.label.contains("2 passkeys"), "the logins left too"); shot("t5-records")
+        settings("Travel mode"); let b = wait(app.textFields["travel-key"]); b.tap(); b.typeText(key.replacingOccurrences(of: " ", with: ""))
+        let back = app.buttons["Bring them back"]; for _ in 0..<3 where !back.isHittable { app.swipeUp() }; back.tap()
+        wait(app.alerts.staticTexts["Everything is back."], 30); app.alerts.buttons["OK"].tap(); shot("t6-back")
+        tab("Library"); wait(app.staticTexts["Lisbon"]); XCTAssertLessThan(app.staticTexts["Lisbon"].frame.minX, app.staticTexts["Papers"].frame.minX, "back in its old place"); shot("t7-albums-back")
     }
     func testPasskeys() {
         start(["-reset", "-seed", "-passkeys"]); onboard(); tab("Records")

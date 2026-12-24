@@ -26,7 +26,7 @@ struct SecretText: View {
 }
 
 struct RecordsView: View {
-    enum Page: Hashable { case health, links, shared, cards, codes, passkeys, leave }
+    enum Page: Hashable { case health, links, shared, cards, codes, passkeys, expiring, leave }
     enum Show: Hashable { case all, favorites, archive, kind(PrivateRecord.Kind), tag(String) }
     @Environment(VaultStore.self) private var store
     @State private var editing: PrivateRecord?
@@ -44,7 +44,7 @@ struct RecordsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if show == .all { CardsEntry(); CodesEntry(); PasskeysEntry() }; if !store.index.records.isEmpty { HealthCard() }
+                if show == .all { CardsEntry(); CodesEntry(); PasskeysEntry(); ExpiryEntry() }; if !store.index.records.isEmpty { HealthCard() }
                 if show != .all { HStack { Text(name(show)).font(.display(.title3)); Spacer(); Button("Show all") { withAnimation { show = .all } }.font(.subheadline.weight(.medium)).frame(minHeight: 44) } }
                 ForEach(list) { r in NavigationLink(value: r) { RecordRow(record: r) }.buttonStyle(.plain) }
             }.padding()
@@ -66,7 +66,7 @@ struct RecordsView: View {
             }; Menu("Add", systemImage: "plus") { ForEach(PrivateRecord.Kind.allCases, id: \.self) { k in Button(k.title, systemImage: k.symbol) { editing = .blank(k) } } } }
         }
         .navigationDestination(for: PrivateRecord.self) { RecordView(id: $0.id) }
-        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .passkeys: PasskeysView(); case .leave: Slowed { LeavingView() } } }
+        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .expiring: ExpiringView(); case .passkeys: PasskeysView(); case .leave: Slowed { LeavingView() } } }
         .sheet(item: $editing) { RecordEditor(record: $0) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .json, UTType(filenameExtension: "1pux") ?? .data, .data]) { bring($0) }
         .alert("Foldlatch", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }.failureAlert($failure)
@@ -250,14 +250,14 @@ struct GeneratorView: View {
 struct HealthCard: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let n = SecretCheck.run(store.index.records, leaked: store.leaked).count
+        let n = SecretCheck.run(store.index.records, leaked: store.leaked, breached: store.breachedNow).count
         NavigationLink(value: RecordsView.Page.health) { SheetCard { HStack(spacing: 16) { Image(systemName: n == 0 ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.title).foregroundStyle(n == 0 ? .green : Color.coral).frame(width: 54); VStack(alignment: .leading, spacing: 2) { Text(n == 0 ? "No problems found" : .inflect("^[\(n) thing](inflect: true) to look at")).font(.headline); Text("Password check").font(.subheadline).foregroundStyle(Color.inkSoft) } } } }.buttonStyle(.plain)
     }
 }
 extension SecretCheck.Problem {
-    var title: String { switch self { case .leaked: "Found in a known leak"; case .reused: "Used more than once"; case .weak: "Easy to guess"; case .insecure: "Sent without encryption"; case .expiring: "Coming up"; case .noCode: "Could use a one-time code" } }
-    var advice: String { switch self { case .leaked: "Change these first. Attackers try leaked passwords everywhere."; case .reused: "If one site leaks it, the others open too."; case .weak: "Swap these for one Foldlatch makes."; case .insecure: "The address starts with http, not https."; case .expiring: "Past or within 60 days of the date you set."; case .noCode: "These sites offer two-step sign-in. Turn it on there and add the code here." } }
-    var symbol: String { switch self { case .leaked: "drop.triangle"; case .reused: "square.on.square"; case .weak: "lock.trianglebadge.exclamationmark"; case .insecure: "lock.open"; case .expiring: "calendar.badge.exclamationmark"; case .noCode: "number.square" } }
+    var title: String { switch self { case .breached: "Site was breached"; case .leaked: "Found in a known leak"; case .reused: "Used more than once"; case .weak: "Easy to guess"; case .insecure: "Sent without encryption"; case .expiring: "Coming up"; case .noCode: "Could use a one-time code" } }
+    var advice: String { switch self { case .breached: "These sites lost passwords after you last changed yours there. Change it on the site."; case .leaked: "Change these first. Attackers try leaked passwords everywhere."; case .reused: "If one site leaks it, the others open too."; case .weak: "Swap these for one Foldlatch makes."; case .insecure: "The address starts with http, not https."; case .expiring: "Past or within 60 days of the date you set."; case .noCode: "These sites offer two-step sign-in. Turn it on there and add the code here." } }
+    var symbol: String { switch self { case .breached: "exclamationmark.shield"; case .leaked: "drop.triangle"; case .reused: "square.on.square"; case .weak: "lock.trianglebadge.exclamationmark"; case .insecure: "lock.open"; case .expiring: "calendar.badge.exclamationmark"; case .noCode: "number.square" } }
 }
 /// The share of passwords in good shape, drawn as a ring that fills when the screen opens.
 struct ScoreRing: View {
@@ -288,14 +288,19 @@ struct HealthView: View {
     @State private var checked = false
     @State private var failure: Failure?
     var body: some View {
-        let c = SecretCheck.run(store.index.records, leaked: store.leaked)
+        let c = SecretCheck.run(store.index.records, leaked: store.leaked, breached: store.breachedNow)
         PaperList {
             if let s = c.score { Section { ScoreRing(score: s, good: c.good, total: c.total) } }
             ForEach(SecretCheck.Problem.allCases, id: \.self) { p in if let ids = c.found[p], !ids.isEmpty { Section { ForEach(store.index.records.filter { ids.contains($0.id) }) { r in NavigationLink(value: r) { Label(r.title.isEmpty ? r.kind.title : r.title, systemImage: r.kind.symbol) } } } header: { Label(p.title, systemImage: p.symbol) } footer: { Text(p.advice) } } }
             if c.found.isEmpty { EmptyFold(title: "All clear", message: "No weak or repeated passwords, and nothing about to run out.") }
             Section { Button(busy ? "Checking…" : "Check for leaked passwords") { asking = true }.disabled(busy); if checked, store.leaked.isEmpty { Label("None found in known leaks", systemImage: "checkmark") } } footer: { Text("Everything above is worked out on this phone. This last check asks a public service, Have I Been Pwned, and only when you tap it.") }
+            Section {
+                Toggle("Watch for breached sites", isOn: .init(get: { store.index.breachWatch == true }, set: { on in try? store.update { $0.breachWatch = on ? true : nil; if !on { $0.breached = nil; $0.breachChecked = nil } }; if on { watch() } })).accessibilityIdentifier("breach-watch")
+                if store.index.breachWatch == true, let d = store.index.breachChecked { LabeledContent("Last looked", value: d.formatted(.relative(presentation: .named))) }
+            } footer: { Text("Once a day, Foldlatch downloads Have I Been Pwned’s public list of breached sites and compares it with your logins on this phone. Nothing about you or your accounts is sent.") }
         }.paperBackground().navigationTitle("Password check").failureAlert($failure)
         .confirmationDialog("Ask Have I Been Pwned?", isPresented: $asking, titleVisibility: .visible) { Button("Check now") { go() } } message: { Text("For each password, Foldlatch sends the first 5 characters of a scrambled fingerprint, which many thousands of passwords share. Your passwords, usernames and sites aren’t sent. The service does see your internet address.") }
     }
+    private func watch() { Task { do { try await store.watchBreaches(force: true) } catch { failure = .init(error) } } }
     private func go() { busy = true; let r = store.index.records; Task { defer { busy = false }; do { store.leaked = try await LeakCheck.run(r); checked = true; Haptic.unfold() } catch { failure = .init(error) } } }
 }

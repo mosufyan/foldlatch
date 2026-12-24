@@ -13,12 +13,12 @@ for m in re.finditer(r'\.init\(id: "(\w+)", title: ' + STR + r', icon: "[^"]+", 
     found[m[1]] = dict(id=m[1], title=m[2], why=m[3], steps=[m[4], m[5], m[6]], note=m[7])
 
 CHAPTERS = [
-    ("keep", "night", "Keep", "Everything you’d hate to lose, or have found.", ["add", "camera", "albums", "search", "passwords", "codes", "passkeys", "cards"]),
+    ("keep", "night", "Keep", "Everything you’d hate to lose, or have found.", ["add", "camera", "voice", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "cards"]),
     ("talk", "dusk", "Talk", "Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.", ["chat", "seal", "link", "shared"]),
     ("make", "honey", "Make", "Professional tools that never upload a thing.", ["edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video"]),
     ("check", "sage", "Check", "Look before you tap, scan, answer or pay.", ["qr", "message", "people", "browser", "details"]),
-    ("hide", "coral", "Cover", "For the moment someone is standing right there.", ["cover", "decoy", "erase", "attempts", "disguise", "slow"]),
-    ("recover", "paper", "Recover", "Lost phone, forgotten PIN, or a frightening message.", ["checkup", "activity", "recovery", "backup", "siri", "help"]),
+    ("hide", "coral", "Cover", "For the moment someone is standing right there.", ["cover", "decoy", "travel", "erase", "attempts", "disguise", "slow"]),
+    ("recover", "paper", "Recover", "Lost phone, forgotten PIN, or a frightening message.", ["checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]),
 ]
 missing = [f for c in CHAPTERS for f in c[4] if f not in found]
 assert not missing, f"not in the Guide: {missing}"

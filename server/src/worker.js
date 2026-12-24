@@ -1,8 +1,8 @@
 // Cloudflare entry point. Each share is its own Durable Object, so its requests are handled one at a time and guesses can't race.
 import { DurableObject } from "cloudflare:workers";
 import { Share, mac } from "./share.js"; import { DAILY, Meter, network } from "./meter.js";
-import { handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS } from "./http.js";
-import { Refused } from "./share.js"; import { Usage, report } from "./usage.js"; import { CHAT, Invite, Mailbox, Media } from "./chat.js"; import { handleChat } from "./chat-http.js";
+import { handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS, trustMessage } from "./http.js";
+import { Refused } from "./share.js"; import { Usage, report } from "./usage.js"; import { CHAT, Invite, Mailbox, Media, Trust } from "./chat.js"; import { handleChat } from "./chat-http.js";
 
 /** Counts for one day, then forgets. Named by a keyed hash, so it holds no address of any kind. */
 export class MeterObject extends DurableObject {
@@ -61,9 +61,16 @@ export class ShareObject extends DurableObject {
 
 const store = s => ({ get: k => s.get(k), put: (k, v) => s.put(k, v), delete: k => s.delete(k), wake: t => s.setAlarm(t), clear: async () => { await s.deleteAlarm(); await s.deleteAll(); } });
 /** One mailbox, invitation or sealed file of a chat. The address says which kind, and it never changes. */
+/** Tells the owner someone asked for emergency access. It names no one and holds nothing secret. */
+async function trustMail(env, to, days) {
+  if (!env.MAIL_KEY || !/^[^@\s]{1,64}@[^@\s]{1,190}$/.test(to)) return false;
+  if (!await take(env, `mail|${to}`, DAILY.mailsPerPerson) || !await take(env, "mails", DAILY.mails)) return false;
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(trustMessage(env.MAIL_FROM, to, days)) });
+  if (!r.ok) console.error("trust mail failed", r.status); return r.ok;
+}
 export class ChatObject extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.queue = Promise.resolve(); }
-  thing(kind, id) { const o = { id, store: store(this.ctx.storage), blobs: sealed(this.env) }; return this.kept ??= new { box: Mailbox, invite: Invite, media: Media }[kind](o); }
+  thing(kind, id) { const o = { id, store: store(this.ctx.storage), blobs: sealed(this.env), mail: (to, days) => trustMail(this.env, to, days) }; return this.kept ??= new { box: Mailbox, invite: Invite, media: Media, trust: Trust }[kind](o); }
   one(work) { const p = this.queue.then(work, work); this.queue = p.catch(() => {}); return p; }
   async fetch(req) { const [, , , kind, id, ...rest] = new URL(req.url).pathname.split("/"); const s = this.ctx.storage, making = req.method === "POST" && !rest.join("/");
     // The note of what this is comes and goes in the same turn as the thing itself, so a refused request leaves nothing and removes nothing.
@@ -82,7 +89,7 @@ export default {
       if (creating && (!await take(env, `net|${ip}`, DAILY.sharesPerNetwork) || !await take(env, "shares", DAILY.shares))) return refuse(new Refused(429, "wait"));
       return env.SHARES.get(env.SHARES.idFromName(p[3])).fetch(req);
     }
-    if (p[1] === "api" && p[2] === "chat" && ["box", "invite", "media"].includes(p[3]) && ID.test(p[4] ?? "")) {
+    if (p[1] === "api" && p[2] === "chat" && ["box", "invite", "media", "trust"].includes(p[3]) && ID.test(p[4] ?? "")) {
       const ip = network(req.headers.get("cf-connecting-ip") ?? ""), creating = req.method === "POST" && !p[5];
       if (!(await (creating ? env.CREATE_LIMIT : env.CHAT_LIMIT).limit({ key: "chat|" + ip })).success) return refuse(new Refused(429, "wait"));
       if (creating && (!await take(env, `chat-${p[3]}|${ip}`, DAILY.chatPerNetwork) || !await take(env, "chat-" + p[3], DAILY.chat))) return refuse(new Refused(429, "wait"));

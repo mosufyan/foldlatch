@@ -13,6 +13,7 @@ struct PersonPage: View {
     @State private var reporting = false
     @State private var failure: Failure?
     enum Ask: Identifiable { case back, leave, block; var id: Self { self } }
+    @State private var trustSheet: TrustSheet?
     var body: some View {
         NavigationStack { if let t = center.talk(id) {
             PaperForm {
@@ -20,6 +21,7 @@ struct PersonPage: View {
                 Section { VStack(spacing: 12) { LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) { ForEach(Array(t.words.enumerated()), id: \.offset) { Text($1).font(.display(.title3)) } } }.padding(.vertical, 8).frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityIdentifier("words"); Toggle("The words match", isOn: .init(get: { t.verified }, set: { do { try center.verify(id, $0) } catch { failure = .init(error) } })) } header: { Text("Four words") } footer: { Text("Read them to each other in person or on a call where you know the voice. If they match, nobody is in between.") }
                 Section { TextField("Your name for them", text: .init(get: { t.nickname ?? "" }, set: { try? center.rename(id, $0) }), prompt: Text(t.shown)).accessibilityIdentifier("nickname") } header: { Text("What you call them") } footer: { Text("Only you see this. Anyone can write any name, so it helps to keep your own.") }
                 Section { NavigationLink { ChatProfileView(id: id) } label: { HStack(spacing: 12) { Portrait(name: (t.mine ?? center.me.profile).name, picture: (t.mine ?? center.me.profile).picture, size: 40); VStack(alignment: .leading, spacing: 2) { Text((t.mine ?? center.me.profile).name.isEmpty ? "No name yet" : (t.mine ?? center.me.profile).name); Text(t.mine == nil ? "Your main profile" : "Only for this chat").font(.caption).foregroundStyle(Color.inkSoft) } } }.accessibilityIdentifier("my-profile-here") } header: { Text("How \(t.name) sees you") }
+                TrustSection(id: id, sheet: $trustSheet)
                 Section { Button("Take back everything I sent", systemImage: "arrow.uturn.backward") { asking = .back } } footer: { Text("Photos, videos, voice messages, records and words disappear from their chat. What you let them save stays, and so do passwords they copied or kept.") }
                 Section { Button("End this chat", systemImage: "door.left.hand.closed", role: .destructive) { asking = .leave }; Button("Block \(t.name)", systemImage: "hand.raised", role: .destructive) { asking = .block }; Button("Report", systemImage: "exclamationmark.bubble") { reporting = true } }
                 Section { NavigationLink { HelpView(topic: .threat) } label: { Label("Someone is threatening me", systemImage: "lifepreserver") } }
@@ -32,6 +34,7 @@ struct PersonPage: View {
                 }
             } message: { a in Text(a == .back ? "This can’t be undone." : "The chat is deleted from this phone. \(t.name) is told that it ended.") }
             .sheet(isPresented: $reporting) { ReportView(id: id) }.failureAlert($failure)
+            .sheet(item: $trustSheet) { s in switch s { case .setUp: TrustSetUpView(id: id); case .gift(let g): TrustGiftView(gift: g) } }
         } }.foregroundStyle(Color.ink)
     }
     private func title(_ t: Talk) -> String { switch asking { case .back: "Take back everything you sent to \(t.name)?"; case .leave: "End this chat with \(t.name)?"; default: "Block \(t.name)?" } }

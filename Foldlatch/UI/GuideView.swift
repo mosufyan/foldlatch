@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing Foldlatch can do: why it's worth having, how to do it, and a drawn demonstration.
 /// The Guide is the same in every vault, and remembers nothing about what was read.
 struct Feature: Identifiable, Hashable {
-    enum Go: Hashable { case tab(String), checkup, activity, mark, people, qr, link, message, password, edit, collage, clip, pdf, smaller, video, details, browser, access, recovery, call, threat, autofill, codes, cards, cover, slow, decoy, erase, attempts, disguise, shared, backup, siri, passkeys }
+    enum Go: Hashable { case tab(String), checkup, activity, mark, people, qr, link, message, password, edit, collage, clip, pdf, smaller, video, details, browser, access, recovery, call, threat, autofill, codes, cards, cover, slow, decoy, erase, attempts, disguise, shared, backup, siri, passkeys, travel, expiring, trusted, health }
     let id: String, title: String, icon: String, tint: Int, why: String, steps: [String], go: Go
     var note: String?
 
@@ -15,8 +15,11 @@ struct Feature: Identifiable, Hashable {
             .init(id: "search", title: "Find anything", icon: "magnifyingglass", tint: 4, why: "Find a photo by what’s in it or by the words on it. Your phone works this out by itself.", steps: ["Open Search.", "Type what you remember, such as beach or receipt.", "Matching photos and papers appear as you type."], go: .tab("search"))]),
         ("Passwords and cards", [
             .init(id: "passwords", title: "Fill in passwords", icon: "key", tint: 1, why: "A different strong password everywhere, and you don’t have to remember any of them.", steps: ["In Settings, open Passwords and codes and turn on Foldlatch.", "Tap a sign-in box in Safari or an app and choose Foldlatch.", "Show your face, and it fills in. New passwords can be saved as you sign up."], go: .autofill),
+            .init(id: "breach", title: "Breach alerts", icon: "exclamationmark.shield", tint: 0, why: "Hear when a site you use is breached, so you change that password before anyone tries it.", steps: ["In Records, open Password check and turn on Watch for breached sites.", "Once a day the public list of breached sites is compared with your logins, on this phone.", "A login whose site was breached since you last changed it is shown first, with what to do."], go: .health, note: "Nothing about you or your accounts is sent. Only the public list is downloaded."),
             .init(id: "codes", title: "Two-factor codes", icon: "123.rectangle", tint: 3, why: "A stolen password alone can’t get into your account.", steps: ["In Two-factor codes, tap Add and scan the site’s QR code.", "Foldlatch shows a new six-digit code every 30 seconds.", "Tap to copy it, or let Foldlatch fill it in."], go: .codes),
             .init(id: "passkeys", title: "Passkeys", icon: "person.badge.key", tint: 4, why: "Sign in with your face. There’s no password to guess, and a fake page gets nothing.", steps: ["When a site offers to make a passkey, choose Foldlatch.", "Next time, pick it and show your face to sign in.", "See them all in Records, under Passkeys."], go: .passkeys),
+            .init(id: "expiring", title: "Expiring", icon: "calendar.badge.clock", tint: 3, why: "Never find out at the airport that your passport has run out.", steps: ["In Records, open Expiring and scan a passport, licence or card.", "The end date is read on your phone and saved with it.", "Turn on Remind me to hear 90, 30 and 7 days before."], go: .expiring, note: "Reminders say only that a date you saved is coming up, never what it is."),
+            .init(id: "voice", title: "Voice notes", icon: "mic", tint: 1, why: "Record something private without it ever touching Voice Memos or the cloud.", steps: ["In Library, tap Add, then Voice note.", "Tap to record, and tap again to stop. It’s sealed at once.", "What was said is written out on this phone, so Search finds it."], go: .tab("library"), note: "If this phone can’t understand your language by itself, the note is saved without words rather than sent away."),
             .init(id: "cards", title: "Cards and bank details", icon: "creditcard", tint: 0, why: "Keep card and account numbers ready without a photo of them in your gallery.", steps: ["In Cards and banking, tap Add and scan the card.", "Check the numbers. Foldlatch spots a mistyped digit.", "Numbers stay covered until you show them. To pay online, turn on Fill in cards in Settings, Passwords and codes."], go: .cards)]),
         ("Private studio", [
             .init(id: "edit", title: "Edit photos", icon: "slider.horizontal.3", tint: 0, why: "Professional tools without sending a private photo to another app.", steps: ["Open a photo and tap Edit.", "Change the light with the brightness graph as a guide, choose a look, crop, or tap Level to straighten the horizon.", "Save a copy, or replace the original. The old one waits in the trash."], go: .edit),
@@ -42,6 +45,7 @@ struct Feature: Identifiable, Hashable {
         ("When someone is close", [
             .init(id: "cover", title: "Turn the phone over", icon: "iphone.gen3.radiowaves.left.and.right", tint: 3, why: "One quick move, and it looks as if you were reading the news.", steps: ["In Settings, open Quick cover and turn it on.", "Choose what appears, such as a recipe or a page of yours.", "Turn the phone face down. The vault locks, and the page takes its place."], go: .cover),
             .init(id: "decoy", title: "Decoy vault", icon: "theatermasks", tint: 4, why: "If someone insists that you open the app, you have something harmless to show.", steps: ["In Settings, open Decoy vault and choose a second PIN.", "Put a few ordinary things in it.", "Type that PIN when you’re watched. The decoy opens."], go: .decoy, note: "It helps in person. An expert examining the phone’s storage could still tell."),
+            .init(id: "travel", title: "Travel mode", icon: "airplane.departure", tint: 2, why: "Crossing a border? Leave chosen albums and passwords behind, so nothing on the phone can open them.", steps: ["In Settings, open Travel mode and set it up once with your recovery key.", "Choose the albums, and your passwords and records, to leave behind.", "Back home, type your recovery key to bring them all back."], go: .travel, note: "Only your recovery key brings them back, so keep it somewhere you can reach while away, and not on this phone."),
             .init(id: "erase", title: "Emergency erase", icon: "flame", tint: 1, why: "If you’re made to unlock the app, one PIN can make everything disappear for good.", steps: ["In Settings, open Emergency erase and choose an erase PIN.", "If you’re ever forced to open Foldlatch, type that PIN instead.", "Everything is erased, and the app looks newly installed."], go: .erase, note: "Nothing can bring it back, the recovery key included. Keep a backup somewhere safe."),
             .init(id: "attempts", title: "Break-in log", icon: "person.crop.rectangle.badge.xmark", tint: 0, why: "Know when somebody tried to guess your PIN.", steps: ["In Settings, open Break-in log and turn it on.", "A wrong PIN takes a photo with the front camera.", "When you next open the vault, tap See who tried."], go: .attempts),
             .init(id: "disguise", title: "Disguise", icon: "plus.forwardslash.minus", tint: 1, why: "Locked, Foldlatch looks like a calculator, notes or a stopwatch, and works like one. Its icon changes to match.", steps: ["In Settings, open Disguise and choose a cover.", "Opening Foldlatch now shows that app.", "Calculator: type your PIN and press equals. Notes: search for your PIN. Any cover: hold the top to see the PIN pad."], go: .disguise),
@@ -50,6 +54,7 @@ struct Feature: Identifiable, Hashable {
             .init(id: "checkup", title: "Security check-up", icon: "checkmark.seal", tint: 2, why: "See in one place what would make your vault safer, and fix each with a tap.", steps: ["In Settings, open Security check-up.", "Your score shows what’s done and what’s left.", "Tap anything in To do to fix it there and then."], go: .checkup),
             .init(id: "activity", title: "Activity", icon: "list.bullet.rectangle", tint: 4, why: "Know if someone screenshotted, shared or deleted something while the vault was open.", steps: ["In Settings, open Activity.", "Screenshots, recordings, shares, exports, deletions and PIN changes are listed by day.", "Turn on Only what’s worth a look to see just the warnings."], go: .activity, note: "It’s kept inside your encrypted vault. Openings aren’t listed, so a decoy vault looks just as normal."),
             .init(id: "recovery", title: "Your recovery key", icon: "lifepreserver", tint: 1, why: "It’s the only way back in if you forget your PIN. We can’t reset it.", steps: ["Write the key down or save its printable page when you make your vault.", "Keep it somewhere safe that isn’t this phone.", "Test it now and then, before you need it."], go: .recovery),
+            .init(id: "trusted", title: "Trusted contact", icon: "person.badge.shield.checkmark", tint: 3, why: "If something happens to you, someone you trust can still reach what you kept.", steps: ["In Chats, open a chat you’ve checked, tap their name, then Make them my trusted contact.", "Choose how long you have to refuse, and seal your recovery key for them.", "If they ask, you’re told. Unless you refuse in time, they get the key."], go: .trusted, note: "The key is sealed for them alone with post-quantum encryption. Our server can’t open it."),
             .init(id: "backup", title: "Backups", icon: "externaldrive", tint: 3, why: "A lost phone doesn’t have to mean lost photos.", steps: ["In Settings, open Backup and space and choose a folder.", "Tap Back up now. Everything is sealed before it leaves the app.", "Test the backup, so you know it opens."], go: .backup),
             .init(id: "siri", title: "Siri and widgets", icon: "waveform", tint: 4, why: "Reach the vault’s camera or lock it in one step.", steps: ["Add a Foldlatch widget to your Home or Lock Screen.", "Tap it, or ask Siri to lock your vault.", "Your phone and then your vault still have to be unlocked."], go: .siri),
             .init(id: "help", title: "Help with threats", icon: "hand.raised", tint: 0, why: "Calm steps for when someone frightens or blackmails you.", steps: ["In Tools, choose what happened.", "Read what to do now, and what not to do.", "Find people who can help, and keep the evidence safe."], go: .threat)])]
@@ -115,6 +120,10 @@ struct FeatureView: View {
         switch f.go {
         case .tab: EmptyView()
         case .checkup: CheckUpView()
+        case .travel: TravelView()
+        case .expiring: ExpiringView()
+        case .trusted: TrustStatusView()
+        case .health: HealthView()
         case .activity: ActivityView()
         case .qr: CheckView(kind: .code)
         case .link: CheckView(kind: .link)
@@ -231,6 +240,11 @@ struct DemoStage: View {
         case "backup": AnyView(backupDemo)
         case "siri": AnyView(siriDemo)
         case "checkup": AnyView(checkupDemo)
+        case "travel": AnyView(travelDemo)
+        case "expiring": AnyView(expiringDemo)
+        case "voice": AnyView(voiceDemo)
+        case "breach": AnyView(breachDemo)
+        case "trusted": AnyView(trustedDemo)
         case "activity": AnyView(activityDemo)
         default: AnyView(helpDemo)
         }
@@ -443,6 +457,102 @@ struct DemoStage: View {
         switch step {
             case 0: setting("Slow down big changes", "hourglass")
             default: title(step == 1 ? "Change PIN" : "Waiting"); Circle().stroke(Color.ink.opacity(0.12), lineWidth: 10).frame(width: 110).position(x: w / 2, y: 118); Circle().trim(from: 0, to: step == 1 ? 1 - 0.25 * p : 0.75 * (1 - e(0.6, 0.8))).stroke(Color.coral, style: .init(lineWidth: 10, lineCap: .round)).rotationEffect(.degrees(-90)).frame(width: 110).position(x: w / 2, y: 118); Text(step == 1 ? "\(60 - Int(p * 15)) min" : p > 0.65 ? "Stopped" : "45 min").font(.system(size: 17, weight: .semibold)).position(x: w / 2, y: 118); if step == 2 { pill("Cancel the wait").position(x: w / 2, y: 220); finger(150, 160, w / 2, 220) } }
+    }
+    @ViewBuilder private var voiceDemo: some View {
+        switch step {
+        case 0:
+            title("Voice note")
+            HStack(spacing: 3) { ForEach(0..<22, id: \.self) { k in Capsule().fill(Color.coral.opacity(0.5)).frame(width: 3, height: 6 + 40 * abs(sin(Double(k) * 0.7 + p * 9)) * e(0.15, 0.3)) } }.position(x: w / 2, y: 110)
+            Text(String(format: "00:%02d", Int(p * 12))).font(.system(size: 22, weight: .light, design: .rounded)).monospacedDigit().position(x: w / 2, y: 166)
+            RoundedRectangle(cornerRadius: p > 0.15 ? 6 : 20).fill(Color.coral).frame(width: p > 0.15 ? 22 : 40, height: p > 0.15 ? 22 : 40).position(x: w / 2, y: 222)
+            finger(150, 260, w / 2, 222, 0, 0.12)
+        case 1:
+            title("Sealing")
+            Image(systemName: "waveform").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: w / 2, y: 96).opacity(1 - e(0.3, 0.6))
+            Image(systemName: "lock.fill").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: w / 2, y: 96).opacity(e(0.3, 0.6))
+            card(164, 52) { Text("“Call the landlord about the deposit on Friday.”").font(.system(size: 10)).multilineTextAlignment(.center).padding(8) }.position(x: w / 2, y: 180).opacity(e(0.55, 0.85))
+        default:
+            title("Search")
+            card(164, 30) { HStack(spacing: 5) { Image(systemName: "magnifyingglass"); Text("landlord".prefix(Int(8 * e(0.05, 0.4)))); Spacer() }.font(.system(size: 11)).padding(.horizontal, 10) }.position(x: w / 2, y: 64)
+            card(164, 44) { HStack(spacing: 8) { Image(systemName: "waveform").foregroundStyle(Color.coral); VStack(alignment: .leading, spacing: 1) { Text("Voice note").font(.system(size: 10, weight: .semibold)); Text("…call the landlord…").font(.system(size: 9)).foregroundStyle(Color.inkSoft) }; Spacer() }.padding(.horizontal, 10) }.position(x: w / 2, y: 120).opacity(e(0.45, 0.7))
+        }
+    }
+    @ViewBuilder private var expiringDemo: some View {
+        switch step {
+        case 0:
+            title("Scan")
+            RoundedRectangle(cornerRadius: 8).fill(Color.tint(1).front.opacity(0.9)).frame(width: 140, height: 92).overlay(alignment: .bottom) { VStack(spacing: 2) { ForEach(0..<2) { _ in Text("P<UTO<<<<<<<<<<<<<<<").font(.system(size: 7, design: .monospaced)).foregroundStyle(.white.opacity(0.85)) } }.padding(.bottom, 6) }.position(x: w / 2, y: 120)
+            RoundedRectangle(cornerRadius: 10).strokeBorder(Color.coral, style: .init(lineWidth: 2, dash: [6, 4])).frame(width: 156, height: 108).position(x: w / 2, y: 120).opacity(e(0.1, 0.4))
+            Rectangle().fill(Color.coral.opacity(0.7)).frame(width: 140, height: 2).position(x: w / 2, y: 78 + 84 * e(0.3, 0.9))
+        case 1:
+            title("Passport")
+            card(164, 52) { VStack(spacing: 3) { Text("Ends 15 April 2032").font(.system(size: 12, weight: .semibold)); Text("Read on this phone").font(.system(size: 9)).foregroundStyle(Color.inkSoft) } }.position(x: w / 2, y: 110).scaleEffect(0.9 + 0.1 * e(0.1, 0.4)).opacity(e(0.05, 0.3))
+            pill("Remind me", "bell", on: p > 0.55).position(x: w / 2, y: 190)
+            finger(150, 240, w / 2, 190, 0.35, 0.6)
+        default:
+            title("Expiring")
+            ForEach(0..<3) { k in
+                card(164, 38) { HStack { Image(systemName: "calendar").font(.system(size: 12)).foregroundStyle(k == 0 ? Color.orange : Color.coral); VStack(alignment: .leading, spacing: 1) { Text(["Driving licence", "Passport", "Card"][k]).font(.system(size: 10, weight: .semibold)); Text(["Ends in 21 days", "Ends in 5 years", "Ends in 2 years"][k]).font(.system(size: 9)).foregroundStyle(k == 0 ? Color.orange : Color.inkSoft) }; Spacer() } }.position(x: w / 2, y: 70 + Double(k) * 46)
+            }
+            card(168, 40) { HStack(spacing: 6) { Image(systemName: "bell.fill").font(.system(size: 11)).foregroundStyle(Color.coral); Text("A date you saved is in 21 days.").font(.system(size: 9)) } }.position(x: w / 2, y: 226 - 20 * e(0.3, 0.6)).opacity(e(0.3, 0.6))
+        }
+    }
+    @ViewBuilder private var travelDemo: some View {
+        let albums: [(String, Bool)] = [("Trips", true), ("Family", false), ("Work", true)]
+        switch step {
+        case 0: setting("Travel mode", "airplane.departure")
+        case 1:
+            title("Travel mode")
+            ForEach(Array(albums.enumerated()), id: \.offset) { n, a in
+                let on = a.1 && p > 0.3 + Double(n) * 0.12
+                card(164, 34) { HStack { Text(a.0).font(.system(size: 11, weight: .medium)); Spacer(); Capsule().fill(on ? Color.coral : Color.ink.opacity(0.15)).frame(width: 30, height: 18).overlay(alignment: on ? .trailing : .leading) { Circle().fill(.white).padding(2) } } }.position(x: w / 2, y: 70 + Double(n) * 42)
+            }
+            pill("Leave them behind", "airplane.departure", on: p > 0.75).position(x: w / 2, y: 220)
+            finger(150, 250, w / 2, 220, 0.6, 0.85)
+        default:
+            title("Left behind")
+            let gone = e(0.05, 0.45)
+            ForEach(0..<2) { k in photo(k, 54, 54).position(x: w / 2 - 32 + Double(k) * 64, y: 96 - gone * 40).opacity(1 - gone).scaleEffect(1 - gone * 0.4) }
+            Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(Color.coral).position(x: w / 2, y: 104).opacity(gone).scaleEffect(0.6 + gone * 0.4)
+            card(164, 44) { VStack(spacing: 3) { Text("1 album, 2 items, 4 records").font(.system(size: 10, weight: .semibold)); Text("Only your recovery key opens them").font(.system(size: 9)).foregroundStyle(Color.inkSoft) } }.position(x: w / 2, y: 170).opacity(e(0.4, 0.7))
+            pill("Bring them back", "airplane.arrival", on: false).position(x: w / 2, y: 230).opacity(e(0.6, 0.85))
+        }
+    }
+    @ViewBuilder private var breachDemo: some View {
+        switch step {
+        case 0:
+            title("Password check")
+            card(164, 40) { HStack { Text("Watch for breached sites").font(.system(size: 10, weight: .medium)); Spacer(); Capsule().fill(p > 0.6 ? Color.coral : Color.ink.opacity(0.15)).frame(width: 30, height: 18).overlay(alignment: p > 0.6 ? .trailing : .leading) { Circle().fill(.white).frame(width: 14).padding(2) } } }.position(x: w / 2, y: 120)
+            finger(150, 230, w / 2 + 60, 120, 0.2, 0.55)
+        case 1:
+            title("Comparing on this phone")
+            ForEach(0..<4) { k in let on = e(0.1 + Double(k) * 0.15, 0.3 + Double(k) * 0.15)
+                card(164, 30) { HStack(spacing: 6) { Image(systemName: "globe").font(.system(size: 10)).foregroundStyle(Color.inkSoft); Text(["shop.example", "mail.example", "forum.example", "bank.example"][k]).font(.system(size: 10)); Spacer(); Image(systemName: k == 2 ? "exclamationmark.triangle.fill" : "checkmark").font(.system(size: 10)).foregroundStyle(k == 2 ? Color.coral : .green).opacity(on) } }.position(x: w / 2, y: 70 + Double(k) * 40)
+            }
+        default:
+            title("Change this one first")
+            card(170, 70) { VStack(alignment: .leading, spacing: 4) { HStack { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.coral); Text("forum.example").font(.system(size: 11, weight: .semibold)) }; Text("Breached since you last changed it").font(.system(size: 9)).foregroundStyle(Color.inkSoft) } }.position(x: w / 2, y: 110).scaleEffect(0.9 + 0.1 * e(0, 0.4))
+            pill("Change password", "key", on: p > 0.6).position(x: w / 2, y: 200)
+        }
+    }
+    @ViewBuilder private var trustedDemo: some View {
+        switch step {
+        case 0:
+            title("Ana")
+            card(170, 36) { HStack(spacing: 6) { Image(systemName: "person.badge.shield.checkmark").foregroundStyle(Color.coral); Text("Make them my trusted contact").font(.system(size: 10, weight: .medium)); Spacer() } }.position(x: w / 2, y: 120)
+            finger(150, 230, w / 2, 120, 0.25, 0.6)
+        case 1:
+            title("Trusted contact")
+            card(170, 34) { HStack { Text("Time to refuse").font(.system(size: 10)); Spacer(); Text(p > 0.4 ? "7 days" : "2 days").font(.system(size: 10, weight: .semibold)).foregroundStyle(Color.coral) } }.position(x: w / 2, y: 90)
+            let seal = e(0.5, 0.85)
+            Image(systemName: "key.fill").font(.system(size: 26)).foregroundStyle(Color.ink).position(x: w / 2, y: 160).opacity(1 - seal)
+            Image(systemName: "lock.shield.fill").font(.system(size: 30)).foregroundStyle(Color.coral).position(x: w / 2, y: 160).opacity(seal).scaleEffect(0.6 + 0.4 * seal)
+            Text("Sealed for Ana alone").font(.system(size: 10)).foregroundStyle(Color.inkSoft).position(x: w / 2, y: 200).opacity(seal)
+        default:
+            title("Ana asked for access")
+            card(170, 60) { VStack(spacing: 4) { Text("Opens in 7 days").font(.system(size: 11, weight: .semibold)); Text("unless you refuse").font(.system(size: 9)).foregroundStyle(Color.inkSoft) } }.position(x: w / 2, y: 110)
+            HStack(spacing: 10) { pill("Refuse", "hand.raised", on: p > 0.6); pill("Allow it", on: false) }.position(x: w / 2, y: 190)
+        }
     }
     @ViewBuilder private var checkupDemo: some View {
         let score = step == 0 ? 0 : step == 1 ? 50 * e(0.1, 0.7) : 50 + 25 * e(0.35, 0.75)
