@@ -8,6 +8,8 @@ import Vision
 
 struct MediaInfo: Sendable {
     var width: Int?, height: Int?, duration: Double?, createdAt: Date?
+    /// Where it was taken, as latitude and longitude, if the photo says.
+    var place: [Double]?
     var thumbnail: Data?, visualHash: UInt64?
     var labels: [String] = [], text: String?
 }
@@ -90,13 +92,34 @@ enum MediaTools {
         }
     }
 
+    /// When a picture was taken, from whichever of its date fields it has: the camera's first, then when it was saved.
+    static func taken(_ p: [CFString: Any]?) -> Date? {
+        let exif = p?[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = p?[kCGImagePropertyTIFFDictionary] as? [CFString: Any], png = p?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current
+        for s in [exif?[kCGImagePropertyExifDateTimeOriginal], exif?[kCGImagePropertyExifDateTimeDigitized], tiff?[kCGImagePropertyTIFFDateTime], png?[kCGImagePropertyPNGCreationTime]].compactMap({ $0 as? String }) {
+            for form in ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd HH:mm:ss", "yyyy:MM:dd HH:mm:ssZ"] {
+                f.dateFormat = form
+                if let d = f.date(from: s.trimmingCharacters(in: .whitespaces)), d > Date(timeIntervalSince1970: 0), d < .now.addingTimeInterval(86_400) { return d }
+            }
+        }
+        return nil
+    }
+    /// Reads only the header of a picture held in memory, for dating things added before dates were read this carefully.
+    /// Where a picture was taken, from its own GPS details. Read on this phone, kept only in the encrypted index.
+    static func place(_ p: [CFString: Any]?) -> [Double]? {
+        guard let g = p?[kCGImagePropertyGPSDictionary] as? [CFString: Any], var lat = g[kCGImagePropertyGPSLatitude] as? Double, var lon = g[kCGImagePropertyGPSLongitude] as? Double else { return nil }
+        if (g[kCGImagePropertyGPSLatitudeRef] as? String)?.uppercased() == "S" { lat = -abs(lat) }
+        if (g[kCGImagePropertyGPSLongitudeRef] as? String)?.uppercased() == "W" { lon = -abs(lon) }
+        guard abs(lat) <= 90, abs(lon) <= 180, lat != 0 || lon != 0 else { return nil }
+        return [lat, lon]
+    }
+    static func place(in data: Data) -> [Double]? { CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { place(CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]) } }
+    static func taken(in data: Data) -> Date? { CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { taken(CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]) } }
     private static func photo(_ src: CGImageSource) -> (MediaInfo, CGImage?) {
         var info = MediaInfo(); let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         info.width = p?[kCGImagePropertyPixelWidth] as? Int; info.height = p?[kCGImagePropertyPixelHeight] as? Int
         if let o = p?[kCGImagePropertyOrientation] as? Int, o >= 5 { swap(&info.width, &info.height) }
-        if let s = (p?[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String {
-            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy:MM:dd HH:mm:ss"; info.createdAt = f.date(from: s)
-        }
+        info.createdAt = taken(p); info.place = place(p)
         return (info, thumbnail(src, max: 1600))
     }
     /// Things people usually want hidden before sharing: faces, codes, and writing. Parts of the picture from the top left.

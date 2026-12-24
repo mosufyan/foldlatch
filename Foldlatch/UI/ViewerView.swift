@@ -10,6 +10,7 @@ struct ViewerView: View {
     @State private var ids: [UUID]
     @State private var current: UUID?
     @State private var chrome = true
+    @State private var pulled: CGFloat = 0
     @State private var failure: Failure?
     @State private var info = false
     @State private var exporting = false
@@ -28,8 +29,9 @@ struct ViewerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity).ignoresSafeArea().tag(UUID?.some(id))
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never)).background(Color.black).ignoresSafeArea()
-            .toolbar(chrome ? .visible : .hidden, for: .navigationBar, .bottomBar).statusBarHidden(!chrome)
+            .tabViewStyle(.page(indexDisplayMode: .never)).background(Color.black.opacity(1 - min(0.85, pulled / 320))).ignoresSafeArea()
+            .environment(\.pullToClose) { amount, done in if done { Haptic.select(); dismiss() } else { pulled = amount } }
+            .toolbar(chrome && pulled < 8 ? .visible : .hidden, for: .navigationBar, .bottomBar).statusBarHidden(!chrome || pulled > 8)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Close", systemImage: "xmark") { dismiss() } }
                 if let i = item {
@@ -60,7 +62,7 @@ struct ViewerView: View {
             .sheet(isPresented: $sending) { if let i = item { NavigationStack { SendView(items: [i]) } } }
             .sheet(isPresented: $linking) { if let i = item { NavigationStack { InPlus(perk: .links) { LinkView(items: [i], records: []) } } } }
             .failureAlert($failure)
-        }.environment(\.colorScheme, .dark)
+        }.environment(\.colorScheme, .dark).presentationBackground(.clear)
     }
     private func act(_ a: () throws -> Void) { do { try a() } catch { failure = .init(error) } }
     private func leave(_ a: () throws -> Void) { do { try a(); Haptic.crease(); dismiss() } catch { failure = .init(error) } }
@@ -130,8 +132,12 @@ private struct PDFPage: UIViewRepresentable { let doc: PDFDocument
     func updateUIView(_ v: PDFView, context: Context) {}
 }
 
+/// Swiping a picture down closes it, as in Photos. The viewer sets it; a picture reports how far it's pulled.
+extension EnvironmentValues { @Entry var pullToClose: ((CGFloat, Bool) -> Void)? = nil }
+
 struct ZoomView: UIViewRepresentable {
     let image: UIImage; var moving: Data?; var film: AVPlayer? = nil; var hold: ((Bool) -> Void)?; let tap: () -> Void
+    @Environment(\.pullToClose) private var pull
     func makeCoordinator() -> C { C(tap, hold) }
     func makeUIView(context: Context) -> Zoom {
         let v = Zoom(image: image); if let moving { v.play(moving) }; v.delegate = context.coordinator
@@ -141,7 +147,7 @@ struct ZoomView: UIViewRepresentable {
         if hold != nil { let h = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(C.held)); h.minimumPressDuration = 0.25; v.addGestureRecognizer(h) }
         return v
     }
-    func updateUIView(_ v: Zoom, context: Context) { v.show(film) }
+    func updateUIView(_ v: Zoom, context: Context) { v.show(film); context.coordinator.pull = pull; v.alwaysBounceVertical = pull != nil }
     final class Zoom: UIScrollView {
         let picture: UIImageView; private var laid = CGSize.zero, moving: AVPlayerLayer?
         /// A Live Photo's moment plays inside the zoomed picture, so it stays zoomed with it.
@@ -157,6 +163,14 @@ struct ZoomView: UIViewRepresentable {
     }
     final class C: NSObject, UIScrollViewDelegate {
         let tap: () -> Void, hold: ((Bool) -> Void)?; init(_ t: @escaping () -> Void, _ h: ((Bool) -> Void)?) { tap = t; hold = h }
+        var pull: ((CGFloat, Bool) -> Void)?
+        private func whole(_ s: UIScrollView) -> Bool { s.zoomScale <= s.minimumZoomScale + 0.01 }
+        func scrollViewDidScroll(_ s: UIScrollView) { if s.isDragging, whole(s) { pull?(max(0, -s.contentOffset.y), false) } }
+        func scrollViewWillEndDragging(_ s: UIScrollView, withVelocity v: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+            guard whole(s) else { return }
+            let down = -s.contentOffset.y
+            if down > 110 || (down > 30 && v.y < -1.1) { pull?(down, true) } else { pull?(0, false) }
+        }
         @objc func held(_ g: UILongPressGestureRecognizer) { switch g.state { case .began: hold?(true); case .ended, .cancelled, .failed: hold?(false); default: break } }
         func viewForZooming(in s: UIScrollView) -> UIView? { (s as? Zoom)?.picture }
         @objc func single() { tap() }

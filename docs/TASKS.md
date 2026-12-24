@@ -106,3 +106,11 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Trusted contact: recovery key sealed (post-quantum) for one checked chat; waiting time the owner chooses; refuse from the app or the email
 - [ ] Private photo map, drawn on the phone from bundled land shapes (needs Natural Earth data)
 - [ ] Try on the real iPhone: voice note transcript, scanning a passport, the reminder, emergency access between two phones
+
+## Photos-style Library (December 2026)
+- [x] Library like iOS 26 Photos: Years, Months, All, Collections; pinch zoom; sort and filter
+- [x] Sorted by date taken; older photos re-dated once
+- [x] Collections: Pinned, Albums, Pets, Media Types, Utilities
+- [x] Private photo map, drawn on the phone (Natural Earth outline)
+- [x] Browser videos play inline, full screen and sideways
+- [x] Guide pages and website films for Library and Map; Albums steps updated
