@@ -17,9 +17,9 @@ struct EditorView: View {
     init(item: VaultItem, start: PhotoEdit = .init(), use: ((PhotoEdit) -> Void)? = nil, saved: @escaping (VaultItem, Bool) -> Void = { _, _ in }) { self.item = item; self.start = start; self.use = use; self.saved = saved }
     var body: some View {
         VStack(spacing: 0) {
-            top
+            top.dynamicTypeSize(...DynamicTypeSize.xxLarge)
             EditorCanvas(m: m).frame(maxWidth: .infinity, maxHeight: .infinity)
-            EditorPanel(m: m).frame(maxWidth: 640).frame(minHeight: 128)
+            EditorPanel(m: m).frame(maxWidth: 640).frame(minHeight: 128).dynamicTypeSize(...DynamicTypeSize.xxLarge)
             tools
         }
         .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).tint(.studio).environment(\.colorScheme, .dark).statusBarHidden()
@@ -30,7 +30,7 @@ struct EditorView: View {
     }
     private var top: some View {
         HStack(spacing: 6) {
-            Button("Cancel") { if m.edit != start { leaving = true } else { dismiss() } }.frame(minHeight: 44)
+            Button("Cancel") { if m.edit != start { leaving = true } else { dismiss() } }.lineLimit(1).frame(minHeight: 44)
             Spacer()
             Button("Undo", systemImage: "arrow.uturn.backward") { m.undo() }.disabled(m.undos.isEmpty).frame(minWidth: 44, minHeight: 44)
             Button("Redo", systemImage: "arrow.uturn.forward") { m.redo() }.disabled(m.redos.isEmpty).frame(minWidth: 44, minHeight: 44)

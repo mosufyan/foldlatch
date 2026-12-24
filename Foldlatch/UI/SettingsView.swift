@@ -5,6 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
+    @AppStorage("map.detailed") private var detailedMap = true
     @Environment(AppModel.self) private var model
     @Environment(VaultStore.self) private var store
     @State private var failure: Failure?
@@ -40,6 +41,9 @@ struct SettingsView: View {
                 NavigationLink("Shared vaults") { SharedVaultsView() }
                 NavigationLink("Siri and AI assistants") { AssistantsView() }
             }
+            Section {
+                Toggle("Detailed map from Apple", isOn: $detailedMap).accessibilityIdentifier("detailed-map")
+            } header: { Text("Map") } footer: { Text(detailedMap ? "Shows names of countries, cities and streets as you zoom. Apple’s servers learn which areas of the map are loaded, under random identifiers that aren’t linked to your Apple Account. Your photos and their places never leave your vault." : "The map is drawn on your phone and asks no one anything. It shows coastlines and land, without names.") }
             Section("Keeping it safe") {
                 NavigationLink { CheckUpView() } label: { Text("Security check-up") }.accessibilityIdentifier("checkup")
                 NavigationLink { ActivityView() } label: { Text("Activity") }.accessibilityIdentifier("activity")

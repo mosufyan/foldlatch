@@ -19,8 +19,8 @@ import XCTest
     }
     /// Each Guide page plays its three steps once.
     private func guide(_ ids: [String]) {
-        begin([]); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
-        for id in ids { let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.descendants(matching: .any)["demo"]); pause(0.5); app.buttons["step-0"].tap(); film(id) { pause(11) }; app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.navigationBars["Guide"]) }
+        begin(["-filmdemo"]); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
+        for id in ids { let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); let demo = wait(app.descendants(matching: .any)["demo"]); pause(0.3); film(id) { pause(11) }; demo.tap(); wait(app.navigationBars["Guide"]) }
     }
     // In two halves, so each raw recording stays small.
     func testGuideOne() { guide(["add", "camera", "albums", "passwords", "codes", "cards", "hide", "place"]) }

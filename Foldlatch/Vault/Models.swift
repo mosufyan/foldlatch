@@ -143,8 +143,15 @@ struct VaultIndex: Codable, Sendable {
     var redated: Bool?
     /// Set once older photos have had their places read for the map.
     var placed: Bool?
+    /// How each year, month or collection looks. Anything missing is painted in colour.
+    var covers: [String: CoverStyle]?
     /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.
     var heldFiles: [UUID] { travel?.all ?? [] }
+}
+
+/// A card's cover: painted colour (the default, and shows no photo), a photo picked automatically, or photos someone chose.
+enum CoverStyle: Codable, Hashable, Sendable {
+    case colour, automatic, photos([UUID])
 }
 
 struct BreakInRecord: Codable, Identifiable, Sendable {

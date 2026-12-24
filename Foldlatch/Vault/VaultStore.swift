@@ -165,6 +165,18 @@ final class VaultStore {
         for i in missing { guard !isClosed else { return }; if let d = try? await data(i), let p = await Task.detached(priority: .background, operation: { MediaTools.place(in: d) }).value { found[i.id] = p } }
         try? update { x in for n in x.items.indices { if let p = found[x.items[n].id] { x.items[n].place = p } }; x.placed = true }
     }
+    /// How a year, month or collection is shown. Colour unless someone chose otherwise.
+    func coverStyle(_ key: String) -> CoverStyle { index.covers?[key] ?? .colour }
+    /// The photos on a card's front: none for colour, one picked automatically, or the chosen ones still among the items.
+    func coverPhotos(_ key: String, in items: [VaultItem]) -> [VaultItem] {
+        switch coverStyle(key) {
+        case .colour: return []
+        case .automatic: return (items.first { $0.favorite && $0.kind != .document } ?? items.first { $0.kind == .photo } ?? items.first { $0.kind != .document }).map { [$0] } ?? []
+        case .photos(let ids): let shown = ids.compactMap { id in items.first { $0.id == id } }; return shown.isEmpty ? coverPhotos(key, automaticIn: items) : shown
+        }
+    }
+    private func coverPhotos(_ key: String, automaticIn items: [VaultItem]) -> [VaultItem] { (items.first { $0.kind == .photo } ?? items.first { $0.kind != .document }).map { [$0] } ?? [] }
+    func setCover(_ key: String, _ style: CoverStyle) throws { try update { x in var c = x.covers ?? [:]; c[key] = style == .colour ? nil : style; x.covers = c.isEmpty ? nil : c } }
     func item(_ id: UUID) -> VaultItem? { index.items.first { $0.id == id } }
     func album(_ id: UUID) -> Album? { index.albums.first { $0.id == id } }
     func cover(of a: Album) -> VaultItem? { let all = items(in: a.id); return all.first { $0.id == a.coverID } ?? all.first }

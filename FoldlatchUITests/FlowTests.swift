@@ -170,6 +170,16 @@ import XCTest
         let watch = app.switches["breach-watch"]; for _ in 0..<4 where !watch.isHittable { app.swipeUp() }; wait(watch); XCTAssertEqual(watch.value as? String, "0", "off until they choose it"); shot("x4-breach")
     }
     /// The Library behaves like Photos: newest at the bottom, pinch to zoom, collections below, swipe a photo down to close it.
+    /// The map switch: Apple's detailed map by default, and the map drawn on the phone when it's turned off. Both show the photos.
+    func testMapDetailedAndPrivate() {
+        start(["-reset", "-seed"]); onboard(); tab("Library"); loaded(); albums()
+        let map = app.buttons["pinned-Map"]; wait(map).tap(); wait(app.navigationBars["Map"]); wait(app.buttons["map-bunch"].firstMatch, 30); sleep(4); shot("m1-detailed")
+        back(); tab("Settings"); let sw = app.switches["detailed-map"]; for _ in 0..<8 where !sw.exists || !sw.isHittable { app.swipeUp() }
+        wait(sw); XCTAssertEqual(sw.value as? String, "1", "the detailed map is on unless turned off"); shot("m2-setting-on"); sw.switches.firstMatch.tap(); XCTAssertEqual(sw.value as? String, "0"); sleep(1); shot("m3-setting-off")
+        tab("Library"); albums(); for _ in 0..<4 where !map.isHittable { app.swipeDown() }; wait(map).tap(); wait(app.navigationBars["Map"]); wait(app.buttons["map-bunch"].firstMatch, 20); sleep(1); shot("m4-private")
+        app.buttons["map-bunch"].firstMatch.tap(); wait(app.buttons["Done"]); app.buttons["Done"].tap(); back()
+        tab("Settings"); for _ in 0..<8 where !sw.exists || !sw.isHittable { app.swipeUp() }; wait(sw).switches.firstMatch.tap(); XCTAssertEqual(sw.value as? String, "1")
+    }
     func testPhotosLibrary() {
         start(["-reset", "-seed"]); onboard(); tab("Library"); let tiles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); wait(tiles.firstMatch, 30); sleep(3); shot("l1-library")
         var grid: XCUIElement { tiles.element(boundBy: 1) }
@@ -177,7 +187,11 @@ import XCTest
         grid.pinch(withScale: 0.45, velocity: -1.5); sleep(1); shot("l3-tiny")
         grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); shot("l4-zoomed-in")
         grid.pinch(withScale: 0.6, velocity: -1); sleep(1)
-        app.buttons["Months"].tap(); sleep(2); shot("l4b-months"); app.buttons["Years"].tap(); sleep(2); shot("l4c-years")
+        app.buttons["Months"].tap(); sleep(2); shot("l4b-months")
+        let card = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period-'")).firstMatch
+        card.press(forDuration: 1.2); wait(app.buttons["Automatic photo"]); shot("l4e-cover-menu"); app.buttons["Automatic photo"].tap(); sleep(2); shot("l4f-cover-auto")
+        card.press(forDuration: 1.2); wait(app.buttons["Choose a few photos…"]).tap(); let pick = app.buttons.matching(identifier: "cover-choice"); wait(pick.firstMatch); pick.element(boundBy: 0).tap(); pick.element(boundBy: 1).tap(); if pick.count > 2 { pick.element(boundBy: 2).tap() }; shot("l4g-cover-picker"); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use '")).firstMatch.tap(); sleep(2); shot("l4h-cover-few")
+        card.press(forDuration: 1.2); wait(app.buttons["Colour"]).tap(); sleep(1); app.buttons["Years"].tap(); sleep(2); shot("l4c-years")
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period-'")).firstMatch.tap(); sleep(2); shot("l4d-back-to-all")
         app.buttons["Collections"].tap(); sleep(2); shot("l5-collections")
         let videos = app.buttons["place-Videos"]; for _ in 0..<6 where !videos.isHittable { app.swipeUp() }; wait(videos); shot("l5b-collections-lower"); videos.tap()
@@ -416,6 +430,25 @@ import XCTest
 
     // MARK: Chat. The other person is a real second vault, and everything goes through the relay (node server/dev/local.js).
 
+    // MARK: Design tour: every main screen, photographed for review in light, dark and the largest text.
+    func testTourLight() { tour("a") }
+    func testTourDark() { tour("b", dark: true) }
+    func testTourHuge() { tour("c", extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]) }
+    private func tour(_ k: String, dark: Bool = false, extra: [String] = []) {
+        XCUIDevice.shared.appearance = dark ? .dark : .light; defer { XCUIDevice.shared.appearance = .light }
+        start(["-reset", "-seed", "-chat", "-chatchecked", "-passkeys", "-expiry", "-showall"] + extra); onboard(); tab("Library"); sleep(4); shot("\(k)01-library")
+        app.buttons["Months"].tap(); sleep(2); shot("\(k)02-months"); app.buttons["Collections"].tap(); sleep(2); shot("\(k)03-collections"); app.swipeUp(); sleep(1); shot("\(k)04-collections-lower")
+        let map = app.buttons["pinned-Map"]; for _ in 0..<4 where !map.isHittable { app.swipeDown() }; if map.waitForExistence(timeout: 5) { map.tap(); sleep(3); shot("\(k)05-map"); back() }
+        app.buttons["All"].tap(); sleep(2); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); if photos.element(boundBy: 7).waitForExistence(timeout: 10) { photos.element(boundBy: 7).tap(); sleep(2); shot("\(k)06-viewer")
+            if app.buttons["Edit"].waitForExistence(timeout: 5) { app.buttons["Edit"].tap(); sleep(3); shot("\(k)07-editor"); app.buttons["Cancel"].firstMatch.tap(); sleep(1) }
+            if app.buttons["Close"].exists { app.buttons["Close"].tap() }; sleep(1) }
+        tab("Records"); sleep(2); shot("\(k)08-records"); app.swipeUp(); sleep(1); shot("\(k)09-records-lower")
+        tab("Chats"); sleep(3); shot("\(k)10-chats"); let ana = app.buttons["talk-Ana"]; if ana.waitForExistence(timeout: 20) { ana.tap(); sleep(3); shot("\(k)11-chat"); back() }
+        tab("Tools"); sleep(2); shot("\(k)12-tools"); app.swipeUp(); sleep(1); shot("\(k)13-tools-lower")
+        tab("Search"); sleep(2); shot("\(k)14-search")
+        tab("Settings"); sleep(2); shot("\(k)15-settings"); app.swipeUp(); sleep(1); shot("\(k)16-settings-lower")
+        tab("Library"); app.buttons["Lock"].firstMatch.tap(); sleep(2); shot("\(k)17-lock")
+    }
     private func chat(_ extra: [String] = []) { start(["-reset", "-seed", "-chat"] + extra); onboard(); tab("Chats") }
     /// Everything they sent looks and works as promised.
     func testChatReading() {
@@ -500,6 +533,8 @@ import XCTest
             for n in 0..<3 { app.buttons["Play"].tap(); app.buttons["step-\(n)"].tap(); usleep(2_350_000); app.buttons["Pause"].tap(); shot("g-\(id)-\(n)") }
             back(); wait(app.navigationBars["Guide"])
         }
-        for _ in 0..<12 { app.swipeDown(velocity: 2500) }; app.buttons["guide-add"].tap(); wait(app.buttons["Try it"]).tap(); wait(app.navigationBars["Library"])
+        // The new page: the demo fills the screen, How it works leads to the steps, and a swipe moves to the next feature.
+        for _ in 0..<12 { app.swipeDown(velocity: 2500) }; app.buttons["guide-add"].tap(); wait(app.descendants(matching: .any)["demo"]); sleep(1); shot("g-full"); app.swipeLeft(); sleep(2); shot("g-next"); app.swipeRight(); sleep(1)
+        app.buttons["how-it-works"].tap(); sleep(1); shot("g-steps"); app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.buttons["guide-add"]).tap(); wait(app.buttons["Try it"]).tap(); wait(app.navigationBars["Library"])
     }
 }
