@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing Foldlatch can do: why it's worth having, how to do it, and a drawn demonstration.
 /// The Guide is the same in every vault, and remembers nothing about what was read.
 struct Feature: Identifiable, Hashable {
-    enum Go: Hashable { case tab(String), checkup, activity, mark, people, qr, link, message, password, edit, collage, clip, pdf, smaller, video, details, browser, access, recovery, call, threat, autofill, codes, cards, cover, slow, decoy, erase, attempts, disguise, shared, backup, siri }
+    enum Go: Hashable { case tab(String), checkup, activity, mark, people, qr, link, message, password, edit, collage, clip, pdf, smaller, video, details, browser, access, recovery, call, threat, autofill, codes, cards, cover, slow, decoy, erase, attempts, disguise, shared, backup, siri, passkeys }
     let id: String, title: String, icon: String, tint: Int, why: String, steps: [String], go: Go
     var note: String?
 
@@ -16,6 +16,7 @@ struct Feature: Identifiable, Hashable {
         ("Passwords and cards", [
             .init(id: "passwords", title: "Fill in passwords", icon: "key", tint: 1, why: "A different strong password everywhere, and you don’t have to remember any of them.", steps: ["In Settings, open Passwords and codes and turn on Foldlatch.", "Tap a sign-in box in Safari or an app and choose Foldlatch.", "Show your face, and it fills in. New passwords can be saved as you sign up."], go: .autofill),
             .init(id: "codes", title: "Two-factor codes", icon: "123.rectangle", tint: 3, why: "A stolen password alone can’t get into your account.", steps: ["In Two-factor codes, tap Add and scan the site’s QR code.", "Foldlatch shows a new six-digit code every 30 seconds.", "Tap to copy it, or let Foldlatch fill it in."], go: .codes),
+            .init(id: "passkeys", title: "Passkeys", icon: "person.badge.key", tint: 4, why: "Sign in with your face. There’s no password to guess, and a fake page gets nothing.", steps: ["When a site offers to make a passkey, choose Foldlatch.", "Next time, pick it and show your face to sign in.", "See them all in Records, under Passkeys."], go: .passkeys),
             .init(id: "cards", title: "Cards and bank details", icon: "creditcard", tint: 0, why: "Keep card and account numbers ready without a photo of them in your gallery.", steps: ["In Cards and banking, tap Add and scan the card.", "Check the numbers. Foldlatch spots a mistyped digit.", "Numbers stay covered until you show them. To pay online, turn on Fill in cards in Settings, Passwords and codes."], go: .cards)]),
         ("Private studio", [
             .init(id: "edit", title: "Edit photos", icon: "slider.horizontal.3", tint: 0, why: "Professional tools without sending a private photo to another app.", steps: ["Open a photo and tap Edit.", "Change the light with the brightness graph as a guide, choose a look, crop, or tap Level to straighten the horizon.", "Save a copy, or replace the original. The old one waits in the trash."], go: .edit),
@@ -135,6 +136,7 @@ struct FeatureView: View {
         case .threat: HelpView(topic: .threat)
         case .autofill: AutoFillView()
         case .codes: CodesView()
+        case .passkeys: PasskeysView()
         case .cards: CardsView()
         case .cover: QuickCoverView()
         case .slow: SlowDownView()
@@ -199,6 +201,7 @@ struct DemoStage: View {
         case "search": AnyView(searchDemo)
         case "passwords": AnyView(passwordsDemo)
         case "codes": AnyView(codesDemo)
+        case "passkeys": AnyView(passkeysDemo)
         case "cards": AnyView(cardsDemo)
         case "edit": AnyView(editDemo)
         case "hide": AnyView(hideDemo)
@@ -263,6 +266,26 @@ struct DemoStage: View {
         switch step {
             case 0: Color.black; Image(systemName: "qrcode").font(.system(size: 80)).foregroundStyle(.white).position(x: w / 2, y: 130); RoundedRectangle(cornerRadius: 14).stroke(Color.tint(1).front, lineWidth: 4).frame(width: 150 - 40 * e(0.1, 0.7), height: 150 - 40 * e(0.1, 0.7)).position(x: w / 2, y: 130)
             default: title("Two-factor codes"); card(164, 84) { HStack { VStack(alignment: .leading, spacing: 6) { Text("Shop").font(.system(size: 12, weight: .semibold)); Text(step == 1 && p < 0.5 ? "482 915" : "017 327").font(.system(size: 20, design: .monospaced)) }; Spacer(); Circle().trim(from: 0, to: step == 1 ? (p < 0.5 ? 1 - p * 2 : 1 - (p - 0.5) * 0.6) : 0.6).stroke(Color.coral, lineWidth: 4).rotationEffect(.degrees(-90)).frame(width: 28) }.padding(12) }.position(x: w / 2, y: 100); if step == 2 { finger(130, 230, 80, 108); pill("Copied", "checkmark", on: false).position(x: w / 2, y: 180).opacity(e(0.6, 0.75)) } }
+    }
+    @ViewBuilder private var passkeysDemo: some View {
+        switch step {
+            case 0:
+                title("shop.example")
+                card(164, 118) { VStack(spacing: 10) { Image(systemName: "person.badge.key").font(.system(size: 26)).foregroundStyle(Color.coral); Text("Make a passkey?").font(.system(size: 13, weight: .semibold)); pill("Use Foldlatch", "key") } }.position(x: w / 2, y: 128).scaleEffect(0.9 + 0.1 * e(0, 0.3)).opacity(e(0, 0.3))
+                finger(150, 230, w / 2, 160, 0.3, 0.7)
+            case 1:
+                title("shop.example")
+                Image(systemName: "faceid").font(.system(size: 64, weight: .light)).foregroundStyle(Color.coral).scaleEffect(1 - 0.12 * hump(0.1, 0.5)).position(x: w / 2, y: 122)
+                pill("Signed in", "checkmark", on: false).position(x: w / 2, y: 212).opacity(e(0.55, 0.75))
+            default:
+                title("Passkeys")
+                VStack(spacing: 8) {
+                    ForEach(Array(["shop.example", "bank.example", "mail.example"].enumerated()), id: \.offset) { k, s in
+                        card(164, 44) { HStack(spacing: 8) { Text(String(s.prefix(1)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.tint(k + 2).front, in: .rect(cornerRadius: 7)); VStack(alignment: .leading, spacing: 3) { Text(s).font(.system(size: 11, weight: .semibold)); bar(54) }; Spacer() }.padding(.horizontal, 10) }
+                            .opacity(e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)).offset(y: 10 * (1 - e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)))
+                    }
+                }.position(x: w / 2, y: 140)
+        }
     }
     @ViewBuilder private var cardsDemo: some View {
         let plate = ZStack { RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [Color.tint(4).back, Color.tint(3).back], startPoint: .topLeading, endPoint: .bottomTrailing)); VStack(alignment: .leading, spacing: 14) { RoundedRectangle(cornerRadius: 3).fill(Color.tint(1).front).frame(width: 24, height: 18); Text(step == 2 && p > 0.6 ? "4242 4242 4242 4242" : step == 1 ? "4242 4242 4242 4242" : "••••  ••••  ••••  4242").font(.system(size: 12, design: .monospaced)).foregroundStyle(.white) }.frame(width: 150, alignment: .leading) }.frame(width: 166, height: 104)

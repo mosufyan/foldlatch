@@ -24,7 +24,7 @@ import XCTest
     // In two halves, so each raw recording stays small.
     func testGuideOne() { guide(["add", "camera", "albums", "passwords", "codes", "cards", "hide", "place"]) }
     func testGuideOneMore() { guide(["pdf", "smaller", "mark", "video", "seal", "link", "shared"]) }
-    func testGuideNew() { guide(["checkup", "activity"]) }
+    func testGuideNew() { guide(["passkeys", "checkup", "activity"]) }
     func testGuideTwo() { guide(["qr", "message", "people", "browser", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
 
     func testChat() {

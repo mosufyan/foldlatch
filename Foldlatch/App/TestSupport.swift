@@ -63,6 +63,11 @@ import UIKit
                 }
                 return
             }
+            if args.contains("-passkeys") { // two sites with passkeys, for the walkthrough and the film
+                for (site, user) in [("shop.example", "ana@example.org"), ("bank.example", "ana.silva")] {
+                    var r = PrivateRecord.blank(.login); r.title = site; r.set("Website", "https://" + site); r.set("Username", user); r.passkeys = [Passkey(site: site, user: user, handle: Data(user.utf8))]; try? store.save(r)
+                }
+            }
             let a = try? store.createAlbum("Lisbon", tint: 3); _ = try? store.createAlbum("Papers", tint: 1)
             let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
             for n in 0..<14 {

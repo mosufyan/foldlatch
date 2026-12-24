@@ -33,4 +33,17 @@ final class PasskeyTests: XCTestCase {
         // Neither a shared vault nor a link ever carries one, and nobody can plant one.
         XCTAssertNil(one[0].forSharing().passkeys); XCTAssertNil(PrivateRecord.received(one[0]).passkeys); let link = try JSONEncoder().encode(LinkShare.card(one[0])); for secret in [k.key.base64EncodedString(), k.id.base64EncodedString()] { XCTAssertFalse(String(decoding: link, as: UTF8.self).contains(secret)) }
     }
+    func testThePasskeyListShowsEveryOneBySiteAndFinds() {
+        func login(_ title: String, _ keys: [Passkey], archived: Bool = false) -> PrivateRecord { var r = PrivateRecord.blank(.login); r.title = title; r.passkeys = keys; r.archived = archived ? true : nil; return r }
+        let b1 = Passkey(site: "bank.example", user: "ana", handle: Data([1])), b2 = Passkey(site: "bank.example", user: "Ben", handle: Data([2])), s = Passkey(site: "shop.example", user: "ana@x.org", handle: Data([3])), old = Passkey(site: "old.example", user: "ana", handle: Data([4]))
+        let records = [login("Shop", [s]), login("Bank", [b2, b1]), login("Old", [old], archived: true), login("No passkey", [])]
+        let all = PasskeysView.entries(records)
+        XCTAssertEqual(all.map(\.key), [b1, b2, s], "by site, then account; archived logins stay out")
+        XCTAssertEqual(all.first?.record.title, "Bank", "each passkey keeps its login")
+        XCTAssertEqual(PasskeysView.entries(records, matching: " SHOP ").map(\.key), [s], "site, any case, spaces ignored")
+        XCTAssertEqual(PasskeysView.entries(records, matching: "ben").map(\.key), [b2], "account")
+        XCTAssertEqual(PasskeysView.entries(records, matching: "Bank").count, 2, "login name")
+        XCTAssertTrue(PasskeysView.entries(records, matching: "nothing").isEmpty)
+        XCTAssertEqual(PasskeysView.tint("bank.example"), PasskeysView.tint("bank.example"), "a site keeps its colour")
+    }
 }

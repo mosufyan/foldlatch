@@ -147,6 +147,16 @@ import XCTest
         settings("Private sharing"); wait(app.buttons["Show my code"]); shot("82-people"); app.buttons["Show my code"].tap(); wait(app.images["Your code"]); shot("83-code"); app.navigationBars.buttons.element(boundBy: 0).tap(); app.navigationBars.buttons.element(boundBy: 0).tap()
         settings("Siri and AI assistants"); wait(app.staticTexts["Turn Siri away"]); shot("84-siri")
     }
+    func testPasskeys() {
+        start(["-reset", "-seed", "-passkeys"]); onboard(); tab("Records")
+        let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Passkeys'")).firstMatch; wait(entry, 30); XCTAssertTrue(entry.label.contains("2 passkeys")); shot("p0-records"); entry.tap()
+        wait(app.navigationBars["Passkeys"]); wait(app.staticTexts["bank.example"]); wait(app.staticTexts["shop.example"]); shot("p1-list")
+        let f = app.searchFields.firstMatch; for _ in 0..<2 where !f.exists { app.swipeDown() }; f.tap(); f.typeText("shop"); sleep(1); XCTAssertFalse(app.staticTexts["bank.example"].exists); shot("p2-search")
+        app.staticTexts["shop.example"].firstMatch.tap(); wait(app.staticTexts["Passkey"]); shot("p3-login"); app.navigationBars.buttons.element(boundBy: 0).tap()
+        let clear = app.searchFields.firstMatch.buttons["Clear text"]; if clear.waitForExistence(timeout: 3) { clear.tap() }; XCTAssertTrue(app.staticTexts["1 of 2"].exists || app.staticTexts["2 passkeys"].exists)
+        let bank = wait(app.staticTexts["bank.example"]); bank.press(forDuration: 1.2); wait(app.buttons["Delete passkey"]).tap(); wait(app.sheets.buttons["Delete passkey"].firstMatch.exists ? app.sheets.buttons["Delete passkey"].firstMatch : app.buttons["Delete passkey"].firstMatch).tap()
+        gone(app.staticTexts["bank.example"]); wait(app.staticTexts["shop.example"]); shot("p4-deleted")
+    }
     func testCardsAndBanking() {
         start(["-reset"]); onboard(); tab("Records"); wait(app.staticTexts["Cards and banking"]).tap(); wait(app.buttons["Add a card"]); shot("90-cards-empty"); app.buttons["Add a card"].tap()
         fill("Name on card", "Ana Silva"); fill("Number", "4111111111111112"); wait(app.staticTexts["Check this number. A digit looks wrong."]); app.typeText(XCUIKeyboardKey.delete.rawValue + "1"); fill("Expires", "04/29"); fill("PIN", "4321"); shot("91-card-editor")

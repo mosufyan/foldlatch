@@ -26,7 +26,7 @@ struct SecretText: View {
 }
 
 struct RecordsView: View {
-    enum Page: Hashable { case health, links, shared, cards, codes, leave }
+    enum Page: Hashable { case health, links, shared, cards, codes, passkeys, leave }
     enum Show: Hashable { case all, favorites, archive, kind(PrivateRecord.Kind), tag(String) }
     @Environment(VaultStore.self) private var store
     @State private var editing: PrivateRecord?
@@ -44,7 +44,7 @@ struct RecordsView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if show == .all { CardsEntry(); CodesEntry() }; if !store.index.records.isEmpty { HealthCard() }
+                if show == .all { CardsEntry(); CodesEntry(); PasskeysEntry() }; if !store.index.records.isEmpty { HealthCard() }
                 if show != .all { HStack { Text(name(show)).font(.display(.title3)); Spacer(); Button("Show all") { withAnimation { show = .all } }.font(.subheadline.weight(.medium)).frame(minHeight: 44) } }
                 ForEach(list) { r in NavigationLink(value: r) { RecordRow(record: r) }.buttonStyle(.plain) }
             }.padding()
@@ -66,7 +66,7 @@ struct RecordsView: View {
             }; Menu("Add", systemImage: "plus") { ForEach(PrivateRecord.Kind.allCases, id: \.self) { k in Button(k.title, systemImage: k.symbol) { editing = .blank(k) } } } }
         }
         .navigationDestination(for: PrivateRecord.self) { RecordView(id: $0.id) }
-        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .leave: Slowed { LeavingView() } } }
+        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .passkeys: PasskeysView(); case .leave: Slowed { LeavingView() } } }
         .sheet(item: $editing) { RecordEditor(record: $0) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .json, UTType(filenameExtension: "1pux") ?? .data, .data]) { bring($0) }
         .alert("Foldlatch", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }.failureAlert($failure)
