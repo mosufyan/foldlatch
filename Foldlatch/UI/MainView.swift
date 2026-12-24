@@ -60,7 +60,11 @@ struct MainView: View {
             if store.openedFromPrevious { notice = "The newest copy of your vault’s list was damaged, so Foldlatch opened the one before it. Your last change may be missing." }
             else if model.newAttempts > 0 { attempts = true }
         }
-        .task { if store.index.autoBackup { await autoBackup() } }
+        .task { if store.index.autoBackup { await autoBackup() }; try? await store.watchBreaches(); await store.checkTrust() }
+        .alert("Someone asked for emergency access", isPresented: .init(get: { store.index.trusted.map { $0.asked != nil && $0.noticed != $0.asked } ?? false }, set: { _ in })) {
+            Button("Refuse") { Task { try? await store.refuseTrust() } }
+            Button("Allow it", role: .cancel) { try? store.update { let a = $0.trusted?.asked; $0.trusted?.noticed = a } }
+        } message: { if let s = store.index.trusted, let o = s.opens { Text("\(s.name) will get your recovery key on \(o.formatted(date: .abbreviated, time: .shortened)) unless you refuse.") } }
         .alert("Foldlatch", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
         .alert("Someone tried to open your vault", isPresented: $attempts) { Button("See who tried") { seeing = true }; Button("Later", role: .cancel) {} } message: { Text("^[\(model.newAttempts) failed attempt](inflect: true) since you last looked.") }
         .sheet(isPresented: $seeing) { NavigationStack { BreakInView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { seeing = false } } } } }
@@ -119,6 +123,7 @@ struct ProgressSheet: View {
     var files = false
     var camera = false
     var scanner = false
+    var voice = false
     var album: UUID?
     var originals: [String] = []
     var livePhotos = 0
@@ -232,6 +237,7 @@ struct ImportSheets: ViewModifier {
                 }
             }
             .fullScreenCover(isPresented: $importer.camera) { CameraView { r in importer.capture(r.map { .init(file: $0) }, into: store) }.ignoresSafeArea() }
+            .sheet(isPresented: $importer.voice) { VoiceNoteView(album: importer.album).presentationDetents([.large]) }
             .fullScreenCover(isPresented: $importer.scanner) { ScannerView { r in importer.capture(r.map { .init(file: $0, name: "Scan \(Date.now.formatted(date: .abbreviated, time: .shortened)).pdf") }, into: store) }.ignoresSafeArea() }
             .alert("Remove the originals from Photos?", isPresented: $importer.offerDelete) { Button("Remove \(importer.originals.count)", role: .destructive) { Task { await importer.deleteOriginals() } }; Button("Keep them", role: .cancel) {} } message: { Text((importer.livePhotos > 0 ? "The motion in \(importer.livePhotos) Live Photos couldn’t be read, so those originals stay in Photos. " : "") + "Your vault’s copies were checked. Photos keeps removed items in Recently Deleted for up to 30 days.") }
             .failureAlert($importer.failure)
@@ -261,6 +267,7 @@ struct AddMenu: View {
             Button("Files", systemImage: "folder") { importer.album = album; importer.files = true }
             Button("Take a photo or video", systemImage: "camera") { importer.album = album; importer.openCamera() }
             if ScannerView.isAvailable { Button("Scan papers", systemImage: "doc.viewfinder") { importer.album = album; importer.scanner = true } }
+            Button("Voice note", systemImage: "mic") { importer.album = album; importer.voice = true }
         } label: { Label("Add", systemImage: "plus") }
     }
 }

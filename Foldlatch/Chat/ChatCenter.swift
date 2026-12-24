@@ -39,7 +39,7 @@ import Observation
     private func relay(_ t: Talk) -> ChatRelay { .init(server: t.server) }
 
     /// Memory changes only after the disk did, so a chat's keys can never run ahead of what is saved.
-    private func change(_ id: UUID, _ f: (inout Talk) throws -> Void) throws {
+    func change(_ id: UUID, _ f: (inout Talk) throws -> Void) throws {
         guard !store.isClosed else { throw VaultError.closed }; guard let i = talks.firstIndex(where: { $0.id == id }) else { throw VaultError.notFound }
         var t = talks[i]; try f(&t); try files.save(t); talks[i] = t
     }
@@ -133,6 +133,8 @@ import Observation
         case .profile(let q): let was = t.shown, c = q.checked; t.profile = c; t.pictureN = p.n; if was != "Someone", !c.name.isEmpty, c.name != was { t.notes.append(.init(mine: false, content: .event(.renamed))) }
         case .status(var s): s.at = at; s.n = p.n; s.text = s.text.lines(300); if let q = s.picture, q.count > ChatStatus.maxPicture || !MediaTools.isOrdinary(q, most: 4_000_000) { return [] }; t.statuses = (t.statuses.filter { $0.id != s.id && $0.isLive(now) } + [s]).suffix(20)
         case .dropStatus(let id): t.statuses.removeAll { $0.id == id }
+        case .trust(let c): guard c.isWellFormed else { return [] }; t.trust = c; t.trustAsk = nil; t.notes.append(.init(mine: false, at: at, content: .event(.trusted), sent: true))
+        case .untrust(let id): guard t.trust?.id == id else { return [] }; t.trust = nil; t.trustAsk = nil; t.notes.append(.init(mine: false, at: at, content: .event(.untrusted), sent: true))
         case .seen(let d): t.readUpTo = max(t.readUpTo ?? .distantPast, min(d, now))
         case .taken(let ids): t.owed.removeAll { ids.contains($0.id) }
         case .missed: break

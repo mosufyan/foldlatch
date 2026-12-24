@@ -70,3 +70,41 @@ export class Media {
   async takeBack(token) { let h; try { h = await this.own(token); } catch (e) { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; } await this.wipe(h); return { gone: true }; }
   async tidy() { await this.live().catch(e => { if (!(e instanceof Refused)) throw e; }); }
 }
+
+/** Emergency access. The owner's recovery key, sealed for one trusted person, which the server can't open. That person can ask
+ *  for it; it is released only after the owner's waiting time, and only if the owner doesn't refuse first. The owner's email,
+ *  if given, is sealed with the trusted person's own token, so it can only be read at the moment they ask. */
+export const TRUST = { box: 16384, mail: 1024, keep: 3 * 365 * DAY, days: [1, 2, 7, 14, 30] };
+const mailKey = async token => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", enc.encode("foldlatch/1/trust-mail|" + token)), "AES-GCM", false, ["decrypt"]);
+export class Trust {
+  constructor({ store, now = Date.now, mail = async () => false }) { this.store = store; this.now = now; this.mail = mail; }
+  async live() { const h = await this.store.get("h"); if (!h || h.until <= this.now()) { if (h) await this.store.clear(); throw new Refused(404, "gone"); } return h; }
+  async who(token, which) { const h = await this.live(); if (!eq(await hash(token ?? ""), h[which])) throw new Refused(403, "no"); return h; }
+  async save(h) { await this.store.put("h", h); await this.store.wake(h.until); }
+  view(h) { return { days: h.days, asked: h.asked, opens: h.asked === null ? null : h.asked + h.days * DAY, refused: h.refused }; }
+  async create({ owner, contact, days, mail }, box) {
+    good(owner, contact); if (owner === contact || !TRUST.days.includes(days)) throw new Refused(400, "request");
+    if (!size(box.byteLength) || box.byteLength > TRUST.box || (mail !== undefined && (typeof mail !== "string" || mail.length > TRUST.mail))) throw new Refused(413, "size");
+    if (await this.store.get("h")) throw new Refused(409, "taken");
+    await this.store.put("b", box); await this.save({ owner: await hash(owner), contact: await hash(contact), days, mail: mail ?? null, asked: null, refused: null, until: this.now() + TRUST.keep });
+    return this.view(await this.store.get("h"));
+  }
+  /** The owner checks in. Each check keeps it for another three years. */
+  async status(token) { const h = await this.who(token, "owner"); h.until = this.now() + TRUST.keep; await this.save(h); return this.view(h); }
+  async refuse(token) { const h = await this.who(token, "owner"); if (h.asked !== null) { h.asked = null; h.refused = this.now(); await this.save(h); } return this.view(h); }
+  async cancel(token) { await this.who(token, "owner"); await this.store.clear(); return { closed: true }; }
+  async seen(token) { return this.view(await this.who(token, "contact")); }
+  /** Starts the waiting time. Asking again while waiting changes nothing. */
+  async ask(token) {
+    const h = await this.who(token, "contact"); if (h.asked !== null) return this.view(h);
+    h.asked = this.now(); await this.save(h);
+    if (h.mail) { try { const raw = Uint8Array.from(atob(h.mail), c => c.charCodeAt(0)); const to = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await mailKey(token), raw.slice(12))); await this.mail(to, h.days); } catch { /* a bad sealed address only means no email */ } }
+    return this.view(h);
+  }
+  async open(token) {
+    const h = await this.who(token, "contact");
+    if (h.asked === null || this.now() < h.asked + h.days * DAY) throw new Refused(425, "early");
+    return await this.store.get("b");
+  }
+  async tidy() { await this.live().catch(e => { if (!(e instanceof Refused)) throw e; }); }
+}

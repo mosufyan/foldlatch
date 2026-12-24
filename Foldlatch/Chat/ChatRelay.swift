@@ -69,3 +69,23 @@ private final class Reply: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ s: URLSession, dataTask t: URLSessionDataTask, didReceive d: Data) { if data.count + d.count > Self.most { t.cancel() } else { data += d } }
     func urlSession(_ s: URLSession, task t: URLSessionTask, didCompleteWithError e: Error?) { if let h = t.response as? HTTPURLResponse, e == nil { done?.resume(returning: (data, h)) } else { done?.resume(throwing: e ?? URLError(.badServerResponse)) }; done = nil }
 }
+
+/// Emergency access on the relay. It holds a box it can't open and releases it after the owner's waiting time.
+extension ChatRelay {
+    struct TrustState: Decodable, Equatable, Sendable {
+        let days: Int, asked: Double?, opens: Double?, refused: Double?
+        var askedAt: Date? { asked.map { Date(timeIntervalSince1970: $0 / 1000) } }
+        var opensAt: Date? { opens.map { Date(timeIntervalSince1970: $0 / 1000) } }
+    }
+    private func state(_ d: Data) throws -> TrustState { guard let s = try? JSONDecoder().decode(TrustState.self, from: d) else { throw VaultError.offline }; return s }
+    func makeTrust(id: String, owner: String, contact: String, days: Int, box: Data, mail: String?) async throws {
+        var o: [String: Any] = ["owner": owner, "contact": contact, "days": days, "box": box.base64EncodedString()]; if let mail { o["mail"] = mail }
+        try await ask("POST", "trust/\(id)", body: json(o))
+    }
+    func trustStatus(_ id: String, owner: String) async throws -> TrustState { try state(await ask("GET", "trust/\(id)", owner)) }
+    func refuseTrust(_ id: String, owner: String) async throws -> TrustState { try state(await ask("POST", "trust/\(id)/refuse", owner)) }
+    func cancelTrust(_ id: String, owner: String) async { _ = try? await ask("DELETE", "trust/\(id)", owner) }
+    func trustAsked(_ id: String, contact: String) async throws -> TrustState { try state(await ask("GET", "trust/\(id)/asked", contact)) }
+    func askTrust(_ id: String, contact: String) async throws -> TrustState { try state(await ask("POST", "trust/\(id)/ask", contact)) }
+    func openTrust(_ id: String, contact: String) async throws -> Data { try await ask("POST", "trust/\(id)/open", contact) }
+}

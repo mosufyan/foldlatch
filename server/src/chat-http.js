@@ -24,6 +24,11 @@ export async function handleChat(req, kind, thing, path, one) {
       if (m === "POST" && what === "open") { const f = await fields(req); return json(await one(() => thing.open(t, f.session))); } if (m === "GET" && what === "parts") return bytes(await one(() => thing.part(t, num(n))));
       if (m === "POST" && what === "close") return json(await one(() => thing.close(t))); if (m === "GET" && !what) return json(await one(() => thing.status(t))); if (m === "DELETE" && !what) return json(await one(() => thing.takeBack(t)));
     }
+    if (kind === "trust") {
+      if (m === "POST" && !what) { const f = await fields(req, 40e3); let b; try { b = Uint8Array.from(atob(f.box), c => c.charCodeAt(0)); } catch { throw new Refused(400, "request"); } return json(await one(() => thing.create(f, b)), 201); }
+      if (m === "GET" && !what) return json(await one(() => thing.status(t))); if (m === "POST" && what === "refuse") return json(await one(() => thing.refuse(t))); if (m === "DELETE" && !what) return json(await one(() => thing.cancel(t)));
+      if (m === "GET" && what === "asked") return json(await one(() => thing.seen(t))); if (m === "POST" && what === "ask") return json(await one(() => thing.ask(t))); if (m === "POST" && what === "open") return bytes(await one(() => thing.open(t)));
+    }
     throw new Refused(404, "gone");
   } catch (e) { return refuse(e); }
 }

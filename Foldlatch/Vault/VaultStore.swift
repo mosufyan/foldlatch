@@ -46,9 +46,13 @@ final class VaultStore {
     func update(_ change: (inout VaultIndex) throws -> Void) throws {
         guard !isClosed else { throw VaultError.closed }
         var next = index; try change(&next); try files.save(next, rotate: rotate); rotate = true
-        let fill = next.autofill != nil && (next.records != index.records || next.autofill != index.autofill || next.suggest != index.suggest || next.fillCards != index.fillCards); index = next
+        let fill = next.autofill != nil && (next.records != index.records || next.autofill != index.autofill || next.suggest != index.suggest || next.fillCards != index.fillCards)
+        // Only the main vault sets reminders, so opening the decoy never changes them.
+        let dates = session.isPrimary && (next.remind != index.remind || (next.remind == true && Self.dated(next.records) != Self.dated(index.records))); index = next
         if fill { try? refreshAutoFill() }
+        if dates { let r = next.records, on = next.remind == true; Task { await ExpiryReminders.schedule(r, on: on) } }
     }
+    nonisolated static func dated(_ r: [PrivateRecord]) -> [UUID: Date] { Dictionary(r.compactMap { x in x.archived == true ? nil : x.expires.map { (x.id, $0) } }, uniquingKeysWith: { a, _ in a }) }
     private func refreshAutoFill() throws { if let k = index.autofill, session.isPrimary { try AutoFillBox.write(Self.logins(index.records), k); try AutoFillBox.writeCards(index.fillCards == true ? Self.cards(index.records) : [], k); suggest() } }
     /// Cards the owner hasn't hidden from AutoFill, and that have a number. Archived cards stay out.
     nonisolated static func cards(_ records: [PrivateRecord]) -> [AutoFillBox.Card] {
@@ -259,7 +263,7 @@ final class VaultStore {
     func rescue() async throws -> Int {
         guard index.needsRescue == true else { return 0 }
         // Listed before anything else can run, so a file being imported right now isn't mistaken for a lost one.
-        func known(_ x: VaultIndex) -> Set<UUID> { Set(x.items.flatMap(\.files)) }
+        func known(_ x: VaultIndex) -> Set<UUID> { Set(x.items.flatMap(\.files) + x.heldFiles) }
         let files = files, stop = stop, mine = known(index), unknown = files.storedIDs().compactMap(UUID.init(uuidString:)).filter { !mine.contains($0) }
         let (found, unreadable) = await MediaTools.work { () -> ([VaultItem], Int) in
             var out: [VaultItem] = [], unreadable = 0
@@ -307,7 +311,7 @@ final class VaultStore {
     }
     /// Removes files left behind by an interrupted import.
     private func sweep() {
-        let used = Set(index.items.flatMap { $0.files.map(\.uuidString) })
+        let used = Set((index.items.flatMap(\.files) + index.heldFiles).map(\.uuidString))
         for name in files.storedIDs() where !used.contains(name) { try? FileManager.default.removeItem(at: files.directory.appending(path: "blobs/\(name)")) }
     }
 

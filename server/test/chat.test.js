@@ -48,3 +48,23 @@ test("an address can only be written one way, and waiting leaves nothing behind"
   const a = [m.ring(5000), m.ring(5000)]; m.wakeAll(); await Promise.all(a); assert.equal(m.waiting.size, 0);
   const { Meter } = await import("../src/meter.js"); let r; const w = new Meter({ get: async () => r, put: async v => void (r = v) }, () => 0); assert.ok(await w.take(10, 9)); assert.ok(!await w.take(10, 2)); assert.ok(await w.take(10, 1));
 });
+test("emergency access opens only after the waiting time, and the owner can refuse", async () => {
+  const t = { id: id(), owner: key(), contact: key() }, box = Buffer.from("sealed key").toString("base64");
+  // The owner's email is sealed with the trusted person's token, so it is read only when they ask.
+  const k = await crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", new TextEncoder().encode("foldlatch/1/trust-mail|" + t.contact)), "AES-GCM", false, ["encrypt"]), iv = crypto.getRandomValues(new Uint8Array(12));
+  const mail = Buffer.concat([iv, Buffer.from(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode("owner@example.org")))]).toString("base64");
+  assert.equal((await api(`trust/${t.id}`, "POST", null, { owner: t.owner, contact: t.contact, days: 3, box })).status, 400, "only the offered waits");
+  assert.equal((await api(`trust/${t.id}`, "POST", null, { owner: t.owner, contact: t.contact, days: 7, box, mail })).status, 201);
+  assert.equal((await api(`trust/${t.id}`, "POST", null, { owner: key(), contact: key(), days: 7, box })).status, 409);
+  assert.equal((await api(`trust/${t.id}/open`, "POST", t.contact)).status, 425, "not before asking");
+  assert.equal((await api(`trust/${t.id}`, "GET", t.contact)).status, 403); assert.equal((await api(`trust/${t.id}/ask`, "POST", t.owner)).status, 403);
+  const before = x.mails.length, asked = await api(`trust/${t.id}/ask`, "POST", t.contact); assert.equal(asked.status, 200); assert.equal(asked.opens, clock + 7 * DAY);
+  assert.deepEqual(x.mails.slice(before), [{ to: "owner@example.org", days: 7 }]);
+  assert.equal((await api(`trust/${t.id}`, "GET", t.owner)).asked, clock);
+  clock += 6 * DAY; assert.equal((await api(`trust/${t.id}/open`, "POST", t.contact)).status, 425, "still waiting");
+  assert.equal((await api(`trust/${t.id}/refuse`, "POST", t.owner)).asked, null); clock += 2 * DAY; assert.equal((await api(`trust/${t.id}/open`, "POST", t.contact)).status, 425, "refused");
+  await api(`trust/${t.id}/ask`, "POST", t.contact); clock += 7 * DAY;
+  assert.equal((await api(`trust/${t.id}/open`, "POST", key())).status, 403);
+  assert.equal(Buffer.from((await api(`trust/${t.id}/open`, "POST", t.contact)).bytes).toString(), "sealed key");
+  assert.equal((await api(`trust/${t.id}`, "DELETE", t.contact)).status, 403); assert.equal((await api(`trust/${t.id}`, "DELETE", t.owner)).status, 200); assert.equal((await api(`trust/${t.id}/open`, "POST", t.contact)).status, 404);
+});

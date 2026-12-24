@@ -23,6 +23,8 @@ struct VaultFiles: Sendable {
     func store(reader: BlobReader) throws -> (UUID, Data) { let id = UUID(); return (id, try BlobCipher.encryptReader(reader, to: url(id), id: id, key: blobKey)) }
     func reader(_ id: UUID) throws -> BlobReader { try BlobReader(url: url(id), id: id, key: blobKey) }
     func reader(_ id: UUID, at url: URL) throws -> BlobReader { try BlobReader(url: url, id: id, key: blobKey) }
+    /// Moves a file between the vault's key and another one. Either side left out means the vault's own.
+    @discardableResult func rewrap(_ id: UUID, from: SymmetricKey? = nil, to: SymmetricKey? = nil) throws -> Bool { try BlobCipher.rewrap(url(id), id: id, from: from ?? blobKey, to: to ?? blobKey) }
     func remove(_ id: UUID) { try? FileManager.default.removeItem(at: url(id)) }
     func storedIDs() -> [String] { (try? FileManager.default.contentsOfDirectory(atPath: blobs.path)) ?? [] }
 

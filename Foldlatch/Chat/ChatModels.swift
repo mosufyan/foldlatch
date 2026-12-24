@@ -46,12 +46,13 @@ enum ChatContent: Codable, Hashable, Sendable {
     case gone(mine: Bool), event(ChatEvent)
 }
 enum ChatEvent: String, Codable, Hashable, Sendable {
-    case screenshot, recordingOn, recordingOff, iScreenshot, iRecordingOn, iRecordingOff, started, ended, unreadable, renamed
+    case screenshot, recordingOn, recordingOff, iScreenshot, iRecordingOn, iRecordingOff, started, ended, unreadable, renamed, trusted, untrusted
     func words(_ them: String) -> String {
         switch self {
         case .screenshot: "\(them) tried to take a screenshot. It came out empty."; case .recordingOn: "\(them)’s screen is being recorded or shared."; case .recordingOff: "\(them)’s screen is no longer being recorded."
         case .iScreenshot: "You tried to take a screenshot. \(them) was told."; case .iRecordingOn: "Your screen is being recorded or shared. \(them) was told."; case .iRecordingOff: "Your screen is no longer being recorded."
         case .started: "Only you and \(them) can read what’s here."; case .ended: "\(them) ended this chat."; case .unreadable: "A message is missing or couldn’t be opened."; case .renamed: "They changed the name they show you. It’s now \(them)."
+        case .trusted: "\(them) chose you as their trusted contact. If something happens to them, you can ask for access in their details."; case .untrusted: "\(them) no longer has you as their trusted contact."
         }
     }
 }
@@ -93,6 +94,8 @@ struct ChatPacket: Codable, Sendable {
         case note(ChatContent), mark(UUID, String?), takeBack([UUID], upTo: Int), opened(UUID), alert(ChatEvent), profile(ChatProfile), status(ChatStatus), dropStatus(UUID), seen(Date), bye
         /// "I've done those take-backs", and "something you sent never came".
         case taken([UUID]), missed
+        /// I chose you as my trusted contact, and later: not any more.
+        case trust(TrustCard), untrust(String)
     }
     var id = UUID()
     /// Counts up by one, so the relay can't leave something out or change the order unnoticed.
@@ -117,6 +120,9 @@ struct Talk: Codable, Identifiable, Sendable {
     /// Four words both phones worked out. If they match, nobody is in between.
     var words: [String] = []
     var verified = false
+    /// They chose me as their trusted contact, and where my asking stands.
+    var trust: TrustCard?
+    var trustAsk: TrustAsk?
     var seen = 0
     var outbox: [Data] = []
     /// Numbers of the last packet said and heard.

@@ -38,7 +38,7 @@ enum PasswordStrength: Int, Comparable, Sendable {
 
 /// Problems worth fixing. All found on the phone, except leaks, which are looked up only when the owner asks.
 struct SecretCheck: Sendable {
-    enum Problem: String, CaseIterable, Sendable { case leaked, reused, weak, insecure, expiring, noCode }
+    enum Problem: String, CaseIterable, Sendable { case leaked, breached, reused, weak, insecure, expiring, noCode }
     var found: [Problem: [UUID]] = [:]
     var count: Int { Problem.allCases.filter { $0 != .noCode }.reduce(0) { $0 + (found[$1]?.count ?? 0) } }
     /// How many saved passwords have none of the real problems, and out of how many. Suggestions such as adding a code don't count against it.
@@ -47,7 +47,7 @@ struct SecretCheck: Sendable {
     var score: Int? { total == 0 ? nil : Int((Double(good) / Double(total) * 100).rounded()) }
     private static let known: Set<String> = ["google.com", "apple.com", "icloud.com", "github.com", "gitlab.com", "microsoft.com", "live.com", "amazon.com", "aws.amazon.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "dropbox.com", "paypal.com", "discord.com", "slack.com", "twitch.tv", "openai.com", "anthropic.com", "cloudflare.com", "digitalocean.com", "npmjs.com", "stripe.com", "coinbase.com", "proton.me", "wordpress.com", "atlassian.com"]
 
-    static func run(_ records: [PrivateRecord], leaked: Set<UUID> = [], now: Date = .now) -> SecretCheck {
+    static func run(_ records: [PrivateRecord], leaked: Set<UUID> = [], breached: Set<UUID> = [], now: Date = .now) -> SecretCheck {
         var c = SecretCheck(), users: [String: [UUID]] = [:]
         for r in records where r.archived != true {
             let passwords = r.fields.filter { $0.secret && $0.style == nil && $0.label.localizedCaseInsensitiveContains("password") && !$0.value.isEmpty }.map(\.value)
@@ -57,9 +57,10 @@ struct SecretCheck: Sendable {
             if let e = r.expires, e < now.addingTimeInterval(60 * 86_400) { c.found[.expiring, default: []].append(r.id) }
             if r.kind == .login, let h = r.website.flatMap(PrivateRecord.host), known.contains(where: { h == $0 || h.hasSuffix("." + $0) }), !r.fields.contains(where: { $0.style == .code && !$0.value.isEmpty }) { c.found[.noCode, default: []].append(r.id) }
             if leaked.contains(r.id) { c.found[.leaked, default: []].append(r.id) }
+            if breached.contains(r.id) { c.found[.breached, default: []].append(r.id) }
         }
         let reused = Set(users.values.filter { $0.count > 1 }.flatMap { $0 }); if !reused.isEmpty { c.found[.reused] = records.map(\.id).filter(reused.contains) }
-        let holding = Set(users.values.flatMap { $0 }), bad = Set([Problem.leaked, .reused, .weak, .insecure].flatMap { c.found[$0] ?? [] })
+        let holding = Set(users.values.flatMap { $0 }), bad = Set([Problem.leaked, .breached, .reused, .weak, .insecure].flatMap { c.found[$0] ?? [] })
         c.total = holding.count; c.good = holding.subtracting(bad).count
         return c
     }
@@ -86,6 +87,53 @@ enum LeakCheck {
             if seen[f.value] == nil { seen[f.value] = try await isLeaked(f.value, fetch: fetch) }
             if seen[f.value] == true { out.insert(r.id) }
         } }
+        return out
+    }
+}
+
+/// Sites that were breached after you last changed your password there. Have I Been Pwned's public list of breached sites is
+/// downloaded whole and compared with your logins on this phone, so nothing about you or your accounts is sent.
+enum BreachWatch {
+    struct Breach: Decodable, Equatable, Sendable {
+        let Title: String, Domain: String, AddedDate: Date
+        var IsVerified = true, IsFabricated = false, IsSpamList = false, IsRetired = false
+        var DataClasses: [String] = []
+        enum CodingKeys: String, CodingKey { case Title, Domain, AddedDate, IsVerified, IsFabricated, IsSpamList, IsRetired, DataClasses }
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            Title = try c.decode(String.self, forKey: .Title); Domain = try c.decode(String.self, forKey: .Domain).lowercased(); AddedDate = try c.decode(Date.self, forKey: .AddedDate)
+            IsVerified = (try? c.decode(Bool.self, forKey: .IsVerified)) ?? true; IsFabricated = (try? c.decode(Bool.self, forKey: .IsFabricated)) ?? false
+            IsSpamList = (try? c.decode(Bool.self, forKey: .IsSpamList)) ?? false; IsRetired = (try? c.decode(Bool.self, forKey: .IsRetired)) ?? false
+            DataClasses = (try? c.decode([String].self, forKey: .DataClasses)) ?? []
+        }
+        /// Only real breaches of a named site that took passwords matter here.
+        var counts: Bool { IsVerified && !IsFabricated && !IsSpamList && !IsRetired && !Domain.isEmpty && DataClasses.contains { $0.localizedCaseInsensitiveContains("password") } }
+    }
+    static func parse(_ d: Data) throws -> [Breach] {
+        let j = JSONDecoder(); j.dateDecodingStrategy = .custom { dec in
+            let s = try dec.singleValueContainer().decode(String.self)
+            if let x = ISO8601DateFormatter().date(from: s) { return x }
+            throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "date"))
+        }
+        return try j.decode([Breach].self, from: d).filter(\.counts)
+    }
+    static func list(fetch: LeakCheck.Fetch = LeakCheck.fetch) async throws -> [Breach] {
+        var r = URLRequest(url: URL(string: "https://haveibeenpwned.com/api/v3/breaches")!); r.setValue("PasswordCheck/1", forHTTPHeaderField: "User-Agent"); r.httpShouldHandleCookies = false; r.timeoutInterval = 30
+        let (d, status) = try await fetch(r); guard status == 200 else { throw VaultError.offline }
+        return try parse(d)
+    }
+    /// When this login's password last changed: the newest replaced password, or the record's last change if it never has.
+    static func changed(_ r: PrivateRecord) -> Date {
+        (r.history ?? []).filter { $0.label.localizedCaseInsensitiveContains("password") }.map(\.date).max() ?? r.updatedAt
+    }
+    /// Logins whose site was breached, made public after their password last changed, with the breach's name.
+    static func match(_ records: [PrivateRecord], _ breaches: [Breach]) -> [UUID: String] {
+        var out: [UUID: String] = [:]
+        for r in records where r.archived != true && r.kind == .login {
+            guard let h = r.website.flatMap(PrivateRecord.host)?.lowercased(), r.fields.contains(where: { $0.secret && $0.label.localizedCaseInsensitiveContains("password") && !$0.value.isEmpty }) else { continue }
+            let site = h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+            if let b = breaches.filter({ site == $0.Domain || site.hasSuffix("." + $0.Domain) }).max(by: { $0.AddedDate < $1.AddedDate }), b.AddedDate > changed(r) { out[r.id] = b.Title }
+        }
         return out
     }
 }

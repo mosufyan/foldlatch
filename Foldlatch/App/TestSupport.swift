@@ -83,6 +83,12 @@ import UIKit
             }
             if let u = try? await film() { _ = try? await store.add(.init(file: u, name: "waves.mov")) }
             if let u = try? TemporaryCopy.write(Data("Lease notes: deposit paid in March.".utf8), "lease.txt") { _ = try? await store.add(.init(file: u, name: "lease.txt")) }
+            if args.contains("-expiry") { // a passport due soon, and a licence scan whose date can be found
+                var r = PrivateRecord.blank(.identity); r.title = "Passport"; r.expires = Calendar.current.date(byAdding: .day, value: 21, to: .now); try? store.save(r)
+                if let u = try? TemporaryCopy.write(Data("Licence".utf8), "licence.txt"), let i = try? await store.add(.init(file: u, name: "licence.txt")) {
+                    try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == i.id }) { x.items[k].text = "DRIVING LICENCE\n4a. 01.03.2020\n4b. 28.02.2030" } }
+                }
+            }
         }
     }
 }

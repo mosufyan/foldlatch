@@ -45,4 +45,4 @@ export async function handle(req, share, path, background, one = w => w()) {
     throw new Refused(404, "gone");
   } catch (e) { return refuse(e); }
 }
-export { message } from "./mail.js";
+export { message, trustMessage } from "./mail.js";
