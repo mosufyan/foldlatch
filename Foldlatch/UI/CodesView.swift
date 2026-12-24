@@ -72,7 +72,7 @@ struct AddCodeView: View {
                     if !others.isEmpty || !query.isEmpty { Section("Other logins") { ForEach(others, content: row) } }
                 }
             }.scrollContentBackground(.hidden).paperBackground().navigationTitle("Two-factor code").navigationBarTitleDisplayMode(.inline)
-            .searchable(text: $query, prompt: "Search logins")
+            .searchingLogins(!done, $query)
             .toolbar { if done { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } } else { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } } }
             .alert("Replace the code it has?", isPresented: .init(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), presenting: replacing) { r in Button("Replace", role: .destructive) { put(r) }; Button("Cancel", role: .cancel) {} } message: { r in Text("“\(r.title)” already makes codes. The old key stays in its history.") }
             .failureAlert($failure)
@@ -111,4 +111,9 @@ struct AutoFillView: View {
         .alert("One more step", isPresented: $step) { Button("Open iOS Settings") { open() }; Button("Later", role: .cancel) {} } message: { Text("Turn Foldlatch on under AutoFill & Passwords.") }.failureAlert($failure)
     }
     private func open() { ASSettingsHelper.openCredentialProviderAppSettings { _ in } }
+}
+
+private extension View {
+    /// The login search, only while a login is still being picked: once the code is saved there's nothing to search.
+    @ViewBuilder func searchingLogins(_ on: Bool, _ q: Binding<String>) -> some View { if on { searchable(text: q, prompt: "Search logins") } else { self } }
 }

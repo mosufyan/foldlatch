@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ToolsView: View {
     @State private var query = ""
+    @Environment(\.colorScheme) private var scheme
     /// Everyday words people search with, so a tool turns up even when its name isn't what they think of.
     static let words: [String: String] = [
         "QR code": "scan barcode camera sticker parking menu", "Link": "url website address phishing fake", "Message": "sms text email whatsapp scam fraud bank",
@@ -61,11 +62,11 @@ struct ToolsView: View {
             }.padding()
         }.foregroundStyle(Color.ink).paperBackground().navigationTitle("Tools")
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tools, like “compress” or “sign”")
-        .animation(.snappy, value: query)
+        .transaction(value: query) { $0.animation = nil } // results swap at once, never fading over each other
     }
     private func group(_ t: String, @ViewBuilder _ c: () -> some View) -> some View { VStack(alignment: .leading, spacing: 14) { Text(t).font(.display(.title2)).accessibilityAddTraits(.isHeader); LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 14)], spacing: 14, content: c) } }
     @ViewBuilder private func tile(_ t: String, _ s: String, _ i: String, _ tint: Int, @ViewBuilder _ to: () -> some View) -> some View {
-        if shows(t, s) { NavigationLink(destination: to) { VStack(alignment: .leading, spacing: 8) { Image(systemName: i).font(.title2).foregroundStyle(Color.tint(tint).back).frame(height: 30); Spacer(minLength: 6); Text(t).font(.headline).multilineTextAlignment(.leading); Text(s).font(.caption).foregroundStyle(Color.inkSoft).multilineTextAlignment(.leading) }.padding(16).frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
+        if shows(t, s) { NavigationLink(destination: to) { VStack(alignment: .leading, spacing: 8) { Image(systemName: i).font(.title2).foregroundStyle(scheme == .dark ? Color.tint(tint).front : Color.tint(tint).back).frame(height: 30); Spacer(minLength: 6); Text(t).font(.headline).multilineTextAlignment(.leading); Text(s).font(.caption).foregroundStyle(Color.inkSoft).multilineTextAlignment(.leading).lineLimit(2, reservesSpace: true) }.padding(16).frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
             .background { ZStack { FoldedSheet(fold: 24).fill(Color.sheet); FoldFlap(fold: 24).fill(Color.tint(tint).front) }.shadow(color: .black.opacity(0.07), radius: 10, y: 4) } }.buttonStyle(.plain).accessibilityElement(children: .combine) }
     }
 }
@@ -105,13 +106,15 @@ struct CheckView: View {
             if let r = result { code(r) }
             if let (f, links) = message {
                 Section { Verdict(worst: max(f.map(\.level).max() ?? .note, links.flatMap { LinkCheck.findings($0) }.map(\.level).max() ?? .note)); ForEach(f) { FindingRow(f: $0) } }
-                ForEach(links, id: \.self) { u in Section("Link in the message") { Text(LinkCheck.site((u.host() ?? "").lowercased())).font(.system(.title3, design: .monospaced)); ForEach(LinkCheck.findings(u)) { FindingRow(f: $0) }; follow(u) } }
+                ForEach(links, id: \.self) { u in Section("Link in the message") { Text(LinkCheck.site(LinkCheck.shownLetters((u.host(percentEncoded: false) ?? "").lowercased()))).font(.system(.title3, design: .monospaced)); ForEach(LinkCheck.findings(u)) { FindingRow(f: $0) }; follow(u) } }
                 if ScamAdvisor.available { secondOpinion(f.map(\.level).max()) }
                 Section { Text("Not sure? Contact the person or company using a number you already have, not one in the message.") }
             }
         }.paperBackground().navigationTitle(kind == .code ? "Check a QR code" : kind == .link ? "Check a link" : "Check a message")
         .fullScreenCover(isPresented: $scanning) { ScanSheet(hint: "Point at the code. It won’t be opened.") { show(CodeCheck($0)); return true } }
         .onChange(of: photo) { _, p in guard let p else { return }; photo = nil; Task { await read(p) } }
+        // Once checked, the results follow the text, so they never describe words that are no longer there.
+        .onChange(of: text) { _, t in guard t != checked else { return }; if kind == .message, message != nil { t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (message = nil) : check() } else if result != nil { result = nil } }
         .alert("This link may be meant only for you", isPresented: .init(get: { warn != nil }, set: { if !$0 { warn = nil } }), presenting: warn) { u in Button("Look anyway") { go(u) }; Button("Cancel", role: .cancel) {} } message: { _ in Text("Looking could use up a one-time link, or tell the sender that your address is in use.") }
         .failureAlert($failure)
     }
@@ -148,7 +151,7 @@ struct CheckView: View {
     }
     private func go(_ u: URL) { following = true; Task { defer { following = false }; do { let t = try await LinkCheck.follow(u); withAnimation { trail = t } } catch { failure = .init("Foldlatch couldn’t reach that site. It may be gone, or your connection may be off.") } } }
     private func show(_ r: CodeCheck) { withAnimation { result = r; trail = nil }; r.worst == .danger ? Haptic.refuse() : Haptic.tap() }
-    private func check() { if kind == .message { let l = MessageCheck.links(text); withAnimation { message = (MessageCheck.findings(text), l); trail = nil; second = nil; checked = text } } else { show(CodeCheck(text)) } }
+    private func check() { if kind == .message { let l = MessageCheck.links(text); withAnimation { message = (MessageCheck.findings(text), l); trail = nil; second = nil; checked = text } } else { checked = text; show(CodeCheck(text)) } }
     private func read(_ p: PhotosPickerItem) async {
         guard let d = try? await p.loadTransferable(type: Data.self) else { failure = .init("That picture couldn’t be read."); return }
         let found = await MediaTools.work { () -> [String] in guard let i = MediaTools.downsample(d, max: 2400) else { return [] }; return (CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])?.features(in: CIImage(cgImage: i)) ?? []).compactMap { ($0 as? CIQRCodeFeature)?.messageString } }

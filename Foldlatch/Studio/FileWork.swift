@@ -99,7 +99,13 @@ enum VideoWork {
         guard let v = try await asset.loadTracks(withMediaType: .video).first else { throw VaultError.unsupported }
         let n = try await v.load(.naturalSize), t = try await v.load(.preferredTransform), o = CGRect(origin: .zero, size: n).applying(t).size
         let comp = try await AVMutableVideoComposition.videoComposition(with: asset) { q in q.finish(with: g.frame(q.sourceImage, at: q.compositionTime.seconds), context: nil) }
-        comp.renderSize = VideoGrader.size(CGSize(width: abs(o.width), height: abs(o.height)), c, whole: whole); return comp
+        comp.renderSize = VideoGrader.size(CGSize(width: abs(o.width), height: abs(o.height)), c, whole: whole)
+        // Say which colours the frames are in, taken from the original, so the preview shows what the saved copy will look like.
+        let ext = (try? await v.load(.formatDescriptions))?.first.flatMap { CMFormatDescriptionGetExtensions($0) as? [CFString: Any] } ?? [:]
+        comp.colorPrimaries = ext[kCVImageBufferColorPrimariesKey] as? String ?? AVVideoColorPrimaries_ITU_R_709_2
+        comp.colorTransferFunction = ext[kCVImageBufferTransferFunctionKey] as? String ?? AVVideoTransferFunction_ITU_R_709_2
+        comp.colorYCbCrMatrix = ext[kCVImageBufferYCbCrMatrixKey] as? String ?? AVVideoYCbCrMatrix_ITU_R_709_2
+        return comp
     }
     /// Volume and gentle fades, one second long or a third of the video if that's shorter.
     static func sound(_ film: AVAsset, _ c: Change) async -> AVAudioMix? {

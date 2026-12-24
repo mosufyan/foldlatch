@@ -51,17 +51,17 @@ struct ChatsView: View {
     private func begin(_ p: Page) { page = p }
     private var empty: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                ZStack { PaperSticker(name: "plane", size: 130).offset(x: 24, y: -6); PaperSticker(name: "heart", size: 66).offset(x: -64, y: 36) }.frame(height: 150).accessibilityHidden(true)
+            VStack(spacing: 18) {
+                ZStack { PaperSticker(name: "plane", size: 112).offset(x: 22, y: -4); PaperSticker(name: "heart", size: 58).offset(x: -56, y: 30) }.frame(height: 124).accessibilityHidden(true)
                 Text("Talk to one person, privately").font(.display(.title)).multilineTextAlignment(.center)
                 VStack(alignment: .leading, spacing: 14) {
                     point("envelope.badge.shield.half.filled", "Nobody can find you here. A chat begins with an invitation you give yourself.")
                     point("hand.raised", "You decide how long each photo lasts, and you can take back anything you’ve sent.")
                     point("eye.slash", "Screenshots come out empty, and you’re told if someone tries.")
                 }.padding(.vertical, 4)
+                Text("Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.").font(.system(.subheadline, design: .serif)).italic().multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
                 Button("Invite someone") { begin(.invite) }.buttonStyle(PrimaryButton())
                 Menu { Button("Scan an invitation", systemImage: "qrcode.viewfinder") { begin(.scan) }; Button("Paste an invitation", systemImage: "doc.on.clipboard") { begin(.paste) } } label: { Text("I have an invitation").font(.headline).frame(maxWidth: .infinity, minHeight: 44) }.accessibilityIdentifier("have-invitation")
-                Text("Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.").font(.system(.subheadline, design: .serif)).italic().multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
             }.padding(24).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.contentMargins(.bottom, 96, for: .scrollContent) // the last line scrolls clear of the tab bar
     }

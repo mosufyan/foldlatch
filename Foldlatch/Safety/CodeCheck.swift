@@ -67,7 +67,7 @@ struct CodeCheck: Sendable {
         }
         if scheme == "itms-services" || low.contains(".mobileconfig") { self.init("Installs something", "square.and.arrow.down", "Installs an app or settings from outside the App Store.", [("Address", String(t.prefix(300)))], [.init(level: .danger, text: "This can put a fake app on your phone, or let someone watch your traffic. Continue only if your workplace gave it to you in person.")]); return }
         if let u = LinkCheck.address(t), scheme == "http" || scheme == "https" || scheme.isEmpty || t.contains("."), !t.contains(" ") {
-            let h = LinkCheck.shownLetters((u.host() ?? "").lowercased())
+            let h = LinkCheck.shownLetters((u.host(percentEncoded: false) ?? "").lowercased())
             self.init("Website", "globe", "Opens a page on \(LinkCheck.site(h)).", [("Real site", LinkCheck.site(h)), ("Full address", String(u.absoluteString.prefix(300)))], LinkCheck.findings(u, raw: t), url: u); return
         }
         if ["javascript", "data", "file", "vbscript"].contains(scheme) { self.init("Hidden program", "exclamationmark.octagon", "Tries to run code instead of opening a site.", [], [.init(level: .danger, text: "There’s no honest reason for this in a code or link.")]); return }
@@ -80,7 +80,7 @@ struct CodeCheck: Sendable {
         let l = MessageCheck.links(t); url = l.first
         for f in l.flatMap({ LinkCheck.findings($0) }) where !findings.contains(where: { $0.text == f.text }) { findings.append(f) }
         findings.sort { $0.level > $1.level }
-        for u in l.prefix(3) { facts.append(("Link goes to", LinkCheck.site(LinkCheck.shownLetters((u.host() ?? "").lowercased())))) }
+        for u in l.prefix(3) { facts.append(("Link goes to", LinkCheck.site(LinkCheck.shownLetters((u.host(percentEncoded: false) ?? "").lowercased())))) }
     }
     /// Payment codes are lists of: two-digit tag, two-digit length, value.
     static func tags(_ s: String) -> [String: String] {

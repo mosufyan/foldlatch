@@ -87,7 +87,7 @@ struct RecordRow: View {
     let record: PrivateRecord
     var body: some View {
         SheetCard { HStack(spacing: 16) {
-            Image(systemName: record.kind.symbol).font(.title2).foregroundStyle(Color.coral).frame(width: 34).accessibilityHidden(true)
+            Image(systemName: record.kind.symbol).font(.title2).foregroundStyle(Color.coral).frame(width: 54).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text(record.title.isEmpty ? record.kind.title : record.title).font(.headline); Text(record.subtitle.isEmpty ? record.kind.title : record.subtitle).font(.subheadline).foregroundStyle(Color.inkSoft).lineLimit(1) }
             Spacer(minLength: 0)
             if record.vault != nil { Image(systemName: "person.2").foregroundStyle(Color.inkSoft).accessibilityLabel("Shared") }
@@ -118,7 +118,7 @@ struct RecordView: View {
                 if let e = r.expires { LabeledContent("Reminder", value: e.formatted(date: .long, time: .omitted)) }
                 if let t = r.tags { LabeledContent("Tags", value: t.joined(separator: ", ")) }
                 if let h = r.history, !h.isEmpty { Section { DisclosureGroup("Earlier secrets", isExpanded: .init(get: { past }, set: { on in if on { checked(r, "Show earlier secrets") { past = true } } else { past = false } })) { ForEach(Array(h.enumerated()), id: \.offset) { _, c in PastRow(change: c) } } } footer: { Text("Kept in case a site refused your new password.") } }
-                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", role: .destructive) { deleting = true } } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
+                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", systemImage: "trash", role: .destructive) { deleting = true } } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
             }.paperBackground().navigationTitle(r.title.isEmpty ? r.kind.title : r.title)
             .confirmationDialog("Delete this passkey?", isPresented: .init(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible, presenting: dropping) { k in Button("Delete passkey", role: .destructive) { set { $0.passkeys?.removeAll { $0.id == k.id }; if $0.passkeys?.isEmpty == true { $0.passkeys = nil } } } } message: { k in Text("You won’t be able to sign in to \(k.site) with it again. Make sure you have another way in.") }
             .toolbar {
@@ -222,7 +222,7 @@ struct StrengthBar: View {
     let password: String
     var body: some View {
         let s = PasswordStrength.of(password)
-        HStack(spacing: 5) { ForEach(0..<3) { n in Capsule().fill(n <= s.rawValue ? (s == .weak ? Color.coral : s == .fair ? .orange : .green) : Color.ink.opacity(0.12)).frame(height: 5) }; Text(s.name).font(.caption).foregroundStyle(Color.inkSoft).frame(width: 50, alignment: .trailing) }.accessibilityElement(children: .ignore).accessibilityLabel("Strength: \(s.name)")
+        HStack(spacing: 5) { ForEach(0..<3) { n in Capsule().fill(n <= s.rawValue ? (s == .weak ? Color.coral : s == .fair ? .orange : .green) : Color.ink.opacity(0.12)).frame(height: 5) }; Text(s.name).font(.caption).foregroundStyle(Color.inkSoft).frame(width: 50, alignment: .trailing) }.alignmentGuide(.listRowSeparatorLeading) { _ in 0 }.accessibilityElement(children: .ignore).accessibilityLabel("Strength: \(s.name)")
     }
 }
 struct GeneratorView: View {
@@ -251,7 +251,7 @@ struct HealthCard: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
         let n = SecretCheck.run(store.index.records, leaked: store.leaked).count
-        NavigationLink(value: RecordsView.Page.health) { SheetCard { HStack(spacing: 16) { Image(systemName: n == 0 ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.title).foregroundStyle(n == 0 ? .green : Color.coral).frame(width: 34); VStack(alignment: .leading, spacing: 2) { Text(n == 0 ? "No problems found" : .inflect("^[\(n) thing](inflect: true) to look at")).font(.headline); Text("Password check").font(.subheadline).foregroundStyle(Color.inkSoft) } } } }.buttonStyle(.plain)
+        NavigationLink(value: RecordsView.Page.health) { SheetCard { HStack(spacing: 16) { Image(systemName: n == 0 ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.title).foregroundStyle(n == 0 ? .green : Color.coral).frame(width: 54); VStack(alignment: .leading, spacing: 2) { Text(n == 0 ? "No problems found" : .inflect("^[\(n) thing](inflect: true) to look at")).font(.headline); Text("Password check").font(.subheadline).foregroundStyle(Color.inkSoft) } } } }.buttonStyle(.plain)
     }
 }
 extension SecretCheck.Problem {

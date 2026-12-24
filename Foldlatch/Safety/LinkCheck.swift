@@ -46,6 +46,13 @@ enum LinkCheck {
         let alike: [Character: Character] = ["а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h", "ӏ": "l", "ո": "n", "ν": "v", "ο": "o", "α": "a", "ρ": "p", "ι": "i", "κ": "k", "τ": "t", "υ": "u", "ɡ": "g", "ı": "i", "ł": "l", "ø": "o", "đ": "d", "к": "k", "м": "m", "т": "t", "в": "b", "н": "h", "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"]
         return String(s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).map { alike[$0] ?? $0 }).replacingOccurrences(of: "rn", with: "m").replacingOccurrences(of: "vv", with: "w")
     }
+    /// Letters, accent marks and digits of any language belong in a site's name. Dashes, slashes and signs don't.
+    static func nameScalar(_ u: Unicode.Scalar) -> Bool {
+        switch u.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber: true
+        default: false
+        }
+    }
     /// Turns "xn--pypal-4ve" back into the letters it shows.
     static func shownLetters(_ host: String) -> String { host.split(separator: ".", omittingEmptySubsequences: false).map { $0.lowercased().hasPrefix("xn--") ? punycode(String($0.dropFirst(4)).lowercased()) ?? String($0) : String($0) }.joined(separator: ".") }
     private static func punycode(_ s: String) -> String? {
@@ -84,6 +91,9 @@ enum LinkCheck {
         if text.unicodeScalars.contains(where: { $0.properties.isBidiControl || [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD].contains($0.value) }) { add(.danger, "Hidden characters in the link change how it reads.") }
         if let u = url.user(), !u.isEmpty { add(.danger, "The part before the @ is a disguise. The link really goes to \(site).") }
         if isNumeric(coded) { add(.danger, "It goes to a bare number, not a named site. Real companies don’t do that.") }
+        // Dashes, slashes and maths signs that pass for letters or punctuation: "–∞pple.com" reads as "apple.com" at a glance.
+        if host.unicodeScalars.contains(where: { u in !u.isASCII && !Self.nameScalar(u) }) { add(.danger, "The name uses symbols made to look like letters or punctuation.") }
+        if labels.contains(where: { $0.hasPrefix("xn--") }) { add(.danger, "The name is written in a coded form that hides its real letters.") }
         let foreign = host.unicodeScalars.contains { !$0.isASCII }
         if foreign, labels.contains(where: { l in l.unicodeScalars.contains(where: { $0.isASCII && $0.properties.isAlphabetic }) && l.unicodeScalars.contains(where: { !$0.isASCII && (0x370...0x58F).contains($0.value) }) }) { add(.danger, "Letters from different alphabets are mixed to look like another name.") }
         else if foreign { add(.note, "The name uses letters beyond a to z. That’s normal for many languages, but check it closely.") }

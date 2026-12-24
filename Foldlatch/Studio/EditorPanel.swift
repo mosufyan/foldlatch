@@ -118,7 +118,7 @@ struct StudioSlider: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(title).font(.subheadline).frame(width: 96, alignment: .leading).lineLimit(2).minimumScaleFactor(0.8).accessibilityHidden(true)
-            Slider(value: .init(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: { v in let near = abs(v - plain) < (range.upperBound - range.lowerBound) * 0.012; if near, value != plain { Haptic.select() }; value = near ? plain : v }), in: range) { Text(title) } onEditingChanged: { if !$0 { ended() } }.accessibilityValue(shown(value)).accessibilityIdentifier("slider-\(title)")
+            Slider(value: .init(get: { min(range.upperBound, max(range.lowerBound, value)) }, set: { v in let near = abs(v - plain) < (range.upperBound - range.lowerBound) * 0.012; if near, value != plain { Haptic.select() }; value = near ? plain : v }), in: range, neutralValue: range.contains(plain) ? plain : nil) { Text(title) } onEditingChanged: { if !$0 { ended() } }.accessibilityValue(shown(value)).accessibilityIdentifier("slider-\(title)")
             Text(shown(value)).font(.subheadline.weight(.medium)).monospacedDigit().frame(width: 48, alignment: .trailing).contentShape(.rect).onTapGesture(count: 2) { value = plain; ended(); Haptic.tap() }.accessibilityHidden(true)
         }.frame(minHeight: 36)
     }
