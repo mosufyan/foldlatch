@@ -26,6 +26,7 @@ import SwiftUI
         if ProcessInfo.processInfo.arguments.contains("-chatempty") { return try await answer() }
         try mine.changeMe { $0.agreed = true; $0.profile.name = "Sam" }; let t = try await mine.invite(), (v, raw) = try await ana.look(t.pending!.link), a = try await ana.accept(v, raw); id = a
         await until { mine.talk(t.id)?.stage == .asking }; if ProcessInfo.processInfo.arguments.contains("-chatask") { await until { mine.talk(t.id)?.stage == .open } } else { try await mine.approve(t.id) }
+        if ProcessInfo.processInfo.arguments.contains("-chatchecked") { try mine.verify(t.id, true) } // the films show a chat whose four words were already compared
         try await ana.setProfile(.init(name: "Ana", picture: await ChatWork.portrait(picture(1, 800, 800)))); try await ana.text("I folded these away for you. Only you get to see them.", in: a); await until { mine.talk(t.id)!.notes.count > 1 }; try await mine.text("Good. Nobody else ever should.", in: t.id)
         await until { ana.talk(a)!.notes.contains { !$0.mine && $0.content != .event(.started) } }; let w = try await ChatWork.photo(picture(2)); try await ana.media(w.data, .photo, rule: .brief(10), caption: "The hill behind the house", size: (w.width, w.height), in: a)
         try await ana.sticker(name: "crane", in: a); await until { mine.talk(t.id)!.notes.count > 4 }; if let n = mine.talk(t.id)!.notes.last(where: { !$0.mine }) { try await mine.mark(n.id, "❤️", in: t.id) }
@@ -43,6 +44,7 @@ import SwiftUI
             for n in t.notes where !n.mine { switch n.content {
                 case .media(let m) where n.opened == nil && m.key != nil: _ = try? await ana.open(n.id, in: a); try? await ana.mark(n.id, "😮", in: a)
                 case .text("record on"): if !ana.captured { await ana.screen(captured: true) }
+                case .text("screenshot please"): if !t.notes.contains(where: { $0.mine && $0.content == .event(.iScreenshot) }) { await ana.screenshot(in: a) }
                 case .text("ping"): if !t.notes.contains(where: { $0.mine && $0.content == .text("pong") }) { try? await ana.text("pong", in: a) }
                 default: break
             } }

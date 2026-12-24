@@ -59,7 +59,9 @@ import WebKit
     func openAnyway() { if let s = stopped { trusted.insert(s.url.host() ?? ""); open(s.url) } else if let u = unencrypted { plain.insert(u.host() ?? ""); open(u) } }
     func turnBack() { stopped = nil; unencrypted = nil; if web.url == nil { forget() } else { sync() } }
     /// A photo or video on the open page that can be saved.
-    struct Found: Identifiable, Hashable, Sendable { var id: URL { url }; let url: URL; let video: Bool; let poster: URL?; let seconds: Double; var height = 0 }
+    struct Found: Identifiable, Hashable, Sendable { var id: URL { url }; let url: URL; let video: Bool; let poster: URL?; let seconds: Double; var height = 0
+        /// Smaller copies of the same photo, tried in turn when a larger one turns out not to be a picture.
+        var others: [URL] = [] }
     /// Large pictures, and videos that are plain files. Streams cut into pieces, as most video sites use, can't be saved.
     func media() async -> [Found] { Self.found(in: (try? await web.evaluateJavaScript(Self.mediaScript)) as? [[Any]] ?? []) }
     /// Run in the page. Kept apart so tests can run it on a page of their own.
@@ -67,24 +69,38 @@ import WebKit
         (() => { const ok = x => typeof x === "string" && /^https?:/i.test(x), seen = new Set(), out = [];
           // A page shows a copy sized for the screen. Look for the largest it offers: every size listed, the "zoom" or "full" copy galleries keep, or a picture the photo links to.
           const abs = x => { try { return new URL(x.trim(), location.href).href; } catch { return null; } };
-          const sizes = set => (set || "").split(/,\\s+(?=\\S)/).filter(c => c.trim()).map(c => { const [u, d] = c.trim().split(/\\s+/); const n = parseFloat(d) || 1; return [abs(u), /w$/i.test(d || "") ? n : n * 1000]; }).filter(c => ok(c[0]));
+          const sizes = (set, base) => (set || "").split(/,\\s+(?=\\S)/).filter(c => c.trim()).map(c => { const [u, d] = c.trim().split(/\\s+/); const n = parseFloat(d) || 1; return [abs(u), /w$/i.test(d || "") ? n : n * base]; }).filter(c => ok(c[0]));
           const big = /[.](jpe?g|png|webp|avif|heic|heif|gif)([?#]|$)/i;
           for (const i of document.images) {
-            const shown = i.currentSrc || i.src, c = [];
-            for (const set of [i.srcset, i.dataset.srcset, ...[...(i.closest("picture")?.querySelectorAll("source") ?? [])].flatMap(s => [s.srcset, s.dataset.srcset])]) c.push(...sizes(set));
+            const shown = i.currentSrc || i.src, c = [], own = i.naturalWidth || i.width || 0;
+            for (const set of [i.srcset, i.dataset.srcset, ...[...(i.closest("picture")?.querySelectorAll("source") ?? [])].flatMap(s => [s.srcset, s.dataset.srcset])]) c.push(...sizes(set, own || 300));
             for (const k of ["zoomImage", "zoomSrc", "large", "largeSrc", "full", "fullSrc", "original", "hiRes", "hires", "highres", "src", "lazySrc"]) { const u = i.dataset[k] && abs(i.dataset[k]); if (ok(u)) c.push([u, /src|lazy/i.test(k) ? 1500 : 5000]); }
-            const a = i.closest("a[href]"); if (a && big.test(a.href) && ok(a.href)) c.push([a.href, 6000]);
+            const a = i.closest("a[href]"); if (a && big.test(a.href) && ok(a.href) && !/:/.test(decodeURIComponent(new URL(a.href).pathname))) c.push([a.href, 6000]); // "File:Falls.jpg" is a page about the photo
             if (ok(shown)) c.push([shown, Math.max(i.naturalWidth, 1)]);
+            const plain = i.getAttribute("src") && abs(i.getAttribute("src")); if (ok(plain) && plain !== shown) c.push([plain, Math.max(own, 1) - 0.5]);
+            // Some pages say how big the original is. Wikipedia's thumbnails can be asked for in larger standard sizes, up to that.
+            const full = parseInt(i.dataset.fileWidth || i.dataset.origWidth || i.dataset.fullWidth || 0) || 0;
+            const t = /^(.*\\/thumb\\/.+\\/)\\d+px-([^\\/?#]+)/.exec(plain || shown || "");
+            if (t && full) { const b = [1920, 1280, 960, 500].find(x => x <= full); if (b) c.push([t[1] + b + "px-" + t[2], b]); }
             if (!c.length) continue;
-            c.sort((x, y) => y[1] - x[1]); const best = c[0][0], wide = Math.max(i.naturalWidth, c[0][1]);
-            const tiny = i.naturalWidth && i.naturalWidth < 200 && best === shown;
-            if (!tiny && wide >= 200 && !seen.has(best)) { seen.add(best); out.push([best, 0, "", 0, 0]); }
+            c.sort((x, y) => y[1] - x[1]); const best = c[0][0], wide = Math.max(i.naturalWidth, c[0][1]), rest = [...new Set(c.slice(1).map(x => x[0]))].slice(0, 4);
+            // Icons and buttons stay out, even when a sharper copy of them exists.
+            const tiny = own && own < 200 && c[0][1] < 400 && full < 400;
+            if (!tiny && wide >= 200 && !seen.has(best)) { seen.add(best); out.push([best, 0, "", 0, 0, rest]); }
+          }
+          // Pages that load photos as you scroll keep them in placeholders until then, like Wikipedia's.
+          for (const p of document.querySelectorAll("[data-src]:not(img), [data-srcset]:not(img)")) {
+            const w = parseInt(p.dataset.width || p.getAttribute("width") || 0) || 0, c = sizes(p.dataset.srcset, w || 300);
+            const u = p.dataset.src && abs(p.dataset.src); if (ok(u) && big.test(u)) c.push([u, w || 300]);
+            if (!c.length || (w && w < 200)) continue;
+            c.sort((x, y) => y[1] - x[1]); const best = c[0][0];
+            if (!seen.has(best)) { seen.add(best); out.push([best, 0, "", 0, 0, [...new Set(c.slice(1).map(x => x[0]))].slice(0, 4)]); }
           }
           for (const v of document.querySelectorAll("video")) { const q = s => Math.max(...[s.getAttribute("size"), s.getAttribute("res"), s.dataset.res, s.dataset.quality, s.getAttribute("label"), s.getAttribute("title")].map(x => parseInt(/(\\d{3,4})/.exec(x || "")?.[1] || 0)), parseInt(/(\\d{3,4})p/i.exec(s.src)?.[1] || 0)); const srcs = [...v.querySelectorAll("source")].filter(s => ok(s.src)).sort((a, b) => q(b) - q(a)).map(s => s.src); const u = [...srcs.slice(0, 1).filter(() => srcs.length > 1), v.currentSrc, v.src, ...srcs, v.dataset.src && new URL(v.dataset.src, location.href).href].find(x => ok(x) && !/[.]m3u8|[.]mpd/i.test(x)); if (u && !seen.has(u)) { seen.add(u); const h = v.videoHeight || Math.max(0, ...[...v.querySelectorAll("source")].filter(s => s.src === u).map(q)); out.push([u, 1, ok(v.poster) ? v.poster : "", isFinite(v.duration) ? v.duration : 0, h]); } }
           return out.slice(0, 120); })()
         """
     static func found(in rows: [[Any]]) -> [Found] {
-        return rows.compactMap { r in guard r.count >= 4, let s = r[0] as? String, let u = URL(string: s) else { return nil }; return Found(url: u, video: (r[1] as? Int ?? 0) == 1, poster: (r[2] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }, seconds: r[3] as? Double ?? 0, height: r.count > 4 ? (r[4] as? Int ?? 0) : 0) }
+        return rows.compactMap { r in guard r.count >= 4, let s = r[0] as? String, let u = URL(string: s) else { return nil }; return Found(url: u, video: (r[1] as? Int ?? 0) == 1, poster: (r[2] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }, seconds: r[3] as? Double ?? 0, height: r.count > 4 ? (r[4] as? Int ?? 0) : 0, others: r.count > 5 ? ((r[5] as? [String]) ?? []).compactMap(URL.init(string:)).filter { $0 != u } : []) }
     }
     func fetch(_ u: URL) { web.startDownload(using: URLRequest(url: u)) { d in d.delegate = self } }
     /// Fetches through this page's own private connection, into a folder only Foldlatch can open while the phone is unlocked.

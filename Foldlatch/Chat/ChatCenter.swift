@@ -121,7 +121,7 @@ import Observation
             case .media(var m): guard Data(base64URL: m.id)?.count == 16, m.id.count == 22, (1...ChatMedia.maxParts).contains(m.parts), m.size > 0, m.size <= ChatMedia.maxParts * ChatMedia.partSize, m.key?.count == 32, m.kind == .photo || (0...(ChatMedia.limit + 1.5)).contains(m.duration ?? -1) else { return [] }; if m.kind == .photo { m.duration = nil }
                 m.rule = m.rule.checked(now); m.caption = m.caption.lines(500); m.wave = m.wave.map { $0.prefix(60).map { min($0, 100) } }; m.owner = nil; m.preview = nil; m.local = nil; add(.media(m))
             case .record(let r): var r = PrivateRecord.received(r); r.id = UUID(); r.expires = r.expires.map { max(.distantPast, min($0, .distantFuture)) }; add(.record(r))
-            case .sticker(let n, let i): if let n, ChatSticker.names.contains(n) { add(.sticker(name: n, image: nil)) } else if let i, i.count <= ChatSticker.maxBytes, MediaTools.isOrdinary(i, most: 4_000_000) { add(.sticker(name: nil, image: i)) }
+            case .sticker(let n, let i): if let n, ChatSticker.allowed(n) { add(.sticker(name: n, image: nil)) } else if let i, i.count <= ChatSticker.maxBytes, MediaTools.isOrdinary(i, most: 4_000_000) { add(.sticker(name: nil, image: i)) }
             case .gone, .event: break
             }
         case .mark(let id, let s): if let i = t.notes.firstIndex(where: { $0.id == id }) { t.notes[i].theirMark = s.flatMap { $0.count == 1 && $0.utf8.count <= 40 ? $0 : nil } }
@@ -130,7 +130,7 @@ import Observation
             if upTo > 0 { t.statuses.removeAll { $0.n <= upTo }; if t.pictureN <= upTo { t.profile.picture = nil } }
         case .opened(let id): if let i = t.notes.firstIndex(where: { $0.id == id && $0.mine }), t.notes[i].opened == nil { t.notes[i].opened = at }
         case .alert(let e): guard [.screenshot, .recordingOn, .recordingOff].contains(e) else { return [] }; if e != .screenshot { t.recording = e == .recordingOn }; if t.notes.last?.content == .event(e) { t.notes[t.notes.count - 1].at = at } else { t.notes.append(.init(mine: false, at: at, content: .event(e), sent: true)); t.unread += 1; drop += t.trim() }
-        case .profile(let q): t.profile = q.checked; t.pictureN = p.n
+        case .profile(let q): let was = t.shown, c = q.checked; t.profile = c; t.pictureN = p.n; if was != "Someone", !c.name.isEmpty, c.name != was { t.notes.append(.init(mine: false, content: .event(.renamed))) }
         case .status(var s): s.at = at; s.n = p.n; s.text = s.text.lines(300); if let q = s.picture, q.count > ChatStatus.maxPicture || !MediaTools.isOrdinary(q, most: 4_000_000) { return [] }; t.statuses = (t.statuses.filter { $0.id != s.id && $0.isLive(now) } + [s]).suffix(20)
         case .dropStatus(let id): t.statuses.removeAll { $0.id == id }
         case .seen(let d): t.readUpTo = max(t.readUpTo ?? .distantPast, min(d, now))
@@ -208,7 +208,13 @@ import Observation
     /// Remembers what each person was told, so a recording that began or ended while the vault was locked is told too.
     private func tellRecording(_ id: UUID) async { if noteRecording(id) { await flush(id) } }
     private func noteRecording(_ id: UUID) -> Bool { let on = captured; guard let t = talk(id), t.stage == .open, t.toldRecording != on else { return false }; do { try change(id) { try $0.queue(.alert(on ? .recordingOn : .recordingOff), limit: 600); $0.toldRecording = on; $0.notes.append(.init(mine: true, content: .event(on ? .iRecordingOn : .iRecordingOff))) }; return true } catch { return false } }
-    func screenshot(in id: UUID) async { try? change(id) { $0.notes.append(.init(mine: true, content: .event(.iScreenshot))) }; _ = try? await say(.alert(.screenshot), in: id) }
+    /// One screenshot is one notice, on both phones, even if iOS reports it to more than one open screen.
+    private var lastShot: [UUID: Date] = [:]
+    func screenshot(in id: UUID, now: Date = .now) async {
+        if let t = lastShot[id], now.timeIntervalSince(t) < 2 { return }; lastShot[id] = now
+        // Back-to-back notices show as one with the latest time, the same as on their phone.
+        try? change(id) { if $0.notes.last?.content == .event(.iScreenshot) { $0.notes[$0.notes.count - 1].at = now } else { $0.notes.append(.init(mine: true, at: now, content: .event(.iScreenshot))) } }; _ = try? await say(.alert(.screenshot), in: id)
+    }
 
     // MARK: Taking back
 
@@ -289,12 +295,18 @@ import Observation
         var t = Talk(stage: .open, server: server, them: v.card, box: box, address: v.address, ratchet: ratchet, words: ratchet.words); t.notes = [.init(mine: true, content: .event(.started), sent: true)]; t.outbox = [hello]; try files.save(t); talks.insert(t, at: 0); listen(t.id); _ = try await say(.profile(me.profile), in: t.id); await tellRecording(t.id); return t.id
     }
     /// The inviter sees who answered, and nothing they wrote, until they say yes.
-    func approve(_ id: UUID) async throws { try change(id) { guard $0.stage == .asking else { return }; $0.stage = .open; $0.notes = [.init(mine: true, content: .event(.started), sent: true)] }; ears[id]?.cancel(); ears[id] = nil; listen(id); _ = try await say(.profile(me.profile), in: id); await tellRecording(id) }
+    func approve(_ id: UUID) async throws { try change(id) { guard $0.stage == .asking else { return }; $0.stage = .open; $0.notes = [.init(mine: true, content: .event(.started), sent: true)] }; await introduce(id); ears[id]?.cancel(); ears[id] = nil; listen(id); _ = try await say(.profile(me.profile), in: id); await tellRecording(id) }
     func verify(_ id: UUID, _ on: Bool) throws { try change(id) { $0.verified = on } }
 
     // MARK: Profile and status
 
-    func setProfile(_ p: ChatProfile) async throws { try changeMe { $0.profile = p.checked }; for t in talks where t.stage == .open { _ = try? await say(.profile(me.profile), in: t.id) } }
+    func setProfile(_ p: ChatProfile) async throws { try changeMe { $0.profile = p.checked }; for t in talks where t.stage == .open && t.mine == nil { _ = try? await say(.profile(me.profile), in: t.id) } }
+    /// What one chat sees of me: its own name and picture, or nil for my main profile.
+    func setProfile(_ p: ChatProfile?, in id: UUID) async throws { let c = p?.checked; try change(id) { $0.mine = c }; if talk(id)?.stage == .open { _ = try await say(.profile(c ?? me.profile), in: id) } }
+    /// A name only this phone uses for them.
+    func rename(_ id: UUID, _ n: String) throws { let s = n.plain(60); try change(id) { $0.nickname = s.isEmpty ? nil : s } }
+    /// The picture and any name for this chat go once it opens; the name alone travelled in the invitation.
+    private func introduce(_ id: UUID) async { guard let t = talk(id), t.stage == .open else { return }; let p = t.mine ?? me.profile; if p.picture != nil || t.mine != nil { _ = try? await say(.profile(p), in: id) } }
     func post(_ s: ChatStatus, to people: Set<UUID>) async throws { try changeMe { m in m.statuses = m.statuses.filter { $0.status.isLive() } + [.init(status: s, to: people)] }; for id in people { _ = try? await say(.status(s), in: id) } }
     func dropStatus(_ id: UUID) async throws { guard let p = me.statuses.first(where: { $0.id == id }) else { return }; try changeMe { $0.statuses.removeAll { $0.id == id } }; for t in p.to { _ = try? await say(.dropStatus(id), in: t) } }
     /// Removes what has run out: statuses after a day, and media past its date.
@@ -304,7 +316,11 @@ import Observation
     }
 }
 
-enum ChatSticker { static let names = ["heart", "crane", "boat", "plane", "star", "sun", "moon", "hug", "laugh", "wow", "sad", "thanks"], maxBytes = 90_000 }
+enum ChatSticker {
+    static let names = ["heart", "crane", "boat", "plane", "star", "sun", "moon", "hug", "laugh", "wow", "sad", "thanks"], maxBytes = 90_000
+    /// Only names from Foldlatch's own lists are drawn; anything else a phone receives is dropped.
+    static func allowed(_ n: String) -> Bool { names.contains(n) || StickerPack.all[n] != nil }
+}
 
 extension String {
     /// Like `plain`, but keeps line breaks.

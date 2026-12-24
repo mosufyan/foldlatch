@@ -56,7 +56,7 @@ struct PrivateRecord: Codable, Identifiable, Hashable, Sendable {
 
     func value(_ label: String) -> String { fields.first { $0.label == label }?.value ?? "" }
     mutating func set(_ label: String, _ value: String) { if let i = fields.firstIndex(where: { $0.label == label }) { fields[i].value = value } else if !value.isEmpty { fields.append(.init(label: label, value: value)) } }
-    var subtitle: String { for l in ["Username", "Account", "Key ID", "Network", "Host", "Name on card", "Full name", "Bank", "Member number"] { if let f = fields.first(where: { $0.label == l && !$0.secret && !$0.value.isEmpty }) { return f.value } }; return "" }
+    var subtitle: String { for l in ["Username", "Account", "Key ID", "Network", "Host", "Name on card", "Full name", "Bank", "Member number", "Website", "URL", "Server"] { if let f = fields.first(where: { $0.label == l && !$0.secret && !$0.value.isEmpty }) { return f.value } }; return "" }
     var website: String? { fields.first { $0.style == .url && !$0.value.isEmpty }?.value }
     /// "https://www.Example.com/login" and "example.com" both give "example.com".
     static func host(_ s: String) -> String? {

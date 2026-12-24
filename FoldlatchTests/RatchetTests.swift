@@ -39,7 +39,11 @@ final class RatchetTests: XCTestCase {
         let ben = try Identity(), eve = try Identity(), ana = try Identity(), v = try ChatStart.invite(ben, name: "Ben", address: at), e = try ChatStart.invite(eve, name: "Ben", address: at)
         XCTAssertThrowsError(try ChatStart.read(e.box, v.ticket)); let forged = ChatStart.Ticket(id: v.ticket.id, key: v.ticket.key, card: e.ticket.card); XCTAssertThrowsError(try ChatStart.read(v.box, forged))
         let (inv, raw) = try ChatStart.read(v.box, v.ticket), (_, hello) = try ChatStart.accept(inv, raw, ana, name: "Ana", address: at); XCTAssertThrowsError(try ChatStart.welcome(hello, eve, prekey: v.prekey, invitation: v.raw).0); XCTAssertThrowsError(try ChatStart.welcome(hello, ben, prekey: e.prekey, invitation: v.raw)); XCTAssertThrowsError(try ChatStart.welcome(hello, ben, prekey: v.prekey, invitation: e.raw), "tied to this one invitation")
-        let s = URL(string: "https://share.example")!; XCTAssertEqual(ChatStart.Ticket(v.ticket.web(s), server: s), v.ticket); XCTAssertNil(ChatStart.Ticket(v.ticket.web(URL(string: "https://evil.example")!), server: s))
+        let s = URL(string: "https://share.example")!; XCTAssertEqual(ChatStart.Ticket(v.ticket.web(s), server: s), v.ticket);
+        XCTAssertEqual(ChatStart.Ticket("Join me in a private chat on Foldlatch. Open this on your iPhone.\n\n" + v.ticket.web(s) + "\n", server: s), v.ticket, "found inside the whole message")
+        XCTAssertEqual(ChatStart.Ticket("tap: " + v.ticket.link, server: s), v.ticket)
+        XCTAssertNil(ChatStart.Ticket("https://evil.example/i#" + v.ticket.link.dropFirst(ChatStart.Ticket.start.count), server: s), "other servers' links are refused")
+        XCTAssertNil(ChatStart.Ticket(v.ticket.web(URL(string: "https://evil.example")!), server: s))
         for bad in ["", "foldlatch://invite#", "foldlatch://invite#abc", "https://x.com/#" + String(v.ticket.link.suffix(107))] { XCTAssertNil(ChatStart.Ticket(bad)) }
     }
     func testTheRelayCannotTellMessagesApart() throws { var (a, b) = try pair(); _ = try b.open(a.seal(d("hi"))); let like = try b.seal(d("❤️")), long = try b.seal(Data(repeating: 65, count: 3000)); XCTAssertEqual(like.count, long.count); _ = try a.open(long); _ = try a.open(like) }

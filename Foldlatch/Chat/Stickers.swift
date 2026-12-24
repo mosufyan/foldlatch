@@ -87,7 +87,7 @@ struct StickerView: View {
     var moves = true
     @State private var shown: CGImage?
     var body: some View {
-        if let name { PaperSticker(name: name, size: size, moves: moves) }
+        if let name { if let p = StickerPack.all[name] { PackSticker(item: p, size: size, moves: moves) } else { PaperSticker(name: name, size: size, moves: moves) } }
         else { ZStack { if let shown { Image(decorative: shown, scale: 1).resizable().scaledToFit() } }.frame(width: size, height: size).accessibilityElement().accessibilityLabel("Sticker made from a photo").task { if let image { shown = await MediaTools.work { MediaTools.downsample(image, max: 400) } } } }
     }
 }

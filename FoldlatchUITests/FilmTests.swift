@@ -28,7 +28,7 @@ import XCTest
     func testGuideTwo() { guide(["qr", "message", "people", "browser", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
 
     func testChat() {
-        begin(["-seed", "-chat"]); tab("Chats"); let ana = app.buttons["talk-Ana"]; wait(ana, 40); wait(app.staticTexts["Sent you a video"], 50); tab("Library"); wait(app.staticTexts["Lisbon"], 30); pause(1)
+        begin(["-seed", "-chat", "-chatchecked"]); tab("Chats"); let ana = app.buttons["talk-Ana"]; wait(ana, 40); wait(app.staticTexts["Sent you a video"], 50); tab("Library"); wait(app.staticTexts["Lisbon"], 30); pause(1)
         film("hero") { pause(1.2); app.swipeUp(velocity: 600); pause(1); app.swipeDown(velocity: 900); pause(0.6); tab("Chats"); pause(1.2); ana.tap(); pause(1.4); for _ in 0..<2 { app.swipeDown(velocity: 900) }; pause(2); app.swipeUp(velocity: 700); pause(1.4) }
         film("chat") {
             app.buttons["Share something"].tap(); pause(0.6); app.buttons["From your vault"].tap(); wait(photos().element(boundBy: 1)); pause(0.7); photos().element(boundBy: 1).tap(); pause(0.4); app.buttons["Next"].tap(); wait(app.buttons["way-brief"]); pause(1); app.buttons["way-brief"].tap(); pause(1); app.buttons["Send to Ana"].tap(); pause(1); if app.buttons["I understand"].exists { app.buttons["I understand"].tap() }

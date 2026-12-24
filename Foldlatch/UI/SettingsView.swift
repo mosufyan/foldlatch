@@ -39,10 +39,10 @@ struct SettingsView: View {
                 NavigationLink("Siri and AI assistants") { AssistantsView() }
             }
             Section("Keeping it safe") {
-                NavigationLink { CheckUpView() } label: { Label("Security check-up", systemImage: "checkmark.shield") }.accessibilityIdentifier("checkup")
-                NavigationLink { ActivityView() } label: { Label("Activity", systemImage: "list.bullet.rectangle") }.accessibilityIdentifier("activity")
+                NavigationLink { CheckUpView() } label: { Text("Security check-up") }.accessibilityIdentifier("checkup")
+                NavigationLink { ActivityView() } label: { Text("Activity") }.accessibilityIdentifier("activity")
                 NavigationLink("Backup and space") { BackupView() }; NavigationLink("Recovery key") { Slowed { NewRecoveryView().modifier(CallNotice()) } }
-                LabeledContent("In this vault", value: "\(store.index.items.count) items, \(store.storedBytes.formatted(.byteCount(style: .file)))")
+                LabeledContent("In this vault", value: String.inflect("^[\(store.index.items.count) item](inflect: true), \(store.storedBytes.formatted(.byteCount(style: .file)))"))
             }
             Section("About") {
                 NavigationLink("Guide") { GuideView() }
@@ -294,6 +294,7 @@ struct BackupView: View {
     @State private var key = ""
     var body: some View {
         PaperList {
+            Section { LabeledContent("In this vault", value: String.inflect("^[\(store.index.items.count) item](inflect: true), \(store.storedBytes.formatted(.byteCount(style: .file)))")) } footer: { Text("Everything is stored encrypted on this phone. A backup keeps a second copy somewhere else.") }
             Section { Button(store.index.backupBookmark == nil ? "Choose a backup folder" : "Change backup folder", systemImage: "folder.badge.plus") { picking = true }
                 if store.index.backupBookmark != nil {
                     Button("Back up now", systemImage: "arrow.triangle.2.circlepath") { backup() }

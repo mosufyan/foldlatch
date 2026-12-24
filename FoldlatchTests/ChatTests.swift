@@ -41,6 +41,29 @@ import zlib
         let (ben, b, ana, a) = try await pair(); try await ben.media(picture(60), .photo, rule: .brief(5), in: b); try await sync(ben, b, ana, a); let n = said(ana, a).last!.id; await ana.screen(captured: true); await fails(.beingRecorded) { _ = try await ana.open(n, in: a) }; try await sync(ben, b, ana, a)
         XCTAssertEqual(ben.talk(b)?.recording, true); XCTAssertEqual(ben.talk(b)?.notes.last?.content, .event(.recordingOn)); XCTAssertEqual(ana.talk(a)?.notes.last?.content, .event(.iRecordingOn)); await ana.screen(captured: false); let d = try await ana.open(n, in: a); XCTAssertFalse(d.isEmpty, "it wasn't used up"); await ana.screenshot(in: a); try await sync(ben, b, ana, a); XCTAssertEqual(ben.talk(b)?.recording, false); XCTAssertEqual(ben.talk(b)?.notes.last?.content, .event(.screenshot))
     }
+    func testOneScreenshotIsOneNotice() async throws {
+        let (ben, b, ana, a) = try await pair(); let t0 = Date()
+        await ana.screenshot(in: a, now: t0); await ana.screenshot(in: a, now: t0.addingTimeInterval(0.3)); try await sync(ben, b, ana, a)
+        XCTAssertEqual(ana.talk(a)!.notes.filter { $0.content == .event(.iScreenshot) }.count, 1, "reported twice by iOS, shown once")
+        XCTAssertEqual(ben.talk(b)!.notes.filter { $0.content == .event(.screenshot) }.count, 1)
+        await ana.screenshot(in: a, now: t0.addingTimeInterval(3)); try await sync(ben, b, ana, a)
+        XCTAssertEqual(ana.talk(a)!.notes.filter { $0.content == .event(.iScreenshot) }.count, 1, "back to back, both phones show one notice with the latest time")
+        XCTAssertEqual(ben.talk(b)!.notes.filter { $0.content == .event(.screenshot) }.count, 1)
+        try await ben.text("seen", in: b); try await sync(ben, b, ana, a); await ana.screenshot(in: a, now: t0.addingTimeInterval(10)); try await sync(ben, b, ana, a)
+        XCTAssertEqual(ana.talk(a)!.notes.filter { $0.content == .event(.iScreenshot) }.count, 2, "after other messages, a new screenshot is a new notice")
+        XCTAssertEqual(ben.talk(b)!.notes.filter { $0.content == .event(.screenshot) }.count, 2)
+    }
+    func testNamesAndPerChatProfiles() async throws {
+        let (ben, b, ana, a) = try await pair(); try await sync(ben, b, ana, a)
+        try ana.rename(a, "  Ben from work  "); XCTAssertEqual(ana.talk(a)!.name, "Ben from work", "my own name for them wins"); try ana.rename(a, ""); XCTAssertNil(ana.talk(a)!.nickname, "an empty name goes back to theirs")
+        let before = ana.talk(a)!.shown
+        try await ben.setProfile(.init(name: "Benjamin"), in: b); try await sync(ben, b, ana, a)
+        XCTAssertEqual(ana.talk(a)!.shown, "Benjamin", "this chat sees the name made for it"); XCTAssertTrue(ana.talk(a)!.notes.contains { $0.content == .event(.renamed) }, "a changed name is announced (was \(before))")
+        try await ben.setProfile(.init(name: "Somebody else entirely"))
+        try await sync(ben, b, ana, a); XCTAssertEqual(ana.talk(a)!.shown, "Benjamin", "a chat with its own name keeps it when the main profile changes")
+        try await ben.setProfile(nil, in: b); try await sync(ben, b, ana, a); XCTAssertEqual(ana.talk(a)!.shown, "Somebody else entirely", "back to the main profile")
+        try ana.rename(a, String(repeating: "x", count: 500)); XCTAssertLessThanOrEqual(ana.talk(a)!.name.count, 60, "names are kept short")
+    }
     func testTakingBack() async throws {
         let (ben, b, ana, a) = try await pair(); try await ben.text("one", in: b); try await ben.media(picture(50), .photo, rule: .keep, in: b); try await ben.media(picture(50), .photo, rule: .init(until: .now.addingTimeInterval(86_400)), in: b); try await ana.text("mine", in: a); try await sync(ben, b, ana, a); let all = said(ana, a).filter { !$0.mine }; _ = try await ana.open(all[1].id, in: a); _ = try await ana.open(all[1].id, in: a); _ = try await ana.open(all[2].id, in: a)
         let media = ana.files.directory.appending(path: "media").path; XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: media).count, 1, "only what may stay is stored"); try await ben.takeBack([all[2].id], in: b); await fails(.notFound) { _ = try await ana.open(all[2].id, in: a) } // before the phone has even heard about it
