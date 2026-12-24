@@ -23,7 +23,7 @@ import XCTest
     }
     func settings(_ row: String) { tab("Settings"); let b = app.buttons[row].firstMatch; for _ in 0..<5 where !b.exists || !b.isHittable { app.swipeUp() }; b.tap() }
     func tab(_ n: String) {
-        if n == "Settings" { tab("Library"); let g = app.navigationBars["Library"].buttons["Settings"]; if !g.waitForExistence(timeout: 2) { tab("Library") }; wait(g).tap(); return }
+        if n == "Settings" { tab("Library"); let g = app.navigationBars.buttons["Settings"].firstMatch; if !g.waitForExistence(timeout: 2) { tab("Library") }; wait(g).tap(); return }
         let t = app.tabBars.buttons[n].firstMatch; (t.exists ? t : app.buttons[n].firstMatch).tap() }
     func lock() { tab("Library"); wait(app.navigationBars["Library"]); app.buttons["Lock"].firstMatch.tap(); wait(app.staticTexts["Enter your PIN"]) }
 
@@ -35,19 +35,19 @@ import XCTest
         let close = app.buttons["Close"].firstMatch; wait(close).tap(); XCTAssertTrue(app.cells["Save to Files"].waitForNonExistence(timeout: 5), "the share sheet must close"); XCTAssertTrue(app.buttons["save-key"].isHittable); shot("k3-back")
     }
     func testLibraryViewerSearchAndTrash() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30)
+        start(); onboard(); loaded(30)
         let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 6).waitForExistence(timeout: 30); shot("03-library")
-        app.staticTexts["Lisbon"].firstMatch.tap(); wait(app.navigationBars["Lisbon"]); shot("04-album"); app.navigationBars.buttons.element(boundBy: 0).tap()
+        albums(); app.staticTexts["Lisbon"].firstMatch.tap(); wait(app.navigationBars["Lisbon"]); shot("04-album"); app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.buttons["All"]).tap()
         wait(photos.firstMatch); _ = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'lease.txt'")).firstMatch.waitForExistence(timeout: 30)
-        sleep(1); photos.element(boundBy: 1).tap(); wait(app.buttons["Favourite"]); let shown = wait(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'photo-photo'")).firstMatch).identifier.dropFirst(6); XCTAssertFalse(app.staticTexts["document-text"].exists); shot("05-viewer")
+        sleep(1); photos.element(boundBy: 7).tap(); wait(app.buttons["Favourite"]); let shown = wait(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'photo-photo'")).firstMatch).identifier.dropFirst(6); XCTAssertFalse(app.staticTexts["document-text"].exists); shot("05-viewer")
         app.buttons["Favourite"].tap(); wait(app.buttons["Remove favourite"]); app.buttons.matching(identifier: "More").allElementsBoundByIndex.last { $0.isHittable }?.tap(); wait(app.buttons["Details"]).tap(); wait(app.navigationBars["Details"]); XCTAssertEqual(app.textFields["Name"].value as? String, String(shown)); shot("06-details"); app.buttons["Cancel"].tap()
         app.buttons["Trash"].firstMatch.tap(); wait(app.navigationBars["Library"])
-        app.buttons["More"].firstMatch.tap(); wait(app.buttons["Trash"]).tap(); wait(app.navigationBars["Trash"]); shot("07-trash"); app.navigationBars.buttons.element(boundBy: 0).tap()
+        albums(); let bin = app.buttons["place-Recently Deleted"]; for _ in 0..<5 where !bin.isHittable { app.swipeUp() }; bin.tap(); wait(app.navigationBars["Recently Deleted"]); shot("07-trash"); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Search"); let f = wait(app.searchFields.firstMatch); f.tap(); f.typeText("lease"); wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'lease.txt'")).firstMatch); shot("08-search")
     }
     /// The erase PIN wipes everything and the app opens as if new, even after it's closed and opened again.
     func testEmergencyErase() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); settings("Emergency erase")
+        start(); onboard(); loaded(30); settings("Emergency erase")
         let now = wait(app.secureTextFields["Current PIN"]); now.tap(); now.typeText(Self.pin); let a = app.secureTextFields["Erase PIN"]; a.tap(); a.typeText("520741"); let b = app.secureTextFields["Repeat erase PIN"]; b.tap(); b.typeText("520741")
         app.buttons["Set erase PIN"].tap(); wait(app.staticTexts["Your erase PIN is set"], 20); shot("e1-erase-set")
         lock(); type("975310"); wait(app.staticTexts["That PIN didn’t match."])
@@ -65,30 +65,30 @@ import XCTest
         tab("Settings"); wait(app.navigationBars["Settings"]); for t in ["Decoy vault", "Break-in log", "Recovery key", "Backup and space"] { let b = app.buttons[t].firstMatch; for _ in 0..<4 where !b.exists { app.swipeUp() }; XCTAssertTrue(b.exists, "the decoy must look the same: \(t)") }; shot("14-decoy-settings")
         // The decoy PIN must not reset the count: this is the fifth wrong PIN.
         lock(); type("975310"); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Try again in'")).firstMatch); sleep(31)
-        type(Self.pin); wait(app.staticTexts["Lisbon"], 20)
+        type(Self.pin); loaded(20)
         settings("Disguise"); cover("calculator"); shot("15-disguise")
         tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.buttons["÷"]); for k in ["8", "×", "7", "="] { app.buttons[k].tap() }; wait(app.staticTexts["56"]); shot("16-calculator")
-        app.buttons["C"].tap(); for c in Self.pin { app.buttons[String(c)].tap() }; app.buttons["="].tap(); wait(app.staticTexts["Lisbon"], 20)
+        app.buttons["C"].tap(); for c in Self.pin { app.buttons[String(c)].tap() }; app.buttons["="].tap(); loaded(20)
         settings("Disguise"); cover("notes"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); let f = wait(app.textFields["notes-search"]); shot("16-notes")
         app.buttons["New note"].tap(); let note = wait(app.textFields["note-text"]); note.tap(); note.typeText("Groceries\nMilk, eggs"); app.buttons["Done"].tap(); wait(app.staticTexts["Groceries"]); shot("16-notes-list")
-        f.tap(); f.typeText(Self.pin + "\n"); wait(app.staticTexts["Lisbon"], 20)
+        f.tap(); f.typeText(Self.pin + "\n"); loaded(20)
         settings("Disguise"); cover("stopwatch"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.buttons["Start"]).tap(); sleep(2); app.buttons["Lap"].tap(); shot("16-stopwatch")
-        app.descendants(matching: .any)["stopwatch-time"].press(forDuration: 1.6); type(Self.pin); wait(app.staticTexts["Lisbon"], 20)
+        app.descendants(matching: .any)["stopwatch-time"].press(forDuration: 1.6); type(Self.pin); loaded(20)
         appearance("Light"); settings("Disguise"); cover("calculator"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.buttons["÷"]); for k in ["9", "÷", "4", "="] { app.buttons[k].tap() }; wait(app.staticTexts["2.25"]); shot("16-calculator-light")
-        app.buttons["C"].tap(); for c in Self.pin { app.buttons[String(c)].tap() }; app.buttons["="].tap(); wait(app.staticTexts["Lisbon"], 20)
+        app.buttons["C"].tap(); for c in Self.pin { app.buttons[String(c)].tap() }; app.buttons["="].tap(); loaded(20)
         appearance("Dark"); settings("Disguise"); cover("notes"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.staticTexts["Groceries"]); shot("16-notes-dark")
-        let f2 = app.textFields["notes-search"]; f2.tap(); f2.typeText(Self.pin + "\n"); wait(app.staticTexts["Lisbon"], 20)
+        let f2 = app.textFields["notes-search"]; f2.tap(); f2.typeText(Self.pin + "\n"); loaded(20)
         appearance("Automatic"); settings("Disguise"); cover("none")
     }
     func appearance(_ a: String) { tab("Settings"); let p = app.buttons["appearance"].firstMatch; for _ in 0..<3 where !p.isHittable { app.swipeDown() }; wait(p).tap(); wait(app.buttons[a].firstMatch).tap() }
     /// Picks a cover. iOS then says the icon changed.
     func cover(_ c: String) { let b = app.buttons["cover-\(c)"]; for _ in 0..<4 where !b.isHittable { app.swipeUp() }; b.tap(); let ok = app.alerts.buttons["OK"]; if ok.waitForExistence(timeout: 4) { ok.tap() } }
     func testRecordsAlbumPINAndEveryScreen() {
-        start(); onboard(); wait(app.staticTexts["Papers"], 30); tab("Records"); wait(app.buttons["Add"]).tap(); wait(app.buttons["Login"]).tap()
+        start(); onboard(); loaded(30); tab("Records"); wait(app.buttons["Add"]).tap(); wait(app.buttons["Login"]).tap()
         let t = wait(app.textFields["Title"]); t.tap(); t.typeText("Bank"); let p = app.textFields["Password"]; p.tap(); p.typeText("hunter2"); app.buttons["Save"].tap()
         wait(app.staticTexts["Bank"]).tap(); XCTAssertFalse(app.staticTexts["hunter2"].exists); wait(app.buttons["Show"]).tap(); wait(app.staticTexts["hunter2"]); shot("20-record")
         tab("Tools"); wait(app.navigationBars["Tools"]); let web = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private browser'")).firstMatch; for _ in 0..<5 where !web.exists || !web.isHittable { app.swipeUp() }; web.tap(); wait(app.navigationBars["Browser"]); shot("21-browser"); app.navigationBars.buttons.element(boundBy: 0).tap()
-        tab("Library"); app.staticTexts["Papers"].firstMatch.tap(); wait(app.buttons["Album options"]).tap(); wait(app.buttons["Set a PIN"]).tap()
+        tab("Library"); albums(); app.staticTexts["Papers"].firstMatch.tap(); wait(app.buttons["Album options"]).tap(); wait(app.buttons["Set a PIN"]).tap()
         let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); shot("22-album-gate")
         type("482160"); wait(app.staticTexts["An empty sheet"], 20); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Settings"); shot("23-settings")
@@ -103,7 +103,7 @@ import XCTest
     }
     /// Widgets, Siri and Control Centre all arrive this way. None may get past the lock, and the request is carried out after it.
     func testWidgetLinksMeetTheLock() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); lock(); let phone = XCUIDevice.shared.system // app.open would start the app again
+        start(); onboard(); loaded(30); lock(); let phone = XCUIDevice.shared.system // app.open would start the app again
         phone.open(URL(string: "foldlatch://import")!); wait(app.staticTexts["Enter your PIN"]); XCTAssertFalse(app.navigationBars["Library"].exists); XCTAssertFalse(app.navigationBars["Photos"].exists); shot("40-link-locked")
         type(Self.pin); let picker = app.buttons["Cancel"].firstMatch; wait(picker, 25); sleep(2); shot("41-link-picker"); picker.tap(); wait(app.navigationBars["Library"])
         phone.open(URL(string: "foldlatch://nonsense?x=%00../..")!); wait(app.navigationBars["Library"]); phone.open(URL(string: "foldlatch://lock")!); sleep(1); shot("42-link-lock")
@@ -111,8 +111,8 @@ import XCTest
     /// The same screens at the largest text size, in light mode and on its side.
     func testHugeTextAndLandscape() {
         start(["-reset", "-seed", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]); defer { XCUIDevice.shared.orientation = .portrait }
-        XCUIDevice.shared.appearance = .light; onboard(); wait(app.staticTexts["Lisbon"], 30); shot("50-huge-library"); tab("Settings"); shot("51-huge-settings"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.staticTexts["Enter your PIN"]); shot("52-huge-lock")
-        XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("53-side-lock"); type(Self.pin); wait(app.staticTexts["Lisbon"], 20); shot("54-side-library")
+        XCUIDevice.shared.appearance = .light; onboard(); loaded(30); shot("50-huge-library"); tab("Settings"); shot("51-huge-settings"); tab("Library"); app.buttons["Lock"].firstMatch.tap(); wait(app.staticTexts["Enter your PIN"]); shot("52-huge-lock")
+        XCUIDevice.shared.orientation = .landscapeLeft; sleep(1); shot("53-side-lock"); type(Self.pin); loaded(20); shot("54-side-library")
     }
     func fill(_ label: String, _ text: String) { let f = app.descendants(matching: .any).matching(identifier: "field-\(label)").firstMatch; for _ in 0..<14 where !f.exists || !f.isHittable { nudge(up: !f.exists || f.frame.midY > app.frame.midY / 2) }; f.tap(); f.typeText(text) }
     /// Scrolls a little. A full swipe can carry a field past the top, where the list drops it.
@@ -148,7 +148,7 @@ import XCTest
         settings("Siri and AI assistants"); wait(app.staticTexts["Turn Siri away"]); shot("84-siri")
     }
     func testExpiring() {
-        start(["-reset", "-seed", "-expiry"]); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Records")
+        start(["-reset", "-seed", "-expiry"]); onboard(); loaded(30); tab("Records")
         let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Expiring'")).firstMatch; for _ in 0..<3 where !entry.isHittable { app.swipeUp() }; wait(entry); XCTAssertTrue(entry.label.contains("Passport")); shot("e0-records"); entry.tap()
         wait(app.navigationBars["Expiring"]); wait(app.staticTexts["Passport"]); XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Ends in 2'")).firstMatch.exists); shot("e1-list")
         let look = app.buttons["Look through my documents"]; for _ in 0..<3 where !look.isHittable { app.swipeUp() }; look.tap()
@@ -165,12 +165,29 @@ import XCTest
         chat(["-chatchecked", "-passkeys"]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); ana.tap(); wait(app.buttons["chat-more"]).tap()
         let make = app.buttons["trust-make"]; for _ in 0..<4 where !make.isHittable { app.swipeUp() }; wait(make); XCTAssertTrue(make.isEnabled); shot("x1-trust-section"); make.tap()
         wait(app.staticTexts["Time to refuse"]); XCTAssertTrue(app.navigationBars["Trusted contact"].exists); shot("x2-trust-setup"); app.buttons["Cancel"].firstMatch.tap(); wait(make); app.buttons["Done"].firstMatch.tap(); back()
-        tab("Library"); wait(app.staticTexts["Lisbon"], 30); app.buttons["Add"].firstMatch.tap(); wait(app.buttons["Voice note"]).tap(); wait(app.staticTexts["Private voice note"]); shot("x3-voice"); app.buttons["Cancel"].firstMatch.tap()
+        tab("Library"); loaded(30); app.buttons["Add"].firstMatch.tap(); wait(app.buttons["Voice note"]).tap(); wait(app.staticTexts["Private voice note"]); shot("x3-voice"); app.buttons["Cancel"].firstMatch.tap()
         tab("Records"); let check = app.staticTexts["Password check"].firstMatch; for _ in 0..<3 where !check.isHittable { app.swipeUp() }; check.tap()
         let watch = app.switches["breach-watch"]; for _ in 0..<4 where !watch.isHittable { app.swipeUp() }; wait(watch); XCTAssertEqual(watch.value as? String, "0", "off until they choose it"); shot("x4-breach")
     }
+    /// The Library behaves like Photos: newest at the bottom, pinch to zoom, collections below, swipe a photo down to close it.
+    func testPhotosLibrary() {
+        start(["-reset", "-seed"]); onboard(); tab("Library"); let tiles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); wait(tiles.firstMatch, 30); sleep(3); shot("l1-library")
+        var grid: XCUIElement { tiles.element(boundBy: 1) }
+        grid.pinch(withScale: 0.45, velocity: -1.5); sleep(1); shot("l2-zoomed-out")
+        grid.pinch(withScale: 0.45, velocity: -1.5); sleep(1); shot("l3-tiny")
+        grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); grid.pinch(withScale: 2.6, velocity: 1.5); sleep(1); shot("l4-zoomed-in")
+        grid.pinch(withScale: 0.6, velocity: -1); sleep(1)
+        app.buttons["Months"].tap(); sleep(2); shot("l4b-months"); app.buttons["Years"].tap(); sleep(2); shot("l4c-years")
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'period-'")).firstMatch.tap(); sleep(2); shot("l4d-back-to-all")
+        app.buttons["Collections"].tap(); sleep(2); shot("l5-collections")
+        let videos = app.buttons["place-Videos"]; for _ in 0..<6 where !videos.isHittable { app.swipeUp() }; wait(videos); shot("l5b-collections-lower"); videos.tap()
+        wait(app.navigationBars["Videos"]); sleep(1); shot("l6-videos"); back(); app.buttons["All"].tap(); sleep(2)
+        let tile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch; wait(tile).tap(); wait(app.buttons["Close"]); sleep(1); shot("l7-viewer")
+        let pic = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)); pic.press(forDuration: 0.05, thenDragTo: app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        gone(app.buttons["Close"]); shot("l8-closed")
+    }
     func testTravelMode() {
-        start(["-reset", "-seed", "-passkeys"]); let key = onboard(); tab("Library"); wait(app.staticTexts["Lisbon"], 30)
+        start(["-reset", "-seed", "-passkeys"]); let key = onboard(); tab("Library"); loaded(30)
         settings("Travel mode"); wait(app.navigationBars["Travel mode"]); shot("t0-setup")
         let f = wait(app.textFields["travel-key"]); f.tap(); f.typeText("AAAA-BBBB"); app.buttons["Set up travel mode"].tap(); wait(app.alerts.firstMatch).buttons.firstMatch.tap()
         f.tap(); f.press(forDuration: 1.1); if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }; f.typeText(XCUIKeyboardKey.delete.rawValue + key.replacingOccurrences(of: " ", with: ""))
@@ -181,12 +198,12 @@ import XCTest
         wait(app.sheets.buttons["Leave them behind"].firstMatch.exists ? app.sheets.buttons["Leave them behind"].firstMatch : app.buttons.matching(identifier: "Leave them behind").element(boundBy: 1)).tap()
         wait(app.alerts.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Done.'")).firstMatch, 30); shot("t2-done"); app.alerts.buttons["OK"].tap()
         wait(app.staticTexts["Left behind"]); shot("t3-away")
-        tab("Library"); gone(app.staticTexts["Lisbon"]); XCTAssertTrue(app.staticTexts["Papers"].exists); shot("t4-albums")
+        tab("Library"); albums(); gone(app.staticTexts["Lisbon"]); XCTAssertTrue(app.staticTexts["Papers"].exists); shot("t4-albums")
         tab("Records"); let pk = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Passkeys'")).firstMatch; wait(pk); XCTAssertFalse(pk.label.contains("2 passkeys"), "the logins left too"); shot("t5-records")
         settings("Travel mode"); let b = wait(app.textFields["travel-key"]); b.tap(); b.typeText(key.replacingOccurrences(of: " ", with: ""))
         let back = app.buttons["Bring them back"]; for _ in 0..<3 where !back.isHittable { app.swipeUp() }; back.tap()
         wait(app.alerts.staticTexts["Everything is back."], 30); app.alerts.buttons["OK"].tap(); shot("t6-back")
-        tab("Library"); wait(app.staticTexts["Lisbon"]); XCTAssertLessThan(app.staticTexts["Lisbon"].frame.minX, app.staticTexts["Papers"].frame.minX, "back in its old place"); shot("t7-albums-back")
+        tab("Library"); albums(); wait(app.staticTexts["Lisbon"]); XCTAssertLessThan(app.staticTexts["Lisbon"].frame.minX, app.staticTexts["Papers"].frame.minX, "back in its old place"); shot("t7-albums-back")
     }
     func testPasskeys() {
         start(["-reset", "-seed", "-passkeys"]); onboard(); tab("Records")
@@ -207,6 +224,10 @@ import XCTest
     }
     func tool(_ n: String) { let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", n)).firstMatch; for _ in 0..<5 where !b.exists || !b.isHittable { app.swipeUp() }; b.tap() }
     /// Waits until something has left the screen.
+    /// The vault has opened on the Library: its Years · Months · All · Collections bar is there, and so are photos.
+    func loaded(_ t: Double = 30) { wait(app.buttons["Collections"], t); _ = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch.waitForExistence(timeout: t) }
+    /// Albums live under Collections, as in Photos.
+    func albums() { wait(app.buttons["Collections"], 20).tap(); sleep(1) }
     func gone(_ e: XCUIElement, _ t: TimeInterval = 10) { XCTAssertTrue(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: e)], timeout: t) == .completed, "still showing") }
     func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
     func testToolsAndQuickCover() {
@@ -224,7 +245,7 @@ import XCTest
     }
     /// Every studio screen, driven as a person would.
     func testPhotoStudio() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 8).waitForExistence(timeout: 30); XCTAssertTrue(app.navigationBars.buttons["Take a photo or video"].exists); app.swipeUp(); wait(photos.firstMatch); sleep(2); photos.element(boundBy: 0).tap(); wait(app.buttons["Edit"]).tap()
+        start(); onboard(); loaded(30); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 8).waitForExistence(timeout: 30); XCTAssertTrue(app.navigationBars.buttons["Take a photo or video"].exists); app.swipeUp(); wait(photos.firstMatch); sleep(2); photos.element(boundBy: 0).tap(); wait(app.buttons["Edit"]).tap()
         wait(app.descendants(matching: .any)["editor-photo"], 20); shot("c0-editor"); app.buttons["Improve automatically"].tap(); wait(app.sliders["slider-Exposure"]).adjust(toNormalizedSliderPosition: 0.65); XCTAssertTrue(app.buttons["Undo"].isEnabled); shot("c1-adjust")
         for t in ["looks", "crop", "hide", "mend", "mark", "area", "curve", "colours"] {
             let b = app.buttons["tool-\(t)"]; if ["area", "curve", "colours"].contains(t) { drag(0.9, 0.93, 0.1, 0.93); sleep(1) }; wait(b).tap()
@@ -238,13 +259,13 @@ import XCTest
     func tapFront(_ t: String) { let q = app.buttons.matching(identifier: t); wait(q.firstMatch); (q.allElementsBoundByIndex.last { $0.isHittable } ?? q.firstMatch).tap() }
     func pick(_ n: Int) { let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); wait(p.element(boundBy: n - 1), 30); for k in 0..<n { p.element(boundBy: k).tap() } }
     func testCollageAndFileTools() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); shot("d0-tools"); tool("Collage"); pick(5); app.buttons["Next"].tap(); wait(app.descendants(matching: .any)["piece-0"], 20); shot("d1-collage"); app.buttons["Layout"].tap(); wait(app.buttons["Layout 3"]).tap(); shot("d2-layout"); app.buttons["Shape"].tap(); app.buttons["Story"].tap(); app.buttons["Style"].tap(); app.buttons["Night"].tap(); app.sliders["slider-Corners"].adjust(toNormalizedSliderPosition: 0.5); shot("d3-style")
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); shot("d0-tools"); tool("Collage"); pick(5); app.buttons["Next"].tap(); wait(app.descendants(matching: .any)["piece-0"], 20); shot("d1-collage"); app.buttons["Layout"].tap(); wait(app.buttons["Layout 3"]).tap(); shot("d2-layout"); app.buttons["Shape"].tap(); app.buttons["Story"].tap(); app.buttons["Style"].tap(); app.buttons["Night"].tap(); app.sliders["slider-Corners"].adjust(toNormalizedSliderPosition: 0.5); shot("d3-style")
         app.buttons["Words"].tap(); let f = app.textFields["collage-caption"]; f.tap(); f.typeText("Lisbon, just us\n"); app.descendants(matching: .any)["piece-1"].tap(); wait(app.buttons["Swap"]); shot("d4-piece"); app.buttons["Edit photo"].tap(); wait(app.descendants(matching: .any)["editor-photo"], 20); tapFront("Done"); sleep(2); wait(app.buttons["Swap"]); tapFront("Done"); tapFront("Save"); wait(app.staticTexts["It’s in your vault"], 40); shot("d5-made"); tapFront("Done"); back()
         tool("PDF"); pick(3); app.buttons["Next"].tap(); wait(app.textFields["pdf-name"], 20); sleep(2); shot("d6-pdf"); app.buttons["Page 1 options"].tap(); wait(app.buttons["Hide something"]).tap(); wait(app.descendants(matching: .any)["pdf-page"], 20); drag(0.3, 0.4, 0.7, 0.5); shot("d7-pdf-hide"); tapFront("Done"); wait(app.buttons["Save"]).tap(); wait(app.buttons["pdf-save-now"]).tap(); gone(app.textFields["pdf-name"], 30); back()
         tool("Smaller copies"); pick(2); app.buttons["Next"].tap(); wait(app.buttons["Make 2 smaller copies"]).tap(); wait(app.buttons["Done"], 30); shot("d8-smaller"); app.buttons["Done"].tap(); wait(app.navigationBars["Smaller copies"])
     }
     func testPDFSignCropAndLock() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); tool("PDF"); pick(2); app.buttons["Next"].tap(); wait(app.textFields["pdf-name"], 20); sleep(2)
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); tool("PDF"); pick(2); app.buttons["Next"].tap(); wait(app.textFields["pdf-name"], 20); sleep(2)
         app.buttons["Page 1 options"].tap(); wait(app.buttons["Fill and sign"]).tap(); wait(app.descendants(matching: .any)["sign-page"], 20)
         app.buttons["sign-add-signature"].tap(); let pad = wait(app.descendants(matching: .any)["signature-pad"])
         for (a, b) in [((0.15, 0.6), (0.4, 0.3)), ((0.4, 0.3), (0.6, 0.65)), ((0.6, 0.65), (0.85, 0.35))] { pad.coordinate(withNormalizedOffset: .init(dx: a.0, dy: a.1)).press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: .init(dx: b.0, dy: b.1))) }
@@ -286,13 +307,13 @@ import XCTest
     }
     /// The viewer offers the encrypted ways to share first, and the plain copy says what it is.
     func testViewerSharesPrivatelyFirst() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 8).waitForExistence(timeout: 30); app.swipeUp(); wait(photos.firstMatch); sleep(2); photos.element(boundBy: 0).tap()
+        start(); onboard(); loaded(30); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 8).waitForExistence(timeout: 30); app.swipeUp(); wait(photos.firstMatch); sleep(2); photos.element(boundBy: 0).tap()
         wait(app.buttons["viewer-share"], 20).tap(); wait(app.buttons["Share by link"]); XCTAssertTrue(app.buttons["Send privately"].exists); shot("v1-share-menu")
         // An unencrypted copy waits for the phone's passcode, which a walkthrough can't type.
         app.buttons["Export a plain copy"].tap(); sleep(4); shot("v2-passcode-first"); XCTAssertFalse(app.staticTexts["Export 1 item"].exists, "no plain copy before the passcode")
     }
     func testToolSearch() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Tools"); let f = wait(app.searchFields.firstMatch); f.tap(); f.typeText("compress")
+        start(); onboard(); loaded(30); tab("Tools"); let f = wait(app.searchFields.firstMatch); f.tap(); f.typeText("compress")
         wait(app.staticTexts["Smaller copies"]); XCTAssertTrue(app.staticTexts["Video"].exists); XCTAssertFalse(app.staticTexts["QR code"].exists); XCTAssertFalse(app.buttons["guide"].exists); shot("t1-search")
         f.typeText("zzz"); wait(app.staticTexts["No Results for “compresszzz”"].exists ? app.staticTexts["No Results for “compresszzz”"] : app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'No Results'")).firstMatch); shot("t2-none")
     }
@@ -309,7 +330,7 @@ import XCTest
     }
     /// Captions, the soft collage background and subject areas are where people will look for them.
     func testResearchTools() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); tool("Video")
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); tool("Video")
         wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch, 30).tap(); wait(app.buttons["vtool-trim"], 30); sleep(2)
         let cap = app.buttons["vtool-captions"]; for _ in 0..<3 where !cap.isHittable { app.scrollViews.firstMatch.swipeLeft() }; cap.tap(); wait(app.buttons["video-captions"]); shot("r1-captions")
         app.buttons["video-captions"].tap(); for t in ["Allow", "OK"] where app.alerts.buttons[t].firstMatch.waitForExistence(timeout: 3) { app.alerts.buttons[t].firstMatch.tap() }
@@ -322,13 +343,13 @@ import XCTest
     var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
     /// The new Guide pages play their demos.
     func testGuideNewDemos() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
+        start(); onboard(); loaded(30); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
         for id in ["checkup", "activity"] { let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.descendants(matching: .any)["demo"]); app.buttons["step-0"].tap()
             for k in 0..<3 { sleep(UInt32(k == 0 ? 2 : 3)); shot("g-\(id)-\(k)") }; app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.navigationBars["Guide"]) }
     }
     /// The security check-up, the activity record and Mark a copy's covers.
     func testCheckUpActivityAndMark() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(4)
+        start(); onboard(); loaded(30); sleep(4)
         settings("Security check-up"); wait(app.navigationBars["Security check-up"]); XCTAssertTrue(app.descendants(matching: .any)["check-recovery"].exists); shot("k1-checkup"); app.swipeUp(); shot("k2-checkup-more")
         app.navigationBars.buttons.element(boundBy: 0).tap(); settings("Activity"); wait(app.navigationBars["Activity"]); XCTAssertTrue(wait(app.staticTexts["This record is whole"]).exists); shot("k3-activity")
         app.switches["activity-notable"].coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap(); sleep(1); shot("k4-notable")
@@ -338,7 +359,7 @@ import XCTest
     }
     /// Each collage theme sets the photos into its scene, and a themed collage saves.
     func testCollageThemes() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); tool("Collage")
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); tool("Collage")
         let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")); wait(photos.firstMatch, 30); for k in 0..<5 { photos.element(boundBy: k).tap() }; app.buttons["Next"].tap()
         wait(app.buttons["scene-table"], 60); let w = app.textFields["collage-caption"]
         for (n, s) in ["table", "scrapbook", "cork", "film", "gallery"].enumerated() { app.buttons["scene-\(s)"].tap(); sleep(3); shot("c\(n)-\(s)") }
@@ -348,7 +369,7 @@ import XCTest
     }
     /// Every video tool changes the picture, a frame saves as a photo, and the edited copy saves.
     func testVideoStudio() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); tool("Video")
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); tool("Video")
         wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch, 30).tap(); wait(app.buttons["vtool-trim"], 30); sleep(3); shot("v0-trim")
         app.buttons["vtool-looks"].tap(); wait(app.buttons["vlook-dusk"]).tap(); sleep(2); shot("v1-looks")
         app.buttons["vtool-adjust"].tap(); sleep(1); shot("v2-adjust")
@@ -362,7 +383,7 @@ import XCTest
         app.buttons["video-save"].tap(); wait(app.buttons["Save as a copy"]).tap(); wait(app.navigationBars["Edit a video"], 120)
     }
     func testClipsAndVideo() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(8); tab("Tools"); tool("Clip"); let film = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; wait(film, 30).tap(); pick(3); app.buttons["Next"].tap(); wait(app.buttons["clip-style-0"]); shot("e0-clip-choice"); app.buttons["clip-style-0"].tap(); wait(app.buttons["clip-piece-3"], 30); sleep(2); shot("e1-story")
+        start(); onboard(); loaded(30); sleep(8); tab("Tools"); tool("Clip"); let film = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; wait(film, 30).tap(); pick(3); app.buttons["Next"].tap(); wait(app.buttons["clip-style-0"]); shot("e0-clip-choice"); app.buttons["clip-style-0"].tap(); wait(app.buttons["clip-piece-3"], 30); sleep(2); shot("e1-story")
         for n in 0..<4 where app.buttons["clip-piece-\(n)"].label.hasPrefix("Video") { app.buttons["clip-piece-\(n)"].tap(); sleep(2); shot("e2-story-video"); app.buttons["Done"].tap() }
         app.buttons["clip-piece-1"].tap(); app.buttons["Earlier"].tap(); shot("e3-story-photo"); app.buttons["Done"].tap(); app.buttons["Motion"].tap(); app.buttons["Slide"].tap(); app.buttons["Title"].tap(); let t = app.textFields["clip-title"]; t.tap(); t.typeText("Our weekend\n"); sleep(1); shot("e4-story-title"); app.buttons["Sound"].tap(); wait(app.buttons["Record your voice"]); shot("e5-story-sound")
         app.buttons["Play the clip"].tap(); wait(app.navigationBars["Preview"], 60); sleep(2); shot("e6-preview"); tapFront("Done"); sleep(1); tapFront("Save"); wait(app.buttons["Save as video"]); shot("e7-save"); app.buttons["Save as video"].tap(); wait(app.staticTexts["It’s in your vault"], 90); shot("e8-made"); tapFront("Done"); wait(app.navigationBars["Clip"])
@@ -371,7 +392,7 @@ import XCTest
     }
     /// A video in the viewer plays with its own controls, zooms with a double-tap, and zooms back out.
     func testVideoZooms() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(8); let v = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; for _ in 0..<6 where !v.exists || !v.isHittable { app.swipeUp() }; wait(v).tap()
+        start(); onboard(); loaded(30); sleep(8); let v = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; for _ in 0..<6 where !v.exists || !v.isHittable { app.swipeUp() }; wait(v).tap()
         let stage = wait(app.descendants(matching: .any)["video-stage"], 20); wait(app.buttons["video-play"]); sleep(1); shot("z0-video")
         app.buttons["video-play"].tap(); sleep(2); XCTAssertFalse(app.buttons["video-play"].exists, "playing hides the big play button")
         let spot = stage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)); stage.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("z1-zoomed"); spot.doubleTap(); sleep(1); spot.doubleTap(); sleep(1); shot("z2-closer")
@@ -379,13 +400,13 @@ import XCTest
     }
     /// A Live Photo plays, shows what it holds, and can be turned into a still.
     func testLivePhoto() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeUp() }; shot("l0-grid"); wait(p).tap()
+        start(); onboard(); loaded(30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeUp() }; shot("l0-grid"); wait(p).tap()
         let live = app.buttons["live"]; wait(live); sleep(1); shot("l1-viewer"); live.tap(); usleep(900_000); shot("l2-playing"); wait(app.buttons["Live"], 10); app.images["photo-photo13.jpg"].press(forDuration: 1.5); wait(app.buttons["Live"], 5)
         tapFront("More"); wait(app.buttons["Details"]).tap(); let drop = app.buttons["Keep only the still"]; for _ in 0..<4 where !drop.exists || !drop.isHittable { app.swipeUp() }; shot("l3-details"); drop.tap(); sleep(1); XCTAssertFalse(live.exists)
     }
     /// The newer tools, and every place the logo is drawn.
     func testNewTools() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); sleep(6); tab("Tools"); shot("n01-tools"); tool("Mark a copy"); shot("n02-mark-pick"); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch; if wait(p, 15).isHittable { p.tap() }; if app.buttons["Next"].waitForExistence(timeout: 2) { app.buttons["Next"].tap() }; sleep(3); shot("n03-mark"); app.buttons["Cancel"].firstMatch.tap(); sleep(1)
+        start(); onboard(); loaded(30); sleep(6); tab("Tools"); shot("n01-tools"); tool("Mark a copy"); shot("n02-mark-pick"); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch; if wait(p, 15).isHittable { p.tap() }; if app.buttons["Next"].waitForExistence(timeout: 2) { app.buttons["Next"].tap() }; sleep(3); shot("n03-mark"); app.buttons["Cancel"].firstMatch.tap(); sleep(1)
         tab("Tools"); if !app.navigationBars["Tools"].exists { back() }; tool("Is it really you?"); sleep(1); shot("n04-people"); back()
         tab("Records"); sleep(1); shot("n05-records");
     }
@@ -457,7 +478,7 @@ import XCTest
     /// With Plus on sale, someone new meets the offer, while security and what they already have stay open.
     /// The Island and the Lock Screen may say the vault is locking, and nothing about what is in it.
     func testIslandCountsDownAndLocks() {
-        start(); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Settings"); let island = wait(app.switches["Show status in Dynamic Island"]); if island.value as? String == "0" { island.switches.firstMatch.tap() }
+        start(); onboard(); loaded(30); tab("Settings"); let island = wait(app.switches["Show status in Dynamic Island"]); if island.value as? String == "0" { island.switches.firstMatch.tap() }
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lock when I leave'")).firstMatch.tap(); wait(app.buttons["After 20 seconds"]).tap(); sleep(1)
         XCUIDevice.shared.press(.home); sleep(4); let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "i0-compact"; a.lifetime = .keepAlways; add(a)
         let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"); phone.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.04)).press(forDuration: 1.2); sleep(1)
@@ -465,7 +486,7 @@ import XCTest
         wait(phone.buttons["Lock vault"]).tap(); sleep(2); app.activate(); wait(app.staticTexts["Enter your PIN"])
     }
     func testPlus() {
-        start(["-reset", "-seed", "-plus"]); onboard(); wait(app.staticTexts["Lisbon"], 30); tab("Tools"); tool("Clip"); wait(app.staticTexts["Clips and GIFs are part of Plus"]); shot("p0-offer"); tapFront("Not now"); wait(app.navigationBars["Tools"])
+        start(["-reset", "-seed", "-plus"]); onboard(); loaded(30); tab("Tools"); tool("Clip"); wait(app.staticTexts["Clips and GIFs are part of Plus"]); shot("p0-offer"); tapFront("Not now"); wait(app.navigationBars["Tools"])
         tool("Collage"); wait(app.navigationBars["Collage"]); back(); tab("Settings"); let plus = app.buttons["Foldlatch Plus"]; for _ in 0..<5 where !plus.exists || !plus.isHittable { app.swipeUp() }; plus.tap(); wait(app.staticTexts["More room for what matters"]); shot("p1-plus")
     }
     /// Opens every page of the Guide, looks at every step and follows a few to the real thing.

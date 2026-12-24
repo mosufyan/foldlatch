@@ -79,7 +79,7 @@ import UIKit
                     if n == 0 { ("RECEIPT 4471" as NSString).draw(at: .init(x: 120, y: 520), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 90), .foregroundColor: UIColor.black]) }
                     if n == 12 { UIColor(red: 0.05, green: 0.42, blue: 0.27, alpha: 1).setFill(); c.cgContext.fill(.init(x: 480, y: 80, width: 360, height: 110)); ("OAK STREET" as NSString).draw(at: .init(x: 505, y: 102), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 56), .foregroundColor: UIColor.white]) }
                 }
-                if let d = img.jpegData(compressionQuality: 0.85), let u = try? TemporaryCopy.write(d, "photo\(n).jpg") { var i = VaultStore.Incoming(file: u, name: "photo\(n).jpg"); if n == 13 { i.motion = try? await film(900, 1200) }; _ = try? await store.add(i, to: n < 5 ? a?.id : nil) }
+                if let d = img.jpegData(compressionQuality: 0.85), let u = try? TemporaryCopy.write(d, "photo\(n).jpg") { var i = VaultStore.Incoming(file: u, name: "photo\(n).jpg"); i.takenAt = .now.addingTimeInterval(-Double(n) * 11 * 86_400); if n == 13 { i.motion = try? await film(900, 1200) }; _ = try? await store.add(i, to: n < 5 ? a?.id : nil) }
             }
             if let u = try? await film() { _ = try? await store.add(.init(file: u, name: "waves.mov")) }
             if let u = try? TemporaryCopy.write(Data("Lease notes: deposit paid in March.".utf8), "lease.txt") { _ = try? await store.add(.init(file: u, name: "lease.txt")) }

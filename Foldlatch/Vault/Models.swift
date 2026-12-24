@@ -137,6 +137,8 @@ struct VaultIndex: Codable, Sendable {
     var breached: [UUID: String]?
     /// The person I chose for emergency access.
     var trusted: TrustSet?
+    /// Older photos have been given the dates in their own files.
+    var redated: Bool?
     /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.
     var heldFiles: [UUID] { travel?.all ?? [] }
 }

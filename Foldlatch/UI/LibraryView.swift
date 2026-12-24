@@ -1,40 +1,29 @@
 import SwiftUI
 
-struct LibraryView: View {
-    @Environment(VaultStore.self) private var store
-    @Environment(\.openTab) private var openTab
-    @State private var naming = false
-    @State private var failure: Failure?
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                HStack { Text("Albums").font(.display(.title2)); Spacer(); Button("New album", systemImage: "plus") { naming = true }.font(.subheadline.weight(.medium)).frame(minHeight: 44) }
-                if store.index.albums.isEmpty {
-                    Button { naming = true } label: { SheetCard { HStack(spacing: 16) { AlbumPaper(tint: 1); VStack(alignment: .leading, spacing: 3) { Text("Make your first album").font(.headline); Text("Give it a cover, or a PIN of its own.").font(.subheadline).foregroundStyle(Color.inkSoft) } } } }.buttonStyle(.plain)
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 20) { ForEach(store.index.albums) { a in NavigationLink(value: a.id) { AlbumCard(album: a) }.buttonStyle(.plain) } }
-                }
-                HStack { Text("Everything").font(.display(.title2)); Spacer(); NavigationLink("Select", value: Place.all).font(.subheadline.weight(.medium)).frame(minHeight: 44).opacity(store.visible.isEmpty ? 0 : 1) }
-            }.padding(.horizontal, 18)
-            if store.visible.isEmpty { EmptyFold(title: "Nothing folded away yet", message: "Tap + to bring in photos, videos or papers. They’re encrypted as they arrive.") }
-            else { ItemGrid(items: store.visible, selecting: false, selection: .constant([])) }
+enum Place: Hashable {
+    case all, favorites, trash, duplicates, videos, live, animated, documents, recent, screenshots, panoramas, receipts, handwriting, pets
+    var title: String { switch self { case .all: "Everything"; case .favorites: "Favourites"; case .trash: "Recently Deleted"; case .duplicates: "Duplicates"; case .videos: "Videos"; case .live: "Live Photos"; case .animated: "Animated"; case .documents: "Documents"; case .recent: "Recently Added"; case .screenshots: "Screenshots"; case .panoramas: "Panoramas"; case .receipts: "Receipts"; case .handwriting: "Handwriting"; case .pets: "Pets" } }
+    var icon: String { switch self { case .all: "photo.on.rectangle"; case .favorites: "heart"; case .trash: "trash"; case .duplicates: "square.on.square"; case .videos: "video"; case .live: "livephoto"; case .animated: "square.stack.3d.forward.dottedline"; case .documents: "doc.text"; case .recent: "square.and.arrow.down"; case .screenshots: "camera.viewfinder"; case .panoramas: "pano"; case .receipts: "receipt"; case .handwriting: "pencil.and.scribble"; case .pets: "pawprint" } }
+    /// Worked out from what each item is and what this phone saw in it. Nothing is sent anywhere to sort them.
+    func holds(_ i: VaultItem) -> Bool {
+        let ratio = Double(i.width ?? 0) / Double(max(1, i.height ?? 1))
+        let words = Set(i.labels)
+        switch self {
+        case .favorites: return i.favorite
+        case .videos: return i.kind == .video
+        case .live: return i.motion != nil
+        case .animated: return i.utType.conforms(to: .gif)
+        case .documents: return i.kind == .document
+        case .recent: return i.addedAt > .now.addingTimeInterval(-30 * 86_400)
+        case .screenshots: return i.kind == .photo && i.utType.conforms(to: .png) && (abs(1 / max(ratio, 0.01) - 2.17) < 0.08 || abs(ratio - 2.17) < 0.08 || i.filename.localizedCaseInsensitiveContains("screenshot"))
+        case .panoramas: return i.kind == .photo && max(ratio, 1 / max(ratio, 0.01)) >= 2.6 && (i.width ?? 0) >= 2000
+        case .receipts: return i.kind == .photo && (words.contains("receipt") || (i.text ?? "").range(of: "\\b(TOTAL|SUBTOTAL|RECEIPT|VAT)\\b", options: [.regularExpression, .caseInsensitive]) != nil)
+        case .handwriting: return i.kind == .photo && words.contains("handwriting")
+        case .pets: return i.kind != .document && !words.isDisjoint(with: ["dog", "cat", "canine", "feline", "puppy", "kitten"])
+        default: return true
         }
-        .foregroundStyle(Color.ink).paperBackground().navigationTitle("Library")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button("Lock", systemImage: "lock") { AppModel.shared.lock() } }
-            ToolbarItem(placement: .topBarLeading) { Button("Settings", systemImage: "gearshape") { openTab("settings") } }
-            BarItems { Menu("More", systemImage: "ellipsis") {
-                NavigationLink(value: Place.favorites) { Label("Favourites", systemImage: "heart") }
-                NavigationLink(value: Place.duplicates) { Label("Find duplicates", systemImage: "square.on.square") }
-                NavigationLink(value: Place.trash) { Label("Trash", systemImage: "trash") }
-            }; CameraButton(); AddMenu() }
-        }
-        .navigationDestination(for: UUID.self) { AlbumView(id: $0) }
-        .navigationDestination(for: Place.self) { p in switch p { case .all: CollectionView(place: .all); case .favorites: CollectionView(place: .favorites); case .trash: CollectionView(place: .trash); case .duplicates: DuplicatesView() } }
-        .sheet(isPresented: $naming) { AlbumEditor(album: nil) }.failureAlert($failure)
     }
 }
-enum Place: Hashable { case all, favorites, trash, duplicates }
 
 /// A folded sheet. Locked albums stay creased shut and show nothing of what's inside.
 struct AlbumCard: View {
@@ -58,10 +47,11 @@ struct AlbumCard: View {
 struct Thumb: View {
     @Environment(VaultStore.self) private var store
     let item: VaultItem
+    var fit = false
     @State private var image: CGImage?
     var body: some View {
         Color.ink.opacity(0.08).overlay {
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            if let image { if fit { Color.black.opacity(0.9).overlay { Image(decorative: image, scale: 1).resizable().scaledToFit() } } else { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
             else if item.thumbID == nil { VStack(spacing: 6) { Image(systemName: item.kind == .video ? "video" : "doc.text").font(.title2); Text(item.filename).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.foregroundStyle(Color.inkSoft).padding(6) }
         }.clipped().task(id: item.thumbID) { image = await store.thumbnail(item) }
     }
@@ -75,28 +65,64 @@ struct ItemGrid: View {
     @State private var width: CGFloat = 390
     @State private var opened: VaultItem?
     @State private var sweep: (start: Int, before: Set<UUID>, adding: Bool)?
-    private let gap: CGFloat = 3
-    private var columns: Int { max(3, Int(width / 128)) }
+    /// How far in the grid is zoomed: pinching moves between these, as in Photos.
+    @AppStorage("grid.level") private var level = 1
+    /// Photos' aspect-ratio grid: each picture whole, on a dark square.
+    @AppStorage("grid.fit") private var fit = false
+    @State private var pinch: CGFloat = 1
+    @State private var anchor: UnitPoint = .center
+    static let levels = [2, 3, 5, 7, 13]
+    private var gap: CGFloat { columns >= 7 ? 1 : 1.5 }
+    private var columns: Int { let base = Self.levels[min(max(level, 0), Self.levels.count - 1)]; return width > 700 ? base * 2 : base }
     private var side: CGFloat { max(1, (width - gap * CGFloat(columns - 1)) / CGFloat(columns)) }
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: gap), count: columns), spacing: gap) {
-            ForEach(items) { i in
-                Button { if selecting { toggle(i.id) } else { opened = i } } label: { cell(i) }.buttonStyle(.plain).matchedTransitionSource(id: i.id, in: space)
-                    .accessibilityLabel(label(i)).accessibilityAddTraits(selection.contains(i.id) ? .isSelected : [])
-            }
-        }
+        let grid = Array(repeating: GridItem(.fixed(side), spacing: gap), count: columns)
+        LazyVGrid(columns: grid, spacing: gap) { ForEach(items) { tile($0).id($0.id) } }.scrollTargetLayout()
+        .scaleEffect(pinch, anchor: anchor)
         .frame(maxWidth: .infinity).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .simultaneousGesture(drag, isEnabled: selecting).scrollDisabled(sweep != nil)
+        .simultaneousGesture(zoom)
+        .accessibilityZoomAction { a in step(a.direction == .zoomIn ? -1 : 1) }
         .fullScreenCover(item: $opened) { i in ViewerView(items: items, start: i.id).navigationTransition(.zoom(sourceID: i.id, in: space)) }
+    }
+    private func tile(_ i: VaultItem) -> some View {
+        Button { if selecting { toggle(i.id) } else { opened = i } } label: { cell(i) }.buttonStyle(.plain).matchedTransitionSource(id: i.id, in: space)
+            .accessibilityLabel(label(i)).accessibilityAddTraits(selection.contains(i.id) ? .isSelected : [])
+    }
+    /// Spreading two fingers shows fewer, bigger tiles; pinching shows more. The grid follows the fingers, then settles on the nearest size.
+    private var zoom: some Gesture {
+        MagnifyGesture(minimumScaleDelta: 0.02)
+            .onChanged { v in if pinch == 1 { anchor = v.startAnchor }; pinch = min(1.5, max(0.67, v.magnification)) }
+            .onEnded { v in
+                let m = v.magnification
+                withAnimation(.snappy(duration: 0.32)) { pinch = 1; if m > 1.12 { step(-1, haptic: false) } else if m < 0.89 { step(1, haptic: false) } }
+            }
+    }
+    private func step(_ by: Int, haptic: Bool = true) {
+        let next = min(Self.levels.count - 1, max(0, level + by)); guard next != level else { return }
+        if haptic { withAnimation(.snappy(duration: 0.32)) { level = next } } else { level = next }
+        Haptic.select()
     }
     private func cell(_ i: VaultItem) -> some View {
         let on = selection.contains(i.id)
-        return Thumb(item: i).frame(width: side, height: side)
-            .overlay(alignment: .bottomTrailing) { if let d = i.duration, d.isFinite, d >= 0, d < 1_000_000 { Text(Duration.seconds(d).formatted(.time(pattern: .minuteSecond))).font(.caption2.weight(.semibold)).monospacedDigit().foregroundStyle(.white).padding(.horizontal, 5).padding(.vertical, 2).background(.black.opacity(0.6), in: .capsule).padding(5) } }
-            .overlay(alignment: .bottomLeading) { HStack(spacing: 4) { if i.motion != nil { Image(systemName: "livephoto") }; if i.favorite { Image(systemName: "heart.fill") }; if i.expiresAt != nil { Image(systemName: "hourglass") } }.font(.caption2).foregroundStyle(.white).shadow(radius: 2).padding(6) }
+        return Thumb(item: i, fit: fit).frame(width: side, height: side)
+            .overlay(alignment: .bottom) { if side > 44 { badges(i) } }
             .overlay { if on { Color.coral.opacity(0.25) } }
             .overlay(alignment: .topTrailing) { if selecting { Image(systemName: on ? "checkmark.circle.fill" : "circle").symbolRenderingMode(.palette).foregroundStyle(.white, on ? Color.coralFill : .white).font(.title3).shadow(radius: 2).padding(6) } }
-            .clipShape(FoldedSheet(fold: on ? 0 : 12, radius: 6)).scaleEffect(on ? 0.93 : 1).animation(.spring(duration: 0.25), value: on).contentShape(.rect)
+            .clipped().scaleEffect(on ? 0.93 : 1).animation(.spring(duration: 0.25), value: on).contentShape(.rect)
+    }
+    /// As in Photos: a heart bottom left, a video's length bottom right, on a soft shade so they read on any picture.
+    private func badges(_ i: VaultItem) -> some View {
+        let length = i.duration.flatMap { $0.isFinite && $0 >= 0 && $0 < 1_000_000 ? Duration.seconds($0).formatted(.time(pattern: .minuteSecond)) : nil }
+        return HStack(spacing: 3) {
+            if i.favorite { Image(systemName: "heart.fill") }
+            if i.motion != nil { Image(systemName: "livephoto") }
+            if i.expiresAt != nil { Image(systemName: "hourglass") }
+            Spacer(minLength: 0)
+            if let length { Text(length).monospacedDigit() }
+        }
+        .font(.system(size: columns >= 5 ? 9 : 11, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 5).padding(.bottom, 4).padding(.top, 10)
+        .background(LinearGradient(colors: [.clear, .black.opacity(i.favorite || i.duration != nil || i.motion != nil || i.expiresAt != nil ? 0.35 : 0)], startPoint: .top, endPoint: .bottom))
     }
     private func label(_ i: VaultItem) -> String { "\(i.kind == .document ? i.filename : i.motion != nil ? "Live Photo" : i.kind.rawValue.capitalized), \(i.createdAt.formatted(date: .abbreviated, time: .omitted))\(i.favorite ? ", favourite" : "")" }
     private func toggle(_ id: UUID) { if selection.remove(id) == nil { selection.insert(id) }; Haptic.select() }
@@ -183,12 +209,12 @@ struct CollectionView: View {
     @State private var selecting = false
     @State private var selection: Set<UUID> = []
     @State private var failure: Failure?
-    private var items: [VaultItem] { switch place { case .favorites: store.visible.filter(\.favorite); case .trash: store.trash; default: store.visible } }
+    private var items: [VaultItem] { place == .trash ? store.trash : Array(store.visible.filter(place.holds).reversed()) }
     var body: some View {
         ScrollView {
             if items.isEmpty { EmptyFold(title: place == .trash ? "The trash is empty" : place == .favorites ? "No favourites yet" : "Nothing here yet", message: place == .trash ? "Things you delete wait here for 30 days." : "Tap the heart on anything you love.").padding(.top, 60) }
             else { if place == .trash { Text("Items are deleted for good after 30 days.").font(.subheadline).foregroundStyle(Color.inkSoft).padding() }; ItemGrid(items: items, selecting: selecting, selection: $selection) }
-        }.paperBackground().navigationTitle(place == .trash ? "Trash" : place == .favorites ? "Favourites" : "Everything").navigationBarTitleDisplayMode(.inline)
+        }.defaultScrollAnchor(place == .trash || items.count < 40 ? .top : .bottom, for: .initialOffset).defaultScrollAnchor(.top, for: .alignment).paperBackground().navigationTitle(place.title).navigationBarTitleDisplayMode(.inline)
         .modifier(Selecting(items: items, inTrash: place == .trash, selecting: $selecting, selection: $selection, failure: $failure))
         .onAppear { if place == .all { selecting = true } }
     }
@@ -225,7 +251,7 @@ struct AlbumView: View {
             let shut = a.lock != nil && !store.openedAlbums.contains(id), items = shut ? [] : store.items(in: id)
             Group {
                 if shut { AlbumGate(album: a).toolbarColorScheme(.dark, for: .navigationBar) } else {
-                    ScrollView { if items.isEmpty { EmptyFold(title: "An empty sheet", message: "Add something, or move things here from your library.").padding(.top, 60) } else { ItemGrid(items: items, selecting: selecting, selection: $selection) } }
+                    ScrollView { if items.isEmpty { EmptyFold(title: "An empty sheet", message: "Add something, or move things here from your library.").padding(.top, 60) } else { ItemGrid(items: items.reversed(), selecting: selecting, selection: $selection) } }.defaultScrollAnchor(items.count < 40 ? .top : .bottom, for: .initialOffset).defaultScrollAnchor(.top, for: .alignment)
                         .modifier(Selecting(items: items, more: AnyView(Group { CameraButton(album: id); AddMenu(album: id); menu(a, items) }), selecting: $selecting, selection: $selection, failure: $failure))
                 }
             }.paperBackground().navigationTitle(a.name).navigationBarTitleDisplayMode(.inline)

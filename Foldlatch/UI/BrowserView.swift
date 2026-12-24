@@ -33,6 +33,9 @@ import WebKit
     private static func fresh() -> WKWebView {
         let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent(); c.writingToolsBehavior = .none; c.upgradeKnownHostsToHTTPS = true
         c.preferences.isFraudulentWebsiteWarningEnabled = true; c.preferences.javaScriptCanOpenWindowsAutomatically = false; c.allowsAirPlayForMediaPlayback = false; c.dataDetectorTypes = []
+        // Videos play in the page and go full screen (and sideways) from the site's own button. Nothing plays until it's tapped.
+        // No picture in picture: a floating video would stay on screen after the vault locks.
+        c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = .all; c.allowsPictureInPictureMediaPlayback = false; c.preferences.isElementFullscreenEnabled = true
         return WKWebView(frame: .zero, configuration: c)
     }
     private func attach() { web.navigationDelegate = self; web.uiDelegate = self; web.allowsBackForwardNavigationGestures = true; web.allowsLinkPreview = false; shielded = false }

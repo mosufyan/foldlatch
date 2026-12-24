@@ -149,6 +149,14 @@ final class VaultStore {
     var visible: [VaultItem] { live.filter(isVisible).sorted { $0.createdAt > $1.createdAt } }
     var trash: [VaultItem] { index.items.filter { $0.trashedAt != nil && isVisible($0) }.sorted { $0.trashedAt! > $1.trashedAt! } }
     func items(in album: UUID) -> [VaultItem] { live.filter { $0.albumID == album }.sorted { $0.createdAt > $1.createdAt } }
+    /// Once: photos added before dates were read this carefully get the date in their own file, so they sort where they were taken.
+    func redate() async {
+        guard index.redated != true, !isClosed else { return }
+        let suspect = index.items.filter { $0.kind == .photo && abs($0.createdAt.timeIntervalSince($0.addedAt)) < 120 && $0.byteCount < 80_000_000 }
+        var found: [UUID: Date] = [:]
+        for i in suspect { guard !isClosed else { return }; if let d = try? await data(i), let t = await Task.detached(priority: .background, operation: { MediaTools.taken(in: d) }).value { found[i.id] = t } }
+        try? update { x in for n in x.items.indices { if let t = found[x.items[n].id] { x.items[n].createdAt = t } }; x.redated = true }
+    }
     func item(_ id: UUID) -> VaultItem? { index.items.first { $0.id == id } }
     func album(_ id: UUID) -> Album? { index.albums.first { $0.id == id } }
     func cover(of a: Album) -> VaultItem? { let all = items(in: a.id); return all.first { $0.id == a.coverID } ?? all.first }
@@ -201,6 +209,8 @@ final class VaultStore {
         var motion: URL?
         /// A Live Photo whose moving half couldn't be read, so its original must stay in Photos.
         var stillOnly = false
+        /// When Photos says it was taken. Used before what the file itself says, as Photos sorts by it.
+        var takenAt: Date?
     }
 
     @discardableResult
@@ -220,7 +230,7 @@ final class VaultStore {
                 var motion: VaultItem.Motion?
                 if let m = incoming.motion { let (id, d) = try files.store(file: m); film = id; guard try files.reader(id).digest() == d else { throw VaultError.damaged }; motion = .init(id: id, digest: d, size: try m.fileSize()) }
                 var made = VaultItem(kind: kind, filename: incoming.name, type: incoming.type.identifier, byteCount: size, width: info.width, height: info.height, duration: info.duration,
-                                 createdAt: info.createdAt ?? .now, albumID: album, blobID: blob, thumbID: thumb, digest: digest, visualHash: info.visualHash, labels: info.labels, text: info.text)
+                                 createdAt: incoming.takenAt ?? info.createdAt ?? (try? incoming.url.resourceValues(forKeys: [.creationDateKey]).creationDate).flatMap { $0 < .now.addingTimeInterval(-120) ? $0 : nil } ?? .now, albumID: album, blobID: blob, thumbID: thumb, digest: digest, visualHash: info.visualHash, labels: info.labels, text: info.text)
                 made.motion = motion; return made
             } catch { files.remove(blob); film.map(files.remove); throw error }
         }.value

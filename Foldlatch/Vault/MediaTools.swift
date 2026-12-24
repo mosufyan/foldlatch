@@ -90,13 +90,25 @@ enum MediaTools {
         }
     }
 
+    /// When a picture was taken, from whichever of its date fields it has: the camera's first, then when it was saved.
+    static func taken(_ p: [CFString: Any]?) -> Date? {
+        let exif = p?[kCGImagePropertyExifDictionary] as? [CFString: Any], tiff = p?[kCGImagePropertyTIFFDictionary] as? [CFString: Any], png = p?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current
+        for s in [exif?[kCGImagePropertyExifDateTimeOriginal], exif?[kCGImagePropertyExifDateTimeDigitized], tiff?[kCGImagePropertyTIFFDateTime], png?[kCGImagePropertyPNGCreationTime]].compactMap({ $0 as? String }) {
+            for form in ["yyyy:MM:dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ssZ", "yyyy-MM-dd HH:mm:ss", "yyyy:MM:dd HH:mm:ssZ"] {
+                f.dateFormat = form
+                if let d = f.date(from: s.trimmingCharacters(in: .whitespaces)), d > Date(timeIntervalSince1970: 0), d < .now.addingTimeInterval(86_400) { return d }
+            }
+        }
+        return nil
+    }
+    /// Reads only the header of a picture held in memory, for dating things added before dates were read this carefully.
+    static func taken(in data: Data) -> Date? { CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary).flatMap { taken(CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any]) } }
     private static func photo(_ src: CGImageSource) -> (MediaInfo, CGImage?) {
         var info = MediaInfo(); let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
         info.width = p?[kCGImagePropertyPixelWidth] as? Int; info.height = p?[kCGImagePropertyPixelHeight] as? Int
         if let o = p?[kCGImagePropertyOrientation] as? Int, o >= 5 { swap(&info.width, &info.height) }
-        if let s = (p?[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String {
-            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy:MM:dd HH:mm:ss"; info.createdAt = f.date(from: s)
-        }
+        info.createdAt = taken(p)
         return (info, thumbnail(src, max: 1600))
     }
     /// Things people usually want hidden before sharing: faces, codes, and writing. Parts of the picture from the top left.
