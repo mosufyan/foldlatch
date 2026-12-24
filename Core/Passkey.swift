@@ -29,10 +29,15 @@ struct Passkey: Codable, Hashable, Sendable, Identifiable {
     /// What the site stores when the passkey is made. It says nothing about the phone or the app that made it.
     func attestation() throws -> Data {
         let p = try P256.Signing.PrivateKey(rawRepresentation: key).publicKey.rawRepresentation
-        let cose = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]) + p.prefix(32) + [0x22, 0x58, 0x20] + p.suffix(32)
-        let auth = Self.start(site, Self.flags | 0x40) + Data(count: 16) + [UInt8(id.count >> 8), UInt8(id.count & 255)] + id + cose
-        func text(_ s: String) -> Data { Data([0x60 | UInt8(s.utf8.count)]) + Data(s.utf8) }
-        return Data([0xA3]) + text("fmt") + text("none") + text("attStmt") + [0xA0] + text("authData") + [0x59, UInt8(auth.count >> 8), UInt8(auth.count & 255)] + auth
+        // Built step by step: one long sum is too slow for some compilers to check.
+        var cose = Data([0xA5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20])
+        cose.append(p.prefix(32)); cose.append(contentsOf: [0x22, 0x58, 0x20] as [UInt8]); cose.append(p.suffix(32))
+        var auth = Self.start(site, Self.flags | 0x40)
+        auth.append(Data(count: 16)); auth.append(contentsOf: [UInt8(id.count >> 8), UInt8(id.count & 255)]); auth.append(id); auth.append(cose)
+        func text(_ s: String) -> Data { var d = Data([0x60 | UInt8(s.utf8.count)]); d.append(Data(s.utf8)); return d }
+        var out = Data([0xA3])
+        for part in [text("fmt"), text("none"), text("attStmt"), Data([0xA0]), text("authData"), Data([0x59, UInt8(auth.count >> 8), UInt8(auth.count & 255)]), auth] { out.append(part) }
+        return out
     }
     /// Proof for one sign-in. `hash` covers the site's own one-time challenge, so an old proof is worthless.
     func sign(_ hash: Data) throws -> (auth: Data, signature: Data) {

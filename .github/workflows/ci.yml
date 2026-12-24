@@ -20,7 +20,7 @@ jobs:
         env: { BASE: "${{ github.event.pull_request.base.sha || github.event.before }}" }
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE" 2>/dev/null; then files=$(git ls-files); else files=$(git diff --name-only "$BASE" HEAD); fi
-          echo "$files" | grep -qE '^(Foldlatch|FoldlatchTests|FoldlatchUITests|FoldlatchWidgets|FoldlatchAutoFill|Shared|scripts/make_project.py|Foldlatch.xcodeproj)/?' && echo app=true >> "$GITHUB_OUTPUT" || echo app=false >> "$GITHUB_OUTPUT"
+          echo "$files" | grep -qE '^(Foldlatch|FoldlatchTests|FoldlatchUITests|FoldlatchWidgets|FoldlatchAutoFill|Shared|Core|Config|scripts/make_project.py|Foldlatch.xcodeproj)/?' && echo app=true >> "$GITHUB_OUTPUT" || echo app=false >> "$GITHUB_OUTPUT"
           echo "$files" | grep -qE '^(website|server)/' && echo site=true >> "$GITHUB_OUTPUT" || echo site=false >> "$GITHUB_OUTPUT"
 
   server:
