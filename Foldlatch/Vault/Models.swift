@@ -1,0 +1,138 @@
+import Foundation
+import UniformTypeIdentifiers
+
+enum ItemKind: String, Codable, Sendable { case photo, video, document }
+
+struct VaultItem: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var kind: ItemKind
+    var filename: String
+    var type: String
+    var byteCount: Int
+    var width: Int?, height: Int?, duration: Double?
+    var createdAt: Date
+    var addedAt = Date.now
+    var albumID: UUID?
+    var blobID: UUID
+    var thumbID: UUID?
+    /// Set while space saver keeps only a smaller copy here; the original is in the backup folder.
+    var originalBlobID: UUID?
+    /// The moving half of a Live Photo. It is never shared, and an edited copy never gets it, because it could show what the edit hid.
+    var motion: Motion?
+    struct Motion: Codable, Hashable, Sendable { let id: UUID, digest: Data, size: Int }
+    /// Every sealed file this item owns.
+    var files: [UUID] { [blobID, thumbID, originalBlobID, motion?.id].compactMap { $0 } }
+    var favorite = false
+    var trashedAt: Date?
+    var digest: Data
+    var visualHash: UInt64?
+    var labels: [String] = []
+    var text: String?
+    var note: String?
+    var expiresAt: Date?
+    var sharedBy: String?
+    /// Set by the sender's end date. Separate from expiresAt, which the owner can also set on their own items.
+    var restricted: Bool?
+
+    var utType: UTType { UTType(type) ?? .data }
+    /// Received items with an end date can be viewed but not exported or passed on.
+    var isRestricted: Bool { restricted == true }
+
+    /// The full-size original is gone for good, so the smaller copy becomes the item.
+    mutating func becomeSmaller(_ digest: Data) { originalBlobID = nil; self.digest = digest; type = "public.heic"; filename = (filename as NSString).deletingPathExtension + ".heic" }
+
+    /// Rebuilds an item from an untrusted sender. Only plain, range-checked values survive.
+    static func received(_ s: VaultItem, blobID: UUID, digest: Data, size: Int, expiresAt: Date?, now: Date = .now) -> VaultItem {
+        let name = (s.filename as NSString).lastPathComponent.plain(120)
+        let seconds = s.duration.flatMap { $0.isFinite && $0 >= 0 && $0 < 1_000_000 ? $0 : nil }
+        let made = min(max(s.createdAt.timeIntervalSince1970, 0), now.timeIntervalSince1970)
+        var i = VaultItem(kind: s.kind, filename: name.isEmpty ? "Item" : name, type: String(s.type.prefix(120)), byteCount: size, duration: seconds,
+                          createdAt: Date(timeIntervalSince1970: made), blobID: blobID, digest: digest)
+        i.expiresAt = expiresAt.map { min($0, now.addingTimeInterval(100 * 365 * 86_400)) }; i.restricted = expiresAt != nil
+        return i
+    }
+
+    /// Strips everything the recipient has no need to see.
+    func forSharing() -> VaultItem {
+        var i = self
+        i.id = UUID(); i.albumID = nil; i.thumbID = nil; i.originalBlobID = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
+        i.labels = []; i.text = nil; i.note = nil; i.expiresAt = nil; i.sharedBy = nil; i.restricted = nil; i.addedAt = .now
+        return i
+    }
+}
+
+struct AlbumLock: Codable, Hashable, Sendable { let salt: Data, check: Data, iterations: Int }
+
+struct Album: Codable, Identifiable, Hashable, Sendable {
+    var id = UUID()
+    var name: String
+    var tint = 0
+    var coverID: UUID?
+    var lock: AlbumLock?
+    var createdAt = Date.now
+}
+
+struct VaultIndex: Codable, Sendable {
+    var version = 1
+    var items: [VaultItem] = []
+    var albums: [Album] = []
+    /// Where the private browser saves. Made the first time something is saved from the web.
+    var webAlbum: UUID?
+    var identity: Identity
+    var displayName = ""
+    var contacts: [ContactCard] = []
+    var records: [PrivateRecord] = []
+    var decoyVaultID: UUID?
+    /// An erase PIN is set. Only the main vault's record means anything; the decoy keeps its own, so its screen looks the same.
+    var eraseSet: Bool?
+    /// The decoy's own pretend value for erasing after wrong PINs. The real one lives with the lock screen.
+    var eraseAfter: Int?
+    var backupBookmark: Data?
+    var backupID = UUID()
+    var lastBackup: Date?
+    var autoBackup = false
+    /// The recovery key was shown but never confirmed as saved.
+    var recoveryUnconfirmed: Bool?
+    /// An older index had to be used, so unknown files may be real items and must not be swept.
+    var needsRescue: Bool?
+    /// Contacts whose safety numbers the owner compared.
+    var verified: [Data]?
+    /// How switches appear in a decoy, where they don't reach the main vault's settings.
+    var shown: [String: Bool]?
+    /// In a decoy: a digest of the last recovery key it made, so that testing that key works there too.
+    var keyMade: Data?
+    /// In a decoy: when its break-in log was cleared. The main vault's own log is never touched from there.
+    var logCleared: Date?
+    /// In the main vault: the owner wants failed attempts recorded, whatever the decoy's switch does.
+    var keepsLog: Bool?
+    /// Links this vault has shared and can still stop.
+    var links: [LinkRecord]?
+    /// Vaults used together with other people.
+    var shared: [SharedVault.Link]?
+    /// Set while AutoFill is on: the key of its separate copy.
+    var autofill: Data?
+    /// Set if the owner lets iOS keep a list of sites and usernames, to suggest logins above the keyboard.
+    var suggest: Bool?
+    /// Set if the owner lets the AutoFill copy hold cards too, to insert one detail at a time.
+    var fillCards: Bool?
+    /// Set while big changes wait an hour.
+    var slow: SlowDown?
+    /// What appears when the phone is turned over.
+    var cover: Cover?
+    /// People paired in person, to check on a call.
+    var people: [KnownPerson]?
+    /// When the owner last proved their recovery key works.
+    var recoveryChecked: Date?
+    /// What happened in this vault, newest last.
+    var activity: [VaultEvent]?
+}
+
+struct BreakInRecord: Codable, Identifiable, Sendable {
+    var id = UUID()
+    let date: Date
+    let photo: Data?
+    /// Why there is no photo, in words for the owner.
+    var missing: String? = nil
+}
+
+/// Details worth keeping that aren't files. Stored inside the encrypted index.

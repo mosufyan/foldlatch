@@ -1,0 +1,97 @@
+# Everything asked for
+
+One line per request. Updated as work lands. "Built" means the code exists. "Tested" means its tests have passed on the current code or the last time it changed.
+
+## Still to do
+- [ ] **Encrypted chat, what's left** (design: `docs/superpowers/specs/2026-12-21-private-chat-design.md`)
+  - [ ] Record and play voice messages on a real iPhone
+  - [ ] Notifications while the app is closed (needs the paid Apple account)
+  - [x] Internal review on 21 December 2026: 10 serious and several smaller defects, fixed, with tests
+  - [x] Second look at those fixes, the same day: 3 more serious defects and about 20 smaller, fixed
+  - [ ] A daily total on the relay can be used up by someone with very many networks. App Attest would close this, and needs the paid Apple account
+  - [ ] Outside review of the encryption, before it's advertised
+- [ ] **Move to and from other password apps** through iOS: built, unit tested, not tried on a real phone
+- [ ] **Keep researching** privacy, trust and private tools, and add what is useful to the app and website
+- [ ] **Test every screen**: done on iPhone; iPad checked for the library, albums, records, settings, chat, photo editor, tools, Plus, large text and landscape; widgets and Dynamic Island checked by eye. Left: saying the Siri phrases aloud, which needs a real phone
+- [ ] Upload to GitHub after each part passes
+
+## Built, needs another look on screen
+- [ ] Passkeys
+- [x] Signs and landmarks that give a place away: Signs and plates, Blur the background (editor Hide)
+
+## Built and tested
+- [x] Research round, 21 December 2026 (competitors, iOS 26/27, OWASP MASVS). Already had: CryptoKit X-Wing, clipboard expiry, Face ID bound to enrolled faces, recording shield, Control Center buttons, face-down lock, tracker blocking
+- [x] Emergency erase: an erase PIN in a third same-size slot, and erase after 10/15/20 wrong keypad PINs. Code reviewed; fixed: erase PIN dropped on recovery/restore, a break-in photo surviving, covers counting
+- [x] Second opinion on messages from Apple's on-device model; can only add warnings, guarded against text inside the message
+- [x] Password health score ring
+- [x] Security audit against OWASP MASVS v2, 21 December 2026: no critical or high. Fixed: AutoFill suggestions left after erase, album PIN guesses now remembered with growing waits and 6 digits, complete file protection by default, passcode asked when Face ID isn't set up, recovery sheet text no longer selectable, no Live Activity under a cover, download size counted as it arrives, privacy manifest
+- [x] Recovery key saved as a PDF to print or keep offline, after a warning (21 December 2026)
+- [x] Cards filled in one detail at a time from AutoFill, after Face ID, only if turned on (needs the paid Apple account to try on a phone)
+- [x] Tests repeated on the final code, 21 December 2026: 1,872 app test runs, none failed (each chat test 25 times, every other 7 times); 42 server tests
+- [x] One logo everywhere: app, widgets, Dynamic Island, share page, website
+- [x] Security review of everything outside chat, 21 December 2026: nothing of the highest severity; 11 defects, fixed. A recovery key could show in the app switcher, a waiting share could be lost, a decoy could be noticed, and a collage could leave a locked album
+- [x] Photos, videos, files and scans in an encrypted vault; albums with their own PIN; search; trash
+- [x] Offer to delete the originals after adding
+- [x] Camera straight into the vault
+- [x] Post-quantum encryption; Face ID; recovery key and recovery sheets; second factor
+- [x] Decoy vault, disguise, break-in log, hide the app
+- [x] Turn the phone over to show another page, chosen in the app
+- [x] Haptics, animations, Siri, widgets, Dynamic Island (Siri not checked by voice)
+- [x] Passwords, usernames, tokens, API keys, notes; suggested passwords; offer to save; two-factor codes
+- [x] Credit cards, debit cards, bank details
+- [x] Shared vaults for everything; private sharing; share by link with an emailed code
+- [x] Encrypted backup in a folder the person chooses
+- [x] QR code and link checker; message checker; clean a photo; help with threats
+- [x] Professional photo editing; hide private details; collages; clips and GIFs; PDF, video and file tools
+- [x] Private browser that keeps nothing (on 21 December 2026 a crash in it, and in the page shown when the phone is turned over, was found and fixed)
+- [x] Website: new design, every feature, new screenshots, a film for each of the 32 features (not published)
+- [x] Guide with a short demo of every feature
+- [x] **Encrypted chat**: invite one person with a code or link that works once; post-quantum end-to-end encryption with a new key for every message; text, photos, videos, voice, passwords; audio and video up to 1 minute
+  - [x] The sender chooses: once, a few seconds, until a date, or keep. Saving only if the sender allows it
+  - [x] Take back one thing or everything; block and report
+  - [x] Screenshots of a chat come out empty (checked in the simulator); attempts are told
+  - [x] Screen recording: both are told, media stays covered and isn't used up; "Send anyway" only after a clear warning
+  - [x] Profile picture, 24-hour status, reactions, folded-paper stickers, stickers from your own photos
+  - [x] Motto shown word for word; demo in the Guide
+- [x] Live Photos kept whole; mark an ID copy; "Is it really you?" caller check
+- [x] Plans: free, free until a date, or in Plus; early users keep what they had; owner's console with sales totals (not deployed, and sales totals not tried with a real Apple key). Written up with prices in `docs/LAUNCH.md`
+- [x] Name and logo (first design); repository renamed to foldlatch; checks on GitHub
+
+- [x] Save the recovery key as a branded, printable page (colours, logo, the motto); fill in cards from AutoFill after Face ID, only when turned on
+- [x] **PDF tools, all on the phone**: fill and sign, split, PDF to pictures, take out the text (reads scans too), password lock (long passwords only, with a suggestion), page numbers, watermark, crop, Word/Excel/PowerPoint to PDF with the internet blocked
+- [x] **Smaller copies**: under a size (200 KB, 500 KB, 1 MB, 2 MB), a longest side, JPEG, HEIC or PNG
+- [x] Private browser: choose photos and videos by picture (videos up to 300 MB); saved to a From the web album or one you choose, remembered; HTTPS pages only
+- [x] Break-in log: the notice opens the log; says why a photo is missing; asks for the camera
+- [x] Privacy policy and terms open the pages on vault.mohammedsufyan.com
+- [x] Covers: a new calculator, plus Notes and Stopwatch; the Home Screen icon switches with the cover; new icons for Sums, Notes and Stopwatch. iOS doesn’t allow changing the app’s name, so Settings explains the Shortcuts way
+- [x] Website and films brought up to date with all of the above
+- [ ] Automatic checks and deploy on GitHub, modelled on the portfolio site (in progress)
+
+## Decided: not in version 1
+- Live sync of the whole vault between a person's own devices. A mistake while merging could lose photos, and it can't be tested without real devices signed in to iCloud. A shared vault with one's own iPad covers the need, and the Guide says how.
+- Other languages. Security wording needs a native speaker's check first.
+
+## Needs the owner
+- [ ] Buy the domain; trademark search
+- [ ] Choose the security contact email for the website's Report a problem section and security.txt
+- [ ] Decide the export-compliance answer (ITSAppUsesNonExemptEncryption is NO, but the app has end-to-end encryption)
+- [ ] Album items could be encrypted under the album PIN, not only hidden by it
+- [ ] Move to a fresh public repository (no personal email in its history), so the automatic checks run free
+- [x] Checked the whole history for secrets and personal details before going public; added a licence (all rights reserved) and a security policy
+- [ ] Paid Apple Developer account; prices; legal name and contact address
+- [ ] An email address for reports of abuse in chat, answered within a day (Apple requires it)
+- [ ] Hosting and email accounts for the servers and website
+- [ ] Try it on a real iPhone: AutoFill, passkeys, camera, voice, turning the phone over
+- [ ] Independent security audit; review of the chat by an abuse specialist
+
+## 2026-12-22 — Pro tool upgrades and vault privacy (branch tools-pro)
+- [x] PDF: true redaction (typed words, scans, words split over lines, comments), remove hidden data by default
+- [x] Photo editor: Level from the horizon, live histogram with clipping marks
+- [x] Mark a copy: cover ID numbers but the last 4, cover the face photo, strength, line spacing, reference code
+- [x] Security check-up with score; Activity record (screenshots, recordings, shares, exports, deletions, PIN changes); openings not logged so a decoy looks normal
+- [x] Independent review findings fixed; 200 unit tests and walkthroughs pass
+- [x] Video captions made from speech on the phone (never sent anywhere), editable lines
+- [x] Collage soft photo background
+- [x] Clip slow zoom aims at what the eye goes to first
+- [x] Photo editor: select the subject, or blur and change the background
+- [x] Guide pages for Security check-up and Activity; Edit, PDF and Mark pages updated

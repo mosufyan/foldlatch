@@ -1,0 +1,1 @@
+# Real secrets are never committed. Known test values carry an inline "gitleaks:allow" note saying why.

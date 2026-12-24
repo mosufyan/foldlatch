@@ -1,0 +1,8 @@
+{
+  "name": "foldlatch-site-tests",
+  "private": true,
+  "type": "module",
+  "description": "Checks the website on phones, tablets, laptops and a 4K screen. Only for the automatic checks: nothing here is served.",
+  "scripts": { "test": "playwright test", "install-browser": "playwright install --with-deps chromium" },
+  "devDependencies": { "@axe-core/playwright": "4.14.1", "@playwright/test": "1.66.1" }
+}

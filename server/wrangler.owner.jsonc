@@ -1,0 +1,11 @@
+{
+  // The owner's console. Deploy with `wrangler deploy -c wrangler.owner.jsonc`. Steps are in docs/LAUNCH.md.
+  // Secrets: OWNER_SETUP (from `node dev/keys.js`), PLAN_KEY (same), and later ASC_KEY, ASC_KEY_ID, ASC_ISSUER, ASC_VENDOR.
+  "name": "foldlatch-owner", "main": "src/owner-worker.js", "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false }, "workers_dev": false,
+  "assets": { "directory": "public-owner", "binding": "ASSETS", "run_worker_first": true },
+  "durable_objects": { "bindings": [{ "name": "OWNER", "class_name": "OwnerObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OwnerObject"] }],
+  "ratelimits": [{ "name": "OWNER_LIMIT", "namespace_id": "1003", "simple": { "limit": 60, "period": 60 } }],
+  "vars": { "SITE": "https://owner.foldlatch.app" }
+}

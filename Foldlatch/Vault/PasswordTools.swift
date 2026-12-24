@@ -1,0 +1,91 @@
+import CryptoKit
+import Foundation
+
+enum PasswordMaker {
+    struct Recipe: Equatable { var memorable = false, length = 20, words = 5, digits = true, symbols = true, avoidLookalikes = true }
+    private static func pick<T>(_ a: [T]) -> T { var g = SystemRandomNumberGenerator(); return a.randomElement(using: &g)! }
+
+    static func make(_ r: Recipe) -> String { r.memorable ? memorable(r.words) : random(r) }
+    static func random(_ r: Recipe) -> String {
+        func set(_ s: String) -> [Character] { s.filter { !r.avoidLookalikes || !"l1IO0o|".contains($0) }.map { $0 } }
+        let sets = [set("abcdefghijklmnopqrstuvwxyz"), set("ABCDEFGHIJKLMNOPQRSTUVWXYZ")] + (r.digits ? [set("0123456789")] : []) + (r.symbols ? [set("!@#$%^&*-_=+?")] : []), all = sets.flatMap { $0 }
+        // Drawn again until every kind appears, which keeps the choice even. Placing one of each first would not.
+        while true { let p = (0..<max(8, r.length)).map { _ in pick(all) }; if sets.allSatisfy({ s in p.contains { s.contains($0) } }) { return String(p) } }
+    }
+    private static let start = "b c d f g h j k l m n p r s t v w z br cl dr fl gr pl st tr".split(separator: " ").map(String.init), middle = ["a", "e", "i", "o", "u"], end = ["l", "m", "n", "r", "s", "t"]
+    /// Made-up words that can be said aloud: about 26 × 5 × 18 × 5 × 6 choices each, or 16 bits.
+    static func memorable(_ words: Int) -> String { (0..<max(4, words)).map { _ in pick(start) + pick(middle) + pick(Array(start.prefix(18))) + pick(middle) + pick(end) }.joined(separator: "-") }
+}
+
+enum PasswordStrength: Int, Comparable, Sendable {
+    case weak, fair, strong
+    static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    var name: String { switch self { case .weak: "Weak"; case .fair: "Fair"; case .strong: "Strong" } }
+    private static let common = "password qwerty letmein welcome admin login iloveyou monkey dragon football baseball sunshine princess abc123 master shadow michael superman batman trustno passw0rd secret hello freedom whatever starwars asdf zxcv 1q2w3e changeme default root test summer winter spring autumn".split(separator: " ").map(String.init)
+    /// Estimates how many guesses a password takes, after shrinking the parts attackers try first: common words, runs and repeats.
+    static func bits(_ p: String) -> Double {
+        var s = p.lowercased().replacingOccurrences(of: "@", with: "a").replacingOccurrences(of: "$", with: "s").replacingOccurrences(of: "0", with: "o").replacingOccurrences(of: "3", with: "e"), extra = 0.0
+        for w in common where s.contains(w) { s = s.replacingOccurrences(of: w, with: ""); extra += 6 }
+        if let y = s.range(of: "(19|2[o0])[0-9o]{2}", options: .regularExpression) { s.removeSubrange(y); extra += 6 }
+        var useful = 0.0, last: UInt32?, step: Int?
+        for u in s.unicodeScalars { let d = last.map { Int(u.value) - Int($0) }; useful += d != nil && abs(d!) <= 1 && d == step ? 0.15 : d == 0 ? 0.4 : 1; step = d; last = u.value }
+        let pool = [("[a-z]", 26.0), ("[A-Z]", 26), ("[0-9]", 10), ("[^A-Za-z0-9]", 33)].reduce(0) { $0 + (p.range(of: $1.0, options: .regularExpression) != nil ? $1.1 : 0) }
+        let variety = Double(Set(s).count) / Double(max(1, min(s.count, 12)))
+        return useful * log2(max(2, pool)) * min(1, 0.35 + variety) + extra
+    }
+    static func of(_ p: String) -> PasswordStrength { let b = bits(p); return b < 45 ? .weak : b < 70 ? .fair : .strong }
+}
+
+/// Problems worth fixing. All found on the phone, except leaks, which are looked up only when the owner asks.
+struct SecretCheck: Sendable {
+    enum Problem: String, CaseIterable, Sendable { case leaked, reused, weak, insecure, expiring, noCode }
+    var found: [Problem: [UUID]] = [:]
+    var count: Int { Problem.allCases.filter { $0 != .noCode }.reduce(0) { $0 + (found[$1]?.count ?? 0) } }
+    /// How many saved passwords have none of the real problems, and out of how many. Suggestions such as adding a code don't count against it.
+    var good = 0, total = 0
+    /// 0 to 100, or nil with no passwords saved.
+    var score: Int? { total == 0 ? nil : Int((Double(good) / Double(total) * 100).rounded()) }
+    private static let known: Set<String> = ["google.com", "apple.com", "icloud.com", "github.com", "gitlab.com", "microsoft.com", "live.com", "amazon.com", "aws.amazon.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "linkedin.com", "reddit.com", "dropbox.com", "paypal.com", "discord.com", "slack.com", "twitch.tv", "openai.com", "anthropic.com", "cloudflare.com", "digitalocean.com", "npmjs.com", "stripe.com", "coinbase.com", "proton.me", "wordpress.com", "atlassian.com"]
+
+    static func run(_ records: [PrivateRecord], leaked: Set<UUID> = [], now: Date = .now) -> SecretCheck {
+        var c = SecretCheck(), users: [String: [UUID]] = [:]
+        for r in records where r.archived != true {
+            let passwords = r.fields.filter { $0.secret && $0.style == nil && $0.label.localizedCaseInsensitiveContains("password") && !$0.value.isEmpty }.map(\.value)
+            for p in Set(passwords) { users[p, default: []].append(r.id) }
+            if passwords.contains(where: { PasswordStrength.of($0) == .weak }) { c.found[.weak, default: []].append(r.id) }
+            if r.fields.contains(where: { $0.style == .url && $0.value.lowercased().hasPrefix("http://") && !passwords.isEmpty }) { c.found[.insecure, default: []].append(r.id) }
+            if let e = r.expires, e < now.addingTimeInterval(60 * 86_400) { c.found[.expiring, default: []].append(r.id) }
+            if r.kind == .login, let h = r.website.flatMap(PrivateRecord.host), known.contains(where: { h == $0 || h.hasSuffix("." + $0) }), !r.fields.contains(where: { $0.style == .code && !$0.value.isEmpty }) { c.found[.noCode, default: []].append(r.id) }
+            if leaked.contains(r.id) { c.found[.leaked, default: []].append(r.id) }
+        }
+        let reused = Set(users.values.filter { $0.count > 1 }.flatMap { $0 }); if !reused.isEmpty { c.found[.reused] = records.map(\.id).filter(reused.contains) }
+        let holding = Set(users.values.flatMap { $0 }), bad = Set([Problem.leaked, .reused, .weak, .insecure].flatMap { c.found[$0] ?? [] })
+        c.total = holding.count; c.good = holding.subtracting(bad).count
+        return c
+    }
+}
+
+/// Asks Have I Been Pwned whether a password is in a known leak. Only the first 5 characters of its SHA-1 leave the phone,
+/// which hundreds of other passwords share, and padding hides the size of the reply. Off unless the owner runs it.
+enum LeakCheck {
+    typealias Fetch = @Sendable (URLRequest) async throws -> (Data, Int)
+    static let fetch: Fetch = { r in
+        let s = URLSession(configuration: .ephemeral); defer { s.finishTasksAndInvalidate() }
+        let (d, a) = try await s.data(for: r); return (d, (a as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+    static func isLeaked(_ password: String, fetch: Fetch = fetch) async throws -> Bool {
+        let h = Insecure.SHA1.hash(data: Data(password.utf8)).map { String(format: "%02X", $0) }.joined()
+        var r = URLRequest(url: URL(string: "https://api.pwnedpasswords.com/range/\(h.prefix(5))")!); r.setValue("true", forHTTPHeaderField: "Add-Padding"); r.setValue("PasswordCheck/1", forHTTPHeaderField: "User-Agent"); r.httpShouldHandleCookies = false; r.timeoutInterval = 20
+        let (d, status) = try await fetch(r); guard status == 200, let t = String(data: d, encoding: .utf8) else { throw VaultError.offline }
+        return t.split(whereSeparator: \.isNewline).contains { l in let p = l.split(separator: ":"); return p.count == 2 && p[0].uppercased() == h.dropFirst(5) && (Int(p[1]) ?? 0) > 0 }
+    }
+    static func run(_ records: [PrivateRecord], fetch: @escaping Fetch = fetch) async throws -> Set<UUID> {
+        var seen: [String: Bool] = [:], out = Set<UUID>()
+        for r in records where r.archived != true { for f in r.fields where f.secret && f.style == nil && f.label.localizedCaseInsensitiveContains("password") && !f.value.isEmpty {
+            try Task.checkCancellation()
+            if seen[f.value] == nil { seen[f.value] = try await isLeaked(f.value, fetch: fetch) }
+            if seen[f.value] == true { out.insert(r.id) }
+        } }
+        return out
+    }
+}

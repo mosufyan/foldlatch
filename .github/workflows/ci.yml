@@ -1,0 +1,175 @@
+name: CI
+# Every change is checked here. A merge to main that touches the website or the server also deploys them to
+# vault.mohammedsufyan.com, but only once every check has passed. Actions are pinned to exact commits.
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch: { inputs: { walkthroughs: { description: Also run the slow app walkthroughs, type: boolean, default: false } } }
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: "${{ github.event_name == 'pull_request' }}" }
+jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs: { app: "${{ steps.c.outputs.app }}", site: "${{ steps.c.outputs.site }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - id: c
+        env: { BASE: "${{ github.event.pull_request.base.sha || github.event.before }}" }
+        run: |
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE" 2>/dev/null; then files=$(git ls-files); else files=$(git diff --name-only "$BASE" HEAD); fi
+          echo "$files" | grep -qE '^(Foldlatch|FoldlatchTests|FoldlatchUITests|FoldlatchWidgets|FoldlatchAutoFill|Shared|scripts/make_project.py|Foldlatch.xcodeproj)/?' && echo app=true >> "$GITHUB_OUTPUT" || echo app=false >> "$GITHUB_OUTPUT"
+          echo "$files" | grep -qE '^(website|server)/' && echo site=true >> "$GITHUB_OUTPUT" || echo site=false >> "$GITHUB_OUTPUT"
+
+  server:
+    name: Server tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults: { run: { working-directory: server } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Tests, with coverage
+        run: node --test --experimental-test-coverage --test-timeout=30000 --test-force-exit test/*.test.js
+      - name: No outside packages
+        run: node -e "const p=require('./package.json'); if (p.dependencies||p.devDependencies) { console.error('The server must not depend on outside packages'); process.exit(1) }"
+
+  site:
+    name: Website headers, links and privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - name: The home page matches the app's Guide
+        run: python3 website/build.py && git diff --exit-code website/index.html
+      - name: Security headers and every link
+        run: node scripts/ci/site-check.mjs
+      - name: No trackers, outside hosts or promises we can't keep
+        run: python3 -I scripts/ci/privacy_check.py
+
+  screens:
+    name: Website on ${{ matrix.size }}
+    needs: [site]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { size: [phone, phone-landscape, tablet, tablet-landscape, laptop, tv-4k] }
+    defaults: { run: { working-directory: website/test } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: website/test/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - name: Fits, reads well, accessible (axe)
+        run: npx playwright test --project=${{ matrix.size }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: "screens-${{ matrix.size }}", path: website/test/test-results, retention-days: 7 }
+
+  dependencies:
+    name: Known flaws in test tools
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults: { run: { working-directory: website/test } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm audit --audit-level=high
+
+  secrets:
+    name: Gitleaks (secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  scan:
+    name: Semgrep and Bandit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.13" }
+      - run: python -m pip install --upgrade semgrep bandit
+      - name: Semgrep (JavaScript, Swift, secrets)
+        run: semgrep scan --config p/javascript --config p/swift --config p/security-audit --config p/secrets --error --exclude=build --exclude=node_modules --exclude=website/media .
+      - name: Bandit (Python)
+        run: bandit -q -ll $(git ls-files '*.py')
+
+  codeql:
+    name: CodeQL (JavaScript)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with: { languages: javascript-typescript, queries: security-extended }
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+
+  app:
+    name: iPhone tests
+    needs: [changes]
+    if: needs.changes.outputs.app == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Use the newest installed Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Build and test
+        run: |
+          set -o pipefail
+          node server/dev/local.js > relay.log 2>&1 &   # the chat tests talk to the real relay code
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if 'iPhone' in x['name']][-1])")
+          xcodebuild test -project Foldlatch.xcodeproj -scheme Foldlatch -destination "id=$ID" ${{ inputs.walkthroughs != true && '-only-testing:FoldlatchTests' || '-skip-testing:FoldlatchUITests/FilmTests' }} -derivedDataPath build/dd -resultBundlePath build/result.xcresult | grep -E ": error:|Test Case|\*\*"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with: { name: test-results, path: build/result.xcresult, retention-days: 7 }
+
+  deploy:
+    name: Deploy website and server
+    needs: [changes, server, site, screens, dependencies, secrets, scan, codeql]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.site == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: { name: production, url: "https://vault.mohammedsufyan.com" }
+    permissions: { contents: write }
+    concurrency: { group: deploy, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Deploy
+        working-directory: server
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: 2712c6c88b1bcc4be94ac0315985b0e9 }
+        run: npx --yes wrangler@4.176.2 deploy
+      - name: Check the live site
+        run: |
+          set -e
+          for p in / /privacy /terms /support /security; do
+            h=$(curl -fsS -D - -o /dev/null "https://vault.mohammedsufyan.com$p")
+            echo "$h" | grep -qi "^content-security-policy: default-src 'none'" || { echo "$p: no strict CSP"; exit 1; }
+            echo "$h" | grep -qi "^x-content-type-options: nosniff" || { echo "$p: no nosniff"; exit 1; }
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' https://vault.mohammedsufyan.com/wrangler.jsonc)" = 404
+      - name: Tag the release
+        run: |
+          git tag "site-$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}"
+          git push origin --tags

@@ -1,0 +1,84 @@
+#if DEBUG
+import AVFoundation
+import UIKit
+
+/// Used by the UI tests only and compiled out of release builds. Keeps test vaults away from a real one.
+@MainActor enum TestSupport {
+    private static var args: [String] { ProcessInfo.processInfo.arguments }
+    /// Lets the tests take pictures of screens that otherwise come out empty.
+    nonisolated static let showsAll = ProcessInfo.processInfo.arguments.contains("-showall")
+    static func model() -> AppModel? {
+        guard args.contains("-uitest") else { return nil }
+        let root = URL.applicationSupportDirectory.appending(path: "FoldlatchUITest")
+        if args.contains("-reset") {
+            try? FileManager.default.removeItem(at: root); Keychain.delete(Lockout.account)
+            for k in ["lockDelay", "faceDown", "breakIn", "biometrics", "calculator", "cover", "coverNotes", "appearance", "island", "attemptsSeen", "eraseAfter"] { UserDefaults.standard.removeObject(forKey: k) }
+        }
+        return AppModel(KeyManager(root: root))
+    }
+    /// Puts a few things in Plus, for someone who installed today.
+    static func plan() { if args.contains("-plus") { var p = Plan(); p.live = true; p.seq = 1; p.freeItems = 250; for k in [Perk.clip, .autoBackup, .spaceSaver, .items] { p.perks[k.rawValue] = .init(plan: "plus", from: "2026-01-01", keep: true) }; Plus.shared.use(p, joined: .now) } }
+    /// The two halves of a real Live Photo: a still and a film that carry the same identifier.
+    static func livePhoto() async throws -> (still: URL, film: URL) {
+        let id = UUID().uuidString, dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), a = dir.appending(path: "IMG_0042.jpg"), b = dir.appending(path: "IMG_0042.mov"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let g = UIGraphicsImageRenderer(size: .init(width: 360, height: 640), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { c in UIColor.systemTeal.setFill(); c.fill(.init(x: 0, y: 0, width: 360, height: 640)); UIColor.white.setFill(); c.cgContext.fillEllipse(in: .init(x: 110, y: 120, width: 80, height: 80)) }
+        let d = CGImageDestinationCreateWithURL(a as CFURL, "public.jpeg" as CFString, 1, nil)!; CGImageDestinationAddImage(d, g.cgImage!, [kCGImagePropertyMakerAppleDictionary: ["17": id]] as CFDictionary); guard CGImageDestinationFinalize(d) else { throw VaultError.unsupported }
+        let source = try await film(); defer { try? FileManager.default.removeItem(at: source) }; let asset = AVURLAsset(url: source), wr = try AVAssetWriter(outputURL: b, fileType: .mov), rd = try AVAssetReader(asset: asset)
+        func item(_ k: AVMetadataIdentifier, _ v: any NSCopying & NSObjectProtocol, _ t: CFString) -> AVMetadataItem { let m = AVMutableMetadataItem(); m.identifier = k; m.value = v; m.dataType = t as String; return m }
+        wr.metadata = [item(.quickTimeMetadataContentIdentifier, id as NSString, kCMMetadataBaseDataType_UTF8)]
+        var pipes: [(AVAssetWriterInput, AVAssetReaderTrackOutput)] = []
+        for t in try await asset.load(.tracks) { let o = AVAssetReaderTrackOutput(track: t, outputSettings: nil), i = AVAssetWriterInput(mediaType: t.mediaType, outputSettings: nil, sourceFormatHint: try await t.load(.formatDescriptions).first); rd.add(o); wr.add(i); pipes.append((i, o)) }
+        let still = AVMetadataIdentifier("mdta/com.apple.quicktime.still-image-time"); var f: CMFormatDescription?
+        CMMetadataFormatDescriptionCreateWithMetadataSpecifications(allocator: nil, metadataType: kCMMetadataFormatType_Boxed, metadataSpecifications: [[kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier: still.rawValue, kCMMetadataFormatDescriptionMetadataSpecificationKey_DataType: kCMMetadataBaseDataType_SInt8]] as CFArray, formatDescriptionOut: &f)
+        let mi = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: f), ma = AVAssetWriterInputMetadataAdaptor(assetWriterInput: mi); wr.add(mi)
+        rd.startReading(); wr.startWriting(); wr.startSession(atSourceTime: .zero); ma.append(.init(items: [item(still, 0 as NSNumber, kCMMetadataBaseDataType_SInt8)], timeRange: .init(start: .init(value: 1, timescale: 1), duration: .init(value: 1, timescale: 100)))); mi.markAsFinished()
+        var open = pipes; while !open.isEmpty { for (n, p) in open.enumerated().reversed() where p.0.isReadyForMoreMediaData { if let s = p.1.copyNextSampleBuffer() { p.0.append(s) } else { p.0.markAsFinished(); open.remove(at: n) } }; try await Task.sleep(for: .milliseconds(1)) }
+        await wr.finishWriting(); guard wr.status == .completed else { throw wr.error ?? VaultError.damaged }; return (a, b)
+    }
+    /// Three seconds of moving waves with a soft tone, and a place written into the file.
+    static func film(_ w: Int = 360, _ h: Int = 640, seconds: Int = 3) async throws -> URL {
+        let u = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov"), wr = try AVAssetWriter(outputURL: u, fileType: .mov), m = AVMutableMetadataItem(); m.identifier = .quickTimeMetadataLocationISO6709; m.value = "+38.7223-009.1393/" as NSString; m.dataType = kCMMetadataBaseDataType_UTF8 as String; wr.metadata = [m]
+        let v = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h]), p = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: v, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: w, kCVPixelBufferHeightKey as String: h])
+        let s = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1]); wr.add(v); wr.add(s); wr.startWriting(); wr.startSession(atSourceTime: .zero)
+        let count = AVAudioFrameCount(44100 * seconds), f = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!, a = AVAudioPCMBuffer(pcmFormat: f, frameCapacity: count)!; a.frameLength = count; for i in 0..<Int(count) { a.floatChannelData![0][i] = sinf(Float(i) * 0.06) * 0.3 }
+        var c: CMSampleBuffer?, t = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 44100), presentationTimeStamp: .zero, decodeTimeStamp: .invalid); CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: f.formatDescription, sampleCount: CMItemCount(count), sampleTimingEntryCount: 1, sampleTimingArray: &t, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &c); CMSampleBufferSetDataBufferFromAudioBufferList(c!, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: a.audioBufferList); s.append(c!); s.markAsFinished()
+        for n in 0..<(15 * seconds) {
+            while !v.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }; var b: CVPixelBuffer?; CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA, nil, &b); CVPixelBufferLockBaseAddress(b!, []); let k = Double(n) / 15
+            if let g = CGContext(data: CVPixelBufferGetBaseAddress(b!), width: w, height: h, bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(b!), space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+                g.setFillColor(UIColor(hue: 0.5, saturation: 0.35, brightness: 0.95, alpha: 1).cgColor); g.fill(CGRect(x: 0, y: 0, width: w, height: h)); g.setFillColor(UIColor.white.cgColor); g.fillEllipse(in: CGRect(x: Double(w) * (0.1 + 0.2 * k), y: Double(h) * 0.7, width: Double(w) * 0.2, height: Double(w) * 0.2))
+                for z in 0..<3 { g.setFillColor(UIColor(hue: 0.55, saturation: 0.7, brightness: 0.75 - Double(z) * 0.2, alpha: 1).cgColor); g.move(to: .zero); for x in stride(from: 0, through: w, by: 8) { g.addLine(to: CGPoint(x: Double(x), y: Double(h) * (0.45 - Double(z) * 0.12) + 14 * sin(Double(x) / 40 + k * 3 + Double(z)))) }; g.addLine(to: CGPoint(x: w, y: 0)); g.fillPath() }
+            }
+            CVPixelBufferUnlockBaseAddress(b!, []); p.append(b!, withPresentationTime: CMTime(value: Int64(n), timescale: 15))
+        }
+        v.markAsFinished(); wr.endSession(atSourceTime: CMTime(value: Int64(seconds), timescale: 1)); await wr.finishWriting(); guard wr.status == .completed else { throw VaultError.unsupported }; return u
+    }
+    static func seed(_ store: VaultStore) {
+        guard args.contains("-seed"), store.session.isPrimary, store.index.items.isEmpty else { return }
+        Task {
+            if args.contains("-shared") {
+                let u = URL.cachesDirectory.appending(path: "SharedTest"); try? FileManager.default.removeItem(at: u); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+                if let c = try? Identity().card(name: "Ben") {
+                    try? store.update { $0.contacts = [c]; $0.displayName = "Ana" }
+                    if let id = try? await store.createShared("Family", in: u) { try? await store.setMembers(id, [.init(card: c, role: .editor)]); var r = PrivateRecord.blank(.wifi); r.title = "Home Wi-Fi"; r.set("Network", "Fold"); r.set("Password", "paper-crane-lantern"); r.vault = id; try? store.save(r); try? await store.sync(id) }
+                }
+                return
+            }
+            let a = try? store.createAlbum("Lisbon", tint: 3); _ = try? store.createAlbum("Papers", tint: 1)
+            let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+            for n in 0..<14 {
+                let img = UIGraphicsImageRenderer(size: .init(width: 900, height: 1200), format: f).image { c in
+                    let h = CGFloat(n) / 14, g = CGGradient(colorsSpace: nil, colors: [UIColor(hue: h, saturation: 0.35, brightness: 0.98, alpha: 1).cgColor, UIColor(hue: (h + 0.12).truncatingRemainder(dividingBy: 1), saturation: 0.7, brightness: 0.55, alpha: 1).cgColor] as CFArray, locations: nil)!
+                    c.cgContext.drawLinearGradient(g, start: .zero, end: .init(x: 0, y: 1200), options: [])
+                    UIColor.white.withAlphaComponent(0.85).setFill(); c.cgContext.fillEllipse(in: .init(x: 120 + n * 40, y: 150 + (n % 4) * 60, width: 170, height: 170))
+                    for k in 0..<4 { UIColor(hue: h, saturation: 0.6, brightness: 0.5 - CGFloat(k) * 0.1, alpha: 1).setFill(); let p = UIBezierPath(); p.move(to: .init(x: 0, y: 1200)); for x in stride(from: 0, through: 900, by: 30) { p.addLine(to: .init(x: CGFloat(x), y: 700 + CGFloat(k) * 120 + 60 * sin(CGFloat(x) / 110 + CGFloat(n + k * 2)))) }; p.addLine(to: .init(x: 900, y: 1200)); p.fill() }
+                    if n == 0 { ("RECEIPT 4471" as NSString).draw(at: .init(x: 120, y: 520), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 90), .foregroundColor: UIColor.black]) }
+                    if n == 12 { UIColor(red: 0.05, green: 0.42, blue: 0.27, alpha: 1).setFill(); c.cgContext.fill(.init(x: 480, y: 80, width: 360, height: 110)); ("OAK STREET" as NSString).draw(at: .init(x: 505, y: 102), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 56), .foregroundColor: UIColor.white]) }
+                }
+                if let d = img.jpegData(compressionQuality: 0.85), let u = try? TemporaryCopy.write(d, "photo\(n).jpg") { var i = VaultStore.Incoming(file: u, name: "photo\(n).jpg"); if n == 13 { i.motion = try? await film(900, 1200) }; _ = try? await store.add(i, to: n < 5 ? a?.id : nil) }
+            }
+            if let u = try? await film() { _ = try? await store.add(.init(file: u, name: "waves.mov")) }
+            if let u = try? TemporaryCopy.write(Data("Lease notes: deposit paid in March.".utf8), "lease.txt") { _ = try? await store.add(.init(file: u, name: "lease.txt")) }
+        }
+    }
+}
+#endif

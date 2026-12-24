@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>com.foldlatch.app</string><key>CFBundleURLSchemes</key><array><string>foldlatch</string></array></dict><dict><key>CFBundleURLName</key><string>com.foldlatch.app.codes</string><key>CFBundleURLSchemes</key><array><string>otpauth</string><string>apple-otpauth</string></array></dict></array>
+<key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+<key>FoldlatchPlanKey</key><string></string>
+<key>NSUserActivityTypes</key><array><string>ASCredentialExchangeActivityType</string></array>
+<key>NSSupportsLiveActivities</key><true/>
+<key>LSSupportsOpeningDocumentsInPlace</key><false/>
+<key>CFBundleDocumentTypes</key><array>
+<dict><key>CFBundleTypeName</key><string>Foldlatch Share</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>com.foldlatch.share</string></array></dict>
+<dict><key>CFBundleTypeName</key><string>Foldlatch Contact</string><key>LSHandlerRank</key><string>Owner</string><key>LSItemContentTypes</key><array><string>com.foldlatch.card</string></array></dict>
+</array>
+<key>UTExportedTypeDeclarations</key><array>
+<dict><key>UTTypeIdentifier</key><string>com.foldlatch.share</string><key>UTTypeDescription</key><string>Foldlatch Share</string><key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>foldlatch</string></array></dict></dict>
+<dict><key>UTTypeIdentifier</key><string>com.foldlatch.card</string><key>UTTypeDescription</key><string>Foldlatch Contact</string><key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>foldcard</string></array></dict></dict>
+</array>
+	<key>FoldlatchLinkServer</key>
+	<string>https://vault.mohammedsufyan.com</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>To write captions for your videos. Speech is recognised on this iPhone and never sent anywhere.</string>
+</dict></plist>

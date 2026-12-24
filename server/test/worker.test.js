@@ -1,0 +1,48 @@
+// Runs the real Cloudflare entry point with stand-ins for its storage, clock and limits.
+import test from "node:test"; import assert from "node:assert/strict"; import { register } from "node:module";
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, n) { return s === "cloudflare:workers" ? { url: "data:text/javascript,export class DurableObject { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }", shortCircuit: true } : n(s, c); }`));
+const { default: worker, ChatObject, MeterObject, ShareObject, UsageObject } = await import("../src/worker.js"); const { CHAT } = await import("../src/chat.js"); const { DAILY } = await import("../src/meter.js");
+const b64 = n => Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64url"), id = () => b64(16), key = () => b64(32);
+function world() {
+  const files = new Map(), env = { SECRET: "local-only-secret-that-is-long-enough-0123", CREATE_LIMIT: { limit: async () => ({ success: true }) }, VISIT_LIMIT: { limit: async () => ({ success: true }) }, CHAT_LIMIT: { limit: async () => ({ success: true }) }, SEALED: { get: async k => files.has(k) ? { body: files.get(k) } : null, put: async (k, b) => void files.set(k, b), delete: async k => void files.delete(k) } };
+  const kind = C => { const all = new Map(); return { all, idFromName: n => n, get: n => { if (!all.has(n)) { const d = new Map(), storage = { d, alarm: null, get: async k => { await null; return structuredClone(d.get(k)); }, put: async (k, v) => { await null; d.set(k, structuredClone(v)); }, delete: async k => d.delete(k), deleteAll: async () => { await null; d.clear(); }, setAlarm: async t => { storage.alarm = t; }, deleteAlarm: async () => { storage.alarm = null; } }; const o = new C({ storage, waitUntil() {}, blockConcurrencyWhile: f => f() }, env); o.storage = storage; all.set(n, o); } return all.get(n); } }; };
+  env.CHATS = kind(ChatObject); env.USAGE = kind(UsageObject); env.METERS = kind(MeterObject); env.SHARES = kind(ShareObject);
+  const api = async (path, method, token, body, ip = "192.0.2.1") => { const b = body === undefined ? undefined : body instanceof Uint8Array ? body : Buffer.from(JSON.stringify(body)); const r = await worker.fetch(new Request("https://x.test/api/chat/" + path, { method, headers: { "cf-connecting-ip": ip, ...(b ? { "content-length": String(b.length) } : {}), ...(token ? { authorization: "Bearer " + token } : {}) }, body: b }), env); return r; };
+  return { env, files, api };
+}
+test("a mailbox works through the real entry point", async () => {
+  const w = world(), i = id(), read = key(), write = key(); assert.equal((await w.api("box/" + i, "POST", null, { read, write })).status, 201); assert.equal((await w.api(`box/${i}/messages`, "POST", write, new Uint8Array([1, 2, 3]))).status, 201);
+  const b = new Uint8Array(await (await w.api(`box/${i}/messages`, "GET", read)).arrayBuffer()); assert.deepEqual([...b.subarray(8)], [1, 2, 3]); assert.equal((await w.api(`box/${i}/messages`, "GET", write)).status, 403); assert.equal((await w.api("box/" + i, "DELETE", read)).status, 200); assert.equal((await w.api(`box/${i}/messages`, "GET", write)).status, 404); assert.equal(w.env.CHATS.all.get("box/" + i).storage.d.size, 0, "nothing stays");
+});
+test("a refused creation leaves nothing and removes nothing", async () => {
+  const w = world(), i = id(), good = { read: key(), write: key() }; assert.equal((await w.api("box/" + i, "POST", null, { read: "x" })).status, 400); const o = w.env.CHATS.all.get("box/" + i); assert.equal(o.storage.d.size, 0);
+  const all = await Promise.all([w.api("box/" + i, "POST", null, { read: "x" }), w.api("box/" + i, "POST", null, good), w.api("box/" + i, "POST", null, { read: "y" }), w.api("box/" + i, "POST", null, good)]); assert.deepEqual(all.map(r => r.status), [400, 201, 400, 409]); assert.ok(o.storage.d.has("what")); assert.ok(o.storage.d.has("h"));
+  await w.api(`box/${i}/messages`, "POST", good.write, new Uint8Array([7])); await o.alarm(); assert.ok(o.storage.d.has("h"), "waking up early removes nothing");
+});
+test("a sealed file is deleted by its own clock", async t => {
+  const w = world(), i = id(), owner = key(), reader = key(); assert.equal((await w.api("media/" + i, "POST", null, { owner, reader, parts: 1, opens: 1, days: 1 })).status, 201); assert.equal((await w.api(`media/${i}/parts/0`, "PUT", owner, new Uint8Array(50))).status, 200); assert.equal(w.files.size, 1);
+  const o = w.env.CHATS.all.get("media/" + i), now = Date.now; assert.ok(o.storage.alarm > now()); o.kept.now = () => now() + 25 * 3600e3; await o.alarm(); assert.equal(w.files.size, 0); assert.equal(o.storage.d.size, 0);
+});
+test("sizes are checked and counted before anything is stored", async () => {
+  const w = world(), i = id(), owner = key(); await w.api("media/" + i, "POST", null, { owner, reader: key(), parts: 1, opens: 1, days: 1 });
+  const put = l => worker.fetch(new Request(`https://x.test/api/chat/media/${i}/parts/0`, { method: "PUT", headers: { "cf-connecting-ip": "192.0.2.1", authorization: "Bearer " + owner, ...(l === null ? {} : { "content-length": String(l) }) }, body: new Uint8Array(10) }), w.env);
+  assert.equal((await put(CHAT.part + 5000)).status, 413); assert.equal((await put(null)).status, 413); assert.equal((await put(10)).status, 200);
+  let r = 0; for (let n = 0; n < DAILY.chatPerNetwork + 5; n++) r = (await w.api("box/" + id(), "POST", null, { read: key(), write: key() }, "198.51.100.7")).status; assert.equal(r, 429); assert.equal((await w.api("box/" + id(), "POST", null, { read: key(), write: key() }, "198.51.100.8")).status, 201);
+});
+
+test("file storage stops before it is billed, and the owner hears once", async () => {
+  const { Usage, FREE } = await import("../src/usage.js"); let rec, t = Date.parse("2027-01-10"); const u = new Usage({ get: async () => structuredClone(rec), put: async r => { rec = structuredClone(r); } }, () => t);
+  assert.equal(await u.use("write"), true); assert.equal(rec.writes, 1);
+  let r = await u.review(FREE.stored * 0.5); assert.deepEqual(r.fresh, []);
+  r = await u.review(FREE.stored * 0.85); assert.deepEqual(r.fresh, ["stored"]); assert.deepEqual(r.stopped, []); assert.equal(await u.use("write"), true);
+  r = await u.review(FREE.stored * 0.9); assert.deepEqual(r.fresh, [], "told only once");
+  r = await u.review(FREE.stored * 0.96); assert.deepEqual(r.stopped, ["stored"]); assert.equal(await u.use("write"), false); assert.equal(await u.use("read"), true, "what is stored can still be opened");
+  rec.writes = FREE.writes * 0.96; rec.stored = 0; assert.equal(await u.use("write"), false);
+  t = Date.parse("2027-02-01"); assert.equal(await u.use("write"), true, "a new month starts again"); assert.equal(rec.writes, 1); assert.deepEqual(rec.warned, []);
+});
+test("a full store refuses new files through the real entry point", async () => {
+  const w = world(), i = id(), owner = key(); await w.api("media/" + i, "POST", null, { owner, reader: key(), parts: 1, opens: 1, days: 1 });
+  const u = w.env.USAGE.get("r2"); await u.review(10e9);
+  const r = await worker.fetch(new Request(`https://x.test/api/chat/media/${i}/parts/0`, { method: "PUT", headers: { "cf-connecting-ip": "192.0.2.1", authorization: "Bearer " + owner, "content-length": "10" }, body: new Uint8Array(10) }), w.env);
+  assert.equal(r.status, 507); assert.equal(w.files.size, 0);
+});

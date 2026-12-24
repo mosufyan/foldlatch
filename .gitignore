@@ -1,0 +1,8 @@
+DerivedData/
+build/
+xcuserdata/
+.DS_Store
+site/
+website/test/node_modules/
+website/test/test-results/
+website/test/playwright-report/
