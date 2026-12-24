@@ -92,11 +92,12 @@ enum LinkCheck {
         if let u = url.user(), !u.isEmpty { add(.danger, "The part before the @ is a disguise. The link really goes to \(site).") }
         if isNumeric(coded) { add(.danger, "It goes to a bare number, not a named site. Real companies don’t do that.") }
         // Dashes, slashes and maths signs that pass for letters or punctuation: "–∞pple.com" reads as "apple.com" at a glance.
-        if host.unicodeScalars.contains(where: { u in !u.isASCII && !Self.nameScalar(u) }) { add(.danger, "The name uses symbols made to look like letters or punctuation.") }
+        let symbols = host.unicodeScalars.contains(where: { u in !u.isASCII && !Self.nameScalar(u) })
+        if symbols { add(.danger, "The name uses symbols made to look like letters or punctuation.") }
         if labels.contains(where: { $0.hasPrefix("xn--") }) { add(.danger, "The name is written in a coded form that hides its real letters.") }
         let foreign = host.unicodeScalars.contains { !$0.isASCII }
         if foreign, labels.contains(where: { l in l.unicodeScalars.contains(where: { $0.isASCII && $0.properties.isAlphabetic }) && l.unicodeScalars.contains(where: { !$0.isASCII && (0x370...0x58F).contains($0.value) }) }) { add(.danger, "Letters from different alphabets are mixed to look like another name.") }
-        else if foreign { add(.note, "The name uses letters beyond a to z. That’s normal for many languages, but check it closely.") }
+        else if foreign, !symbols { add(.note, "The name uses letters beyond a to z. That’s normal for many languages, but check it closely.") }
         let own = site.split(separator: ".").first.map(String.init) ?? "", ending = labels.last ?? "", words = Set(labels.dropLast().flatMap { $0.split(separator: "-").map(String.init) })
         for (name, real) in brands where !real.contains(site) {
             let said = name.capitalized

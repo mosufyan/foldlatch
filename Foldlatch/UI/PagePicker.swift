@@ -109,10 +109,15 @@ struct PagePicker: View {
             guard let p = f.poster, let got = await b.grab(p, limit: 8_000_000) else { return }
             let u = got.0, t = await MediaTools.work { Self.thumb(u) }; try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); if let t { withAnimation { thumbs[f.url] = t } }
         } else {
-            guard let got = await b.grab(f.url, limit: Self.photoLimit) else { withAnimation { gone.insert(f.url); chosen.remove(f.url) }; return }
-            let u = got.0; guard let t = await MediaTools.work({ Self.thumb(u) }) else { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); withAnimation { gone.insert(f.url); chosen.remove(f.url) }; return }
-            let size = await MediaTools.work { Self.size(u) }
-            files[f.url] = got; withAnimation { thumbs[f.url] = t; pixels[f.url] = size }
+            // The largest copy first. A "full size" link can turn out to be a page about the photo, so the next copy is tried.
+            for candidate in [f.url] + f.others {
+                guard let got = await b.grab(candidate, limit: Self.photoLimit) else { continue }
+                let u = got.0
+                guard let t = await MediaTools.work({ Self.thumb(u) }) else { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); continue }
+                let size = await MediaTools.work { Self.size(u) }
+                files[f.url] = got; withAnimation { thumbs[f.url] = t; pixels[f.url] = size }; return
+            }
+            withAnimation { gone.insert(f.url); chosen.remove(f.url) }
         }
     }
     /// The photo's real size, turned the way it is shown.

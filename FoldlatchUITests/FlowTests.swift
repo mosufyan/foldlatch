@@ -89,8 +89,8 @@ import XCTest
         wait(app.staticTexts["Bank"]).tap(); XCTAssertFalse(app.staticTexts["hunter2"].exists); wait(app.buttons["Show"]).tap(); wait(app.staticTexts["hunter2"]); shot("20-record")
         tab("Tools"); wait(app.navigationBars["Tools"]); let web = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private browser'")).firstMatch; for _ in 0..<5 where !web.exists || !web.isHittable { app.swipeUp() }; web.tap(); wait(app.navigationBars["Browser"]); shot("21-browser"); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Library"); app.staticTexts["Papers"].firstMatch.tap(); wait(app.buttons["Album options"]).tap(); wait(app.buttons["Set a PIN"]).tap()
-        let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("4821"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); shot("22-album-gate")
-        type("4821"); wait(app.staticTexts["An empty sheet"], 20); app.navigationBars.buttons.element(boundBy: 0).tap()
+        let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); shot("22-album-gate")
+        type("482160"); wait(app.staticTexts["An empty sheet"], 20); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Settings"); shot("23-settings")
         for (row, title) in [("Change PIN", "Change PIN"), ("Break-in log", "Break-in log"), ("Private sharing", "Private sharing"), ("Backup and space", "Backup and space"), ("Recovery key", "Recovery key"), ("How Foldlatch protects you", "Protection"), ("Crash reports", "Crash reports")] { settings(row); wait(app.navigationBars[title]); shot("24-\(title)"); app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.navigationBars["Settings"]) }
     }
