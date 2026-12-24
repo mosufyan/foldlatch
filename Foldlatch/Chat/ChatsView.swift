@@ -23,6 +23,8 @@ struct ChatsView: View {
     @State private var path: [UUID] = []
     @State private var page: Page?
     @State private var ticket: ChatStart.Ticket?
+    @State private var managing: Managed?
+    struct Managed: Identifiable { let id: UUID }
     @State private var watching: Watching?
     @State private var failure: Failure?
     enum Page: String, Identifiable { case rules, invite, scan, paste, me, status; var id: Self { self } }
@@ -36,6 +38,7 @@ struct ChatsView: View {
         }
         .sheet(item: $page) { p in switch p { case .rules: ChatRules { page = nil }; case .invite: InviteView(); case .scan: ScanSheet(hint: "Point at the code on their phone") { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .paste: PasteInvite { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .me: ProfileView(); case .status: StatusComposer() } }
         .sheet(item: $ticket) { t in JoinView(ticket: t) { path = [$0] } }
+        .sheet(item: $managing) { m in PersonPage(id: m.id) { managing = nil } }
         .fullScreenCover(item: $watching) { w in StatusShow(who: w.id) }
         .onChange(of: model.pendingInvite, initial: true) { _, s in if let s { model.pendingInvite = nil; if !center.me.agreed { page = .rules }; ticket = parse(s); if ticket == nil { failure = .init("That isn’t a Foldlatch invitation.") } } }
         .failureAlert($failure).task { center.tidy() }
@@ -69,9 +72,14 @@ struct ChatsView: View {
             strip.padding(.top, 6)
             VStack(spacing: 0) { ForEach(center.talks) { t in
                 Button { if t.stage == .invited { page = .invite } else { path = [t.id] } } label: { row(t) }.buttonStyle(.plain).accessibilityIdentifier("talk-\(t.name)")
+                    .contextMenu {
+                        if t.stage == .invited { Button("Cancel this invitation", systemImage: "xmark.circle", role: .destructive) { Task { do { try await center.leave(t.id, everything: false) } catch { failure = .init(error) } } } }
+                        else { Button("Details", systemImage: "person.crop.circle") { managing = .init(id: t.id) }; Button("End or block \(t.name)", systemImage: "door.left.hand.closed", role: .destructive) { managing = .init(id: t.id) } }
+                    }
                 if t.id != center.talks.last?.id { Divider().padding(.leading, 90) }
             } }.background(Color.sheet, in: .rect(cornerRadius: 20)).padding(.horizontal, 16)
-            Text(note).font(.footnote).foregroundStyle(Color.inkSoft).padding(.vertical, 18)
+            Text(note).font(.footnote).foregroundStyle(Color.inkSoft).padding(.top, 18)
+            Text("Touch and hold a chat to end it or block someone.").font(.footnote).foregroundStyle(Color.inkSoft).padding(.bottom, 18)
         }
     }
     private var strip: some View {

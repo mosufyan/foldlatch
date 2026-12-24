@@ -377,6 +377,14 @@ import XCTest
         app.buttons["Start a chat"].tap(); wait(app.buttons["My profile"]).tap(); wait(app.descendants(matching: .any)["my-name"]).tap(); app.typeText("Sam"); app.buttons["Choose a photo"].tap(); wait(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).element(boundBy: 2), 15).tap(); sleep(2); shot("c35-profile"); app.buttons["Save"].tap()
         wait(app.buttons["My status"].firstMatch).tap(); let w = app.descendants(matching: .any)["status-words"]; wait(w).tap(); w.typeText("Home by six"); app.swipeUp(); app.buttons["Ana"].firstMatch.tap(); shot("c36-status"); app.buttons["Post"].tap(); sleep(2); shot("c37-posted")
     }
+    /// Someone can be removed straight from the list, and from the ⋯ button inside the chat.
+    func testChatEndFromTheList() {
+        chat(["-showall"]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); sleep(1)
+        ana.tap(); wait(app.buttons["chat-more"]).tap(); wait(app.buttons["End this chat"]); shot("c50-more"); app.buttons["Done"].tap(); back()
+        ana.press(forDuration: 1.0); wait(app.buttons["End or block Ana"]); shot("c51-hold"); app.buttons["End or block Ana"].tap()
+        let end = wait(app.buttons["End this chat"]); for _ in 0..<3 where !end.isHittable { app.swipeUp() }; end.tap(); wait(app.buttons["Only end the chat"]).tap()
+        XCTAssertTrue(ana.waitForNonExistence(timeout: 15), "the chat is gone"); sleep(1); shot("c52-ended")
+    }
     /// Without the test switch, a screenshot of the chat holds no words and no pictures.
     func testChatScreenshotsAreEmpty() { chat(); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); wait(app.staticTexts["Good. Nobody else ever should."]); sleep(1); shot("c40-shielded") }
 
