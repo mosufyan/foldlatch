@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="64" alt="Foldlatch logo">
+
 # Security
 
 Foldlatch keeps people's most private things, so security reports get our full attention.

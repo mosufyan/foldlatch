@@ -1,3 +1,5 @@
+<img src="../../logo.png" width="64" alt="Foldlatch logo">
+
 # Private chat: design
 
 **Status:** built on 21 December 2026, not yet reviewed by anyone outside. **Intent:** two people who know each other can talk and share from their vaults, and what one of them

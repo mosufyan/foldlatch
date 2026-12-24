@@ -1,4 +1,8 @@
-# Foldlatch
+<p align="center">
+  <img src="docs/logo.png" width="120" alt="Foldlatch logo">
+</p>
+
+<h1 align="center">Foldlatch</h1>
 
 A private vault for photos, documents, passwords, cards and two-factor codes on iPhone and iPad, with private chat, a photo and video studio, and tools that check links and QR codes.
 Everything is encrypted on the device. There is no account, no ads and no tracking. One small server carries sealed links and chat messages it can't read. Foldlatch is an original app; it is not affiliated with any other vault app.
@@ -24,6 +28,7 @@ New files in `Foldlatch/`, `Shared/`, `FoldlatchWidgets/`, `FoldlatchTests/` and
 ## How it fits together
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"edgeLabelBackground": "#ffffff", "lineColor": "#bf3e36", "primaryTextColor": "#1b1d3a"}}}%%
 flowchart LR
     subgraph Phone["Your iPhone"]
         App["Foldlatch app"]
@@ -49,6 +54,20 @@ flowchart LR
     App -- "sealed messages and files only" --> Worker
     Worker -- "code emails" --> Resend
     Friend["Someone you share with"] -- "browser" --> Site
+    classDef phone fill:#ffe1d8,stroke:#bf3e36,stroke-width:2px,color:#1b1d3a
+    classDef safe fill:#e7e0ff,stroke:#6b4fd8,stroke-width:2px,color:#1b1d3a
+    classDef cloud fill:#d6f3ee,stroke:#1f8a7a,stroke-width:2px,color:#1b1d3a
+    classDef outside fill:#fff1c7,stroke:#c98a00,stroke-width:2px,color:#1b1d3a
+    classDef good fill:#ddf5de,stroke:#2e7d32,stroke-width:2px,color:#1b1d3a
+    classDef warn fill:#ffe3c2,stroke:#d9730d,stroke-width:2px,color:#1b1d3a
+    classDef stop fill:#ffd6d6,stroke:#c62828,stroke-width:2px,color:#1b1d3a
+    classDef start fill:#1b1d3a,stroke:#ff9b80,stroke-width:2px,color:#ffffff
+    class App,AF,W phone
+    class Vault,Chip safe
+    class Worker,DO,R2,Site cloud
+    class Resend,Friend outside
+    style Phone fill:#fff6f2,stroke:#bf3e36,stroke-width:2px,color:#1b1d3a
+    style CF fill:#effaf8,stroke:#1f8a7a,stroke-width:2px,color:#1b1d3a
 ```
 
 Keys never leave the phones. The server stores only sealed data and can't open it.
@@ -56,6 +75,7 @@ Keys never leave the phones. The server stores only sealed data and can't open i
 ### Opening the vault
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"edgeLabelBackground": "#ffffff", "lineColor": "#bf3e36", "primaryTextColor": "#1b1d3a"}}}%%
 flowchart TD
     Start(["Open Foldlatch"]) --> F{"Face ID or PIN"}
     F -- "main PIN" --> Main["Your vault"]
@@ -63,16 +83,38 @@ flowchart TD
     F -- "wrong PIN" --> Wait["Growing wait, optional break-in photo"]
     F -- "forgot PIN" --> Key["Recovery key"] --> Main
     Main --> Lock["Locks when you leave, turn the phone over, or time runs out"]
+    classDef phone fill:#ffe1d8,stroke:#bf3e36,stroke-width:2px,color:#1b1d3a
+    classDef safe fill:#e7e0ff,stroke:#6b4fd8,stroke-width:2px,color:#1b1d3a
+    classDef cloud fill:#d6f3ee,stroke:#1f8a7a,stroke-width:2px,color:#1b1d3a
+    classDef outside fill:#fff1c7,stroke:#c98a00,stroke-width:2px,color:#1b1d3a
+    classDef good fill:#ddf5de,stroke:#2e7d32,stroke-width:2px,color:#1b1d3a
+    classDef warn fill:#ffe3c2,stroke:#d9730d,stroke-width:2px,color:#1b1d3a
+    classDef stop fill:#ffd6d6,stroke:#c62828,stroke-width:2px,color:#1b1d3a
+    classDef start fill:#1b1d3a,stroke:#ff9b80,stroke-width:2px,color:#ffffff
+    class Start start
+    class F safe
+    class Main,Lock good
+    class Decoy outside
+    class Wait stop
+    class Key warn
 ```
 
 ### Sharing by link
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"edgeLabelBackground": "#ffffff", "actorBkg": "#1b1d3a", "actorTextColor": "#ffffff", "actorBorder": "#ff9b80", "actorLineColor": "#ff9b80", "signalColor": "#bf3e36", "signalTextColor": "#1b1d3a", "noteBkgColor": "#fff1c7", "noteBorderColor": "#c98a00", "noteTextColor": "#1b1d3a", "sequenceNumberColor": "#ffffff"}}}%%
 sequenceDiagram
+    autonumber
+    box rgb(255,225,216) On your phone
     participant A as Your phone
+    end
+    box rgb(214,243,238) Cloudflare and email
     participant S as Server
     participant R as Resend
+    end
+    box rgb(255,241,199) Their side
     participant B as Their browser
+    end
     A->>A: Seal the item with a new key
     A->>S: Upload the sealed copy (no key)
     A-->>B: Send the link yourself. The key is in the end of the link, which browsers never send
@@ -88,10 +130,18 @@ sequenceDiagram
 ### Private chat
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"edgeLabelBackground": "#ffffff", "actorBkg": "#1b1d3a", "actorTextColor": "#ffffff", "actorBorder": "#ff9b80", "actorLineColor": "#ff9b80", "signalColor": "#bf3e36", "signalTextColor": "#1b1d3a", "noteBkgColor": "#fff1c7", "noteBorderColor": "#c98a00", "noteTextColor": "#1b1d3a", "sequenceNumberColor": "#ffffff"}}}%%
 sequenceDiagram
+    autonumber
+    box rgb(255,225,216) Ana
     participant A as Ana's phone
+    end
+    box rgb(214,243,238) Server, can't read anything
     participant S as Server mailbox
+    end
+    box rgb(231,224,255) Ben
     participant B as Ben's phone
+    end
     A->>B: Invitation, accepted in person or by a one-time link
     A->>A: Encrypt with a post-quantum ratchet
     A->>S: Sealed message
@@ -105,6 +155,7 @@ sequenceDiagram
 ### Keeping costs at zero
 
 ```mermaid
+%%{init: {"theme": "base", "themeVariables": {"edgeLabelBackground": "#ffffff", "lineColor": "#bf3e36", "primaryTextColor": "#1b1d3a"}}}%%
 flowchart LR
     Up["Upload or download"] --> Count["Counted for the month"]
     Daily(["Every day 06:17 UTC"]) --> Sum["Add up what is stored"]
@@ -113,6 +164,21 @@ flowchart LR
     Check -- "under 80%" --> OK["Carry on"]
     Check -- "80%" --> Mail["Email the owner once"]
     Check -- "95%" --> Stop["Refuse new uploads until next month"]
+    classDef phone fill:#ffe1d8,stroke:#bf3e36,stroke-width:2px,color:#1b1d3a
+    classDef safe fill:#e7e0ff,stroke:#6b4fd8,stroke-width:2px,color:#1b1d3a
+    classDef cloud fill:#d6f3ee,stroke:#1f8a7a,stroke-width:2px,color:#1b1d3a
+    classDef outside fill:#fff1c7,stroke:#c98a00,stroke-width:2px,color:#1b1d3a
+    classDef good fill:#ddf5de,stroke:#2e7d32,stroke-width:2px,color:#1b1d3a
+    classDef warn fill:#ffe3c2,stroke:#d9730d,stroke-width:2px,color:#1b1d3a
+    classDef stop fill:#ffd6d6,stroke:#c62828,stroke-width:2px,color:#1b1d3a
+    classDef start fill:#1b1d3a,stroke:#ff9b80,stroke-width:2px,color:#ffffff
+    class Up,Count phone
+    class Daily start
+    class Sum cloud
+    class Check safe
+    class OK good
+    class Mail warn
+    class Stop stop
 ```
 
 Services, limits and prices are in [docs/TOOLS.md](docs/TOOLS.md).

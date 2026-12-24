@@ -1,3 +1,5 @@
+<img src="logo.png" width="64" alt="Foldlatch logo">
+
 # Everything asked for
 
 One line per request. Updated as work lands. "Built" means the code exists. "Tested" means its tests have passed on the current code or the last time it changed.

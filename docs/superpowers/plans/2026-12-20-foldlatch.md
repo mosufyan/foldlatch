@@ -1,3 +1,5 @@
+<img src="../../logo.png" width="64" alt="Foldlatch logo">
+
 # Foldlatch implementation plan
 **Spec:** ../specs/2026-12-20-foldlatch-design.md. **Stack:** SwiftUI, CryptoKit, iOS 26+, no third-party packages.
 

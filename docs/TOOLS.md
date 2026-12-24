@@ -1,3 +1,5 @@
+<img src="logo.png" width="64" alt="Foldlatch logo">
+
 # Outside services and what they cost
 
 Every service Foldlatch uses outside the phone, what it does, what is free and what it costs past that.

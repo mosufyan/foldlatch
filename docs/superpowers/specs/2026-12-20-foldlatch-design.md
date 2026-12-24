@@ -1,3 +1,5 @@
+<img src="../../logo.png" width="64" alt="Foldlatch logo">
+
 # Foldlatch: design
 
 **Intent.** A private vault for photos, videos and documents on iPhone and iPad. It covers the feature set people

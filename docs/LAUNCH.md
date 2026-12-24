@@ -1,3 +1,5 @@
+<img src="logo.png" width="64" alt="Foldlatch logo">
+
 # Launching and running Foldlatch
 
 ## Before you can submit
