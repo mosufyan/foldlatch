@@ -94,7 +94,19 @@ enum ChatStart {
         init(id: Data, key: Data, card: Data) { self.id = id; self.key = key; self.card = card }
         /// The same ticket behind an ordinary web address, which messaging apps make tappable. What follows the # is never sent to the server.
         func web(_ server: URL) -> String { server.appending(path: "i").absoluteString + "#" + link.dropFirst(Self.start.count) }
-        init?(_ s: String, server: URL) { let w = server.appending(path: "i").absoluteString + "#"; self.init(s.hasPrefix(w) ? Self.start + s.dropFirst(w.count) : s) }
+        /// Finds the invitation anywhere in pasted text, such as the whole "Join me…" message, as a web link or an app link.
+        init?(_ s: String, server: URL) {
+            let w = server.appending(path: "i").absoluteString + "#"
+            for prefix in [w, Self.start] {
+                var rest = s[...]
+                while let r = rest.range(of: prefix) {
+                    let token = rest[r.upperBound...].prefix { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+                    if let t = Self(Self.start + token), token.allSatisfy(\.isASCII) { self = t; return }
+                    rest = rest[r.upperBound...]
+                }
+            }
+            return nil
+        }
         init?(_ s: String) { guard s.hasPrefix(Self.start), let d = Data(base64URL: String(s.dropFirst(Self.start.count))), d.count == 80 else { return nil }; id = Data(d.prefix(16)); key = Data(d[16..<48]); card = Data(d.suffix(32)) }
         var take: String { KeyDerivation.hkdf(key, info: "foldlatch/1/chat-take").bytes.base64URL }
     }

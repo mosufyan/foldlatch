@@ -25,16 +25,16 @@ struct ChatsView: View {
     @State private var ticket: ChatStart.Ticket?
     @State private var watching: Watching?
     @State private var failure: Failure?
-    enum Page: String, Identifiable { case rules, invite, scan, me, status; var id: Self { self } }
+    enum Page: String, Identifiable { case rules, invite, scan, paste, me, status; var id: Self { self } }
     struct Watching: Identifiable { let id: UUID?; var key: String { id?.uuidString ?? "me" } }
     var body: some View {
         NavigationStack(path: $path) {
             Group { if center.talks.isEmpty { empty } else { list } }
                 .foregroundStyle(Color.ink).paperBackground().navigationTitle("Chats")
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu("Start a chat", systemImage: "plus") { Button("Invite someone", systemImage: "qrcode") { begin(.invite) }; Button("Scan an invitation", systemImage: "qrcode.viewfinder") { begin(.scan) }; Button("Paste an invitation", systemImage: "doc.on.clipboard") { ticket = UIPasteboard.general.string.flatMap(parse); if ticket == nil { failure = .init("There’s no Foldlatch invitation on the clipboard.") } }; Button("My profile", systemImage: "person.crop.square") { page = .me } } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu("Start a chat", systemImage: "plus") { Button("Invite someone", systemImage: "qrcode") { begin(.invite) }; Button("Scan an invitation", systemImage: "qrcode.viewfinder") { begin(.scan) }; Button("Paste an invitation", systemImage: "doc.on.clipboard") { begin(.paste) }; Button("My profile", systemImage: "person.crop.square") { page = .me } } } }
                 .navigationDestination(for: UUID.self) { ChatView(id: $0) }
         }
-        .sheet(item: $page) { p in switch p { case .rules: ChatRules { page = nil }; case .invite: InviteView(); case .scan: ScanSheet(hint: "Point at the code on their phone") { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .me: ProfileView(); case .status: StatusComposer() } }
+        .sheet(item: $page) { p in switch p { case .rules: ChatRules { page = nil }; case .invite: InviteView(); case .scan: ScanSheet(hint: "Point at the code on their phone") { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .paste: PasteInvite { s in guard let t = parse(s) else { return false }; page = nil; ticket = t; return true }; case .me: ProfileView(); case .status: StatusComposer() } }
         .sheet(item: $ticket) { t in JoinView(ticket: t) { path = [$0] } }
         .fullScreenCover(item: $watching) { w in StatusShow(who: w.id) }
         .onChange(of: model.pendingInvite, initial: true) { _, s in if let s { model.pendingInvite = nil; if !center.me.agreed { page = .rules }; ticket = parse(s); if ticket == nil { failure = .init("That isn’t a Foldlatch invitation.") } } }
@@ -171,5 +171,36 @@ struct JoinView: View {
                 .task { guard found == nil, why == nil else { return }; do { found = try await center.look(ticket.link) } catch { why = (error as? VaultError) == .notFound ? "It was already used, was cancelled or has run out. Ask for a new one." : error.localizedDescription } }
             }
         }.foregroundStyle(Color.ink).interactiveDismissDisabled(busy)
+    }
+}
+
+/// Paste uses iOS's own Paste button, so the app reads the clipboard only when the person taps it, with no permission prompt.
+struct PasteInvite: View {
+    let take: (String) -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var typed = ""
+    @State private var wrong = false
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 22) {
+                Image(systemName: "doc.on.clipboard").font(.system(size: 44)).foregroundStyle(Color.coral).padding(.top, 24)
+                Text("Copy the invitation they sent you, then tap Paste. The whole message is fine.").multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
+                PasteButton(payloadType: String.self) { items in
+                    Task { @MainActor in if !items.contains(where: take) { wrong = true } }
+                }
+                .buttonBorderShape(.capsule).controlSize(.large).tint(.coral).accessibilityIdentifier("paste-invite")
+                TextField("Or paste it here", text: $typed, axis: .vertical)
+                    .lineLimit(1...4).textInputAutocapitalization(.never).autocorrectionDisabled().padding(14)
+                    .background(Color.sheet, in: .rect(cornerRadius: 14)).accessibilityIdentifier("paste-invite-field")
+                    .onSubmit { if !take(typed) { wrong = true } }
+                Button("Use this invitation") { if !take(typed) { wrong = true } }.disabled(typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty).font(.headline)
+                if wrong { Text("That isn’t a Foldlatch invitation. Ask them to send a new one; each works once.").font(.footnote).foregroundStyle(Color.coral).multilineTextAlignment(.center) }
+                Spacer()
+            }
+            .padding(.horizontal, 28).foregroundStyle(Color.ink).paperBackground()
+            .navigationTitle("Paste an invitation").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
