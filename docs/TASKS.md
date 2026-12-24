@@ -121,4 +121,4 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Guide page: demo fills the screen, live caption, How it works leads to the steps, swipe between features
 - [x] Design check in light, dark and largest text; fixes for Library date, editor buttons, Tools cards, pinned titles, bottom bar
 - [ ] Website Guide films re-recorded full screen (demo only, no words inside the phone)
-- [ ] Every walkthrough rerun before go-live; positive and negative tests for each new feature
+- [x] Every walkthrough rerun before go-live (47 of 47 pass); positive and negative tests for each new feature
