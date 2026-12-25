@@ -67,7 +67,7 @@ export const trustMessage = (from, to, days) => {
   <tr><td class="card pad" style="background:#ffffff;border-radius:22px;padding:36px 34px">
     <h1 class="ink" style="margin:0 0 10px;font:700 26px/1.25 ${font};color:#1b1d3a">Someone asked for emergency access</h1>
     <p class="soft" style="margin:0 0 22px;font:16px/1.55 ${font};color:#565877">The person you chose as your trusted contact has asked for access to your vault. Unless you refuse, they’ll get your recovery key in ${esc(when)}.</p>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#f7f2ea;border-radius:14px;padding:16px 18px;font:15px/1.55 ${font};color:#1b1d3a">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note ink" style="background:#f7f2ea;border-radius:14px;padding:16px 18px;font:15px/1.55 ${font};color:#1b1d3a">
       <span class="ink" style="font-weight:600">If this is fine,</span> do nothing.<br><span class="ink" style="font-weight:600">If not,</span> open Foldlatch, go to Settings, Trusted contact, and tap Refuse.
     </td></tr></table>
   </td></tr>
@@ -78,4 +78,30 @@ export const trustMessage = (from, to, days) => {
     text: `Someone asked for emergency access\n\nThe person you chose as your trusted contact has asked for access to your vault. Unless you refuse, they’ll get your recovery key in ${when}.\n\nIf this is fine, do nothing. If not, open Foldlatch, go to Settings, Trusted contact, and tap Refuse.`,
     attachments: [{ filename: "foldlatch.png", content: LOGO, content_type: "image/png", content_id: "foldlatch-logo" }],
   };
+};
+
+/**
+ * Tells the owner that storage is filling up. Only the owner ever gets it; it carries the same look as the other two.
+ * `text` is the plain report, one fact a line; it is shown as written and also sent as the plain part.
+ */
+export const alertMessage = (from, to, text) => {
+  const font = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+  const lines = String(text).split("\n").filter(l => l.trim()).map(l => `<p class="ink" style="margin:0 0 10px;font:15px/1.55 ${font};color:#1b1d3a">${esc(l)}</p>`).join("");
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>Foldlatch</title>
+<style>@media (prefers-color-scheme: dark) { .page { background:#11122a !important } .card { background:#1e2044 !important } .ink { color:#f5f0e8 !important } .soft { color:#b9bad4 !important } .note { background:#2a2c58 !important } } @media (max-width: 480px) { .pad { padding:28px 22px !important } }</style></head>
+<body class="page" style="margin:0;padding:0;background:#f7f2ea">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">Nothing has stopped yet. Have a look when you can.</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f7f2ea"><tr><td align="center" style="padding:32px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px">
+  <tr><td style="padding:0 6px 20px"><table role="presentation" cellpadding="0" cellspacing="0"><tr>
+    <td><img src="cid:foldlatch-logo" width="40" height="40" alt="" style="display:block;border-radius:10px"></td>
+    <td style="padding-left:12px;font:700 20px/1 ${font};color:#1b1d3a" class="ink">Foldlatch</td></tr></table></td></tr>
+  <tr><td class="card pad" style="background:#ffffff;border-radius:22px;padding:36px 34px">
+    <h1 class="ink" style="margin:0 0 10px;font:700 26px/1.25 ${font};color:#1b1d3a">File storage is near the free limit</h1>
+    <p class="soft" style="margin:0 0 22px;font:16px/1.55 ${font};color:#565877">This is the daily check of what the server stores for shares and chats.</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td class="note" style="background:#f7f2ea;border-radius:14px;padding:16px 18px 6px">${lines}</td></tr></table>
+  </td></tr>
+  <tr><td style="padding:22px 8px 0;font:13px/1.6 ${font};color:#565877" class="soft">Only you get this email. It is sent once each time a limit is first passed.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { from, to: [to], subject: "Foldlatch: file storage is near the free limit", html, text: String(text), attachments: [{ filename: "foldlatch.png", content: LOGO, content_type: "image/png", content_id: "foldlatch-logo" }] };
 };

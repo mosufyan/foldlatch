@@ -52,4 +52,35 @@ extension VaultTests {
         let style = try JSONDecoder().decode(CoverStyle.self, from: JSONEncoder().encode(CoverStyle.photos([UUID(), UUID()])))
         if case .photos(let p) = style { XCTAssertEqual(p.count, 2) } else { XCTFail("photos round trip") }
     }
+
+    @MainActor func testNewAlbumShowsColourUntilACoverIsChosen() async throws {
+        let (v, _) = try vault(manager())
+        let a = try v.createAlbum("Trips"), p = try await v.add(.init(url: file(png()), name: "p.png", type: .png))
+        try v.move([p.id], to: a.id)
+        XCTAssertTrue(v.albumCover(a).isEmpty, "a new album is painted, even with photos inside")
+        try v.setCover(VaultStore.coverKey(a), .automatic)
+        XCTAssertEqual(v.albumCover(a).map(\.id), [p.id])
+        try v.setCover(VaultStore.coverKey(a), .colour)
+        XCTAssertTrue(v.albumCover(a).isEmpty)
+    }
+
+    @MainActor func testAlbumKeepsACoverPickedTheOldWayUntilColourIsChosen() async throws {
+        let (v, _) = try vault(manager())
+        let a = try v.createAlbum("Trips"), p = try await v.add(.init(url: file(png(0.1)), name: "p.png", type: .png)), q = try await v.add(.init(url: file(png(0.6)), name: "q.png", type: .png))
+        try v.move([p.id, q.id], to: a.id); try v.editAlbum(a.id) { $0.coverID = q.id }
+        XCTAssertEqual(v.albumCover(try XCTUnwrap(v.album(a.id))).map(\.id), [q.id], "the old cover still shows")
+        try v.setCover(VaultStore.coverKey(a), .colour)
+        XCTAssertNil(v.album(a.id)?.coverID); XCTAssertTrue(v.albumCover(try XCTUnwrap(v.album(a.id))).isEmpty, "Colour clears the old cover too")
+    }
+
+    @MainActor func testAlbumCoverIgnoresPhotosMovedOutOrDeleted() async throws {
+        let (v, _) = try vault(manager())
+        let a = try v.createAlbum("Trips"), p = try await v.add(.init(url: file(png(0.1)), name: "p.png", type: .png)), q = try await v.add(.init(url: file(png(0.6)), name: "q.png", type: .png))
+        try v.move([p.id, q.id], to: a.id); try v.setCover(VaultStore.coverKey(a), .photos([p.id]))
+        XCTAssertEqual(v.albumCover(a).map(\.id), [p.id])
+        try v.move([p.id], to: nil)
+        XCTAssertEqual(v.albumCover(a).map(\.id), [q.id], "a chosen photo that left the album gives way to one still inside")
+        try v.move([q.id], to: nil)
+        XCTAssertTrue(v.albumCover(a).isEmpty, "an empty album is painted")
+    }
 }

@@ -525,6 +525,13 @@ import XCTest
         start(["-reset", "-seed", "-plus"]); onboard(); loaded(30); tab("Tools"); tool("Clip"); wait(app.staticTexts["Clips and GIFs are part of Plus"]); shot("p0-offer"); tapFront("Not now"); wait(app.navigationBars["Tools"])
         tool("Collage"); wait(app.navigationBars["Collage"]); back(); tab("Settings"); let plus = app.buttons["Foldlatch Plus"]; for _ in 0..<5 where !plus.exists || !plus.isHittable { app.swipeUp() }; plus.tap(); wait(app.staticTexts["More room for what matters"]); shot("p1-plus")
     }
+    /// Albums wear the painted colour until a cover is chosen, and go back to it.
+    func testAlbumCover() {
+        start(["-reset", "-seed"]); onboard(); loaded(30); albums(); let card = app.buttons["album-Lisbon"]; wait(card); sleep(1); shot("ac1-painted")
+        card.press(forDuration: 1.2); wait(app.buttons["Automatic photo"]); shot("ac2-menu"); app.buttons["Automatic photo"].tap(); sleep(2); shot("ac3-automatic")
+        card.press(forDuration: 1.2); wait(app.buttons["Choose a few photos…"]).tap(); let picks = app.buttons.matching(identifier: "cover-choice"); wait(picks.firstMatch); for k in 0..<min(3, picks.count) { picks.element(boundBy: k).tap() }; shot("ac4-choosing"); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use'")).firstMatch.tap(); sleep(2); shot("ac5-few")
+        card.press(forDuration: 1.2); wait(app.buttons["Colour"]).tap(); sleep(2); shot("ac6-colour-again")
+    }
     /// Opens every page of the Guide, looks at every step and follows a few to the real thing.
     func testGuide() {
         start(["-reset"]); onboard(); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"]); shot("g00-guide")
