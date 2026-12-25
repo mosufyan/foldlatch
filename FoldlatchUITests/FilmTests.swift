@@ -79,6 +79,8 @@ import XCTest
             step(); app.buttons["Months"].tap(); pause(1.7); step(); app.buttons["Years"].tap(); pause(1.7); app.buttons["All"].tap(); pause(1.3)
         }
         app.buttons["Collections"].tap(); pause(1.5)
+        // Open the map once first, so its pictures are already loaded when the film starts.
+        app.buttons["pinned-Map"].tap(); wait(any("map-bunch"), 40); pause(6); back(); wait(app.buttons["pinned-Map"]); pause(1)
         film("map") {
             pause(0.8); app.buttons["pinned-Map"].tap(); step(); wait(any("map-bunch"), 40); pause(2.2); step(); any("map-bunch").tap(); pause(2.6)
         }
@@ -240,7 +242,10 @@ import XCTest
         back(); settings("Quick cover")
         film("cover") {
             pause(1.4); let s = wait(app.switches["Lock when I turn the phone over"]); s.switches.firstMatch.tap(); pause(1); step(); let t = wait(app.switches["Then show something ordinary"]); t.switches.firstMatch.tap(); pause(1.4)
-            step(); let go = wait(app.buttons["Try it"]); reach(go); go.tap(); let a = wait(any("cover-address")); pause(3.6); a.press(forDuration: 1.5); wait(app.staticTexts["Enter your PIN"]); pause(1.6)
+            // A freely licensed page of the user's own choosing, so no search site's logo is in the film.
+            let pick = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Page'")).firstMatch; reach(pick); pick.tap(); pause(0.9); wait(app.buttons["My own web page"]).tap(); pause(0.7)
+            let url = wait(app.textFields["https://"]); url.tap(); url.typeText("https://en.wikipedia.org/api/rest_v1/page/mobile-html/Sourdough\n"); pause(0.8)
+            step(); let go = wait(app.buttons["Try it"]); reach(go); go.tap(); let a = wait(any("cover-address")); pause(7.2); a.press(forDuration: 1.5); wait(app.staticTexts["Enter your PIN"]); pause(1.6)
         }
     }
 

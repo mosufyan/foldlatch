@@ -1,6 +1,6 @@
 {
 "activity-dark": [
-0.214,
+0.213,
 0.488
 ],
 "add-dark": [
@@ -8,15 +8,15 @@
 0.782
 ],
 "albums-dark": [
-0.281,
-0.525
+0.288,
+0.532
 ],
 "attempts-dark": [
 0.23,
 0.698
 ],
 "backup-dark": [
-0.516
+0.518
 ],
 "breach-dark": [
 0.483,
@@ -33,7 +33,7 @@
 ],
 "chat-dark": [],
 "checkup-dark": [
-0.278
+0.256
 ],
 "clip-dark": [],
 "codes-dark": [
@@ -42,8 +42,8 @@
 ],
 "collage-dark": [],
 "cover-dark": [
-0.258,
-0.468
+0.148,
+0.581
 ],
 "decoy-dark": [
 0.506,
@@ -76,16 +76,16 @@
 0.766
 ],
 "library-dark": [
-0.436,
-0.662
+0.424,
+0.666
 ],
 "link-dark": [
 0.467,
 0.75
 ],
 "map-dark": [
-0.271,
-0.752
+0.243,
+0.7
 ],
 "mark-dark": [
 0.679
@@ -122,7 +122,7 @@
 "shared-dark": [],
 "siri-dark": [],
 "slow-dark": [
-0.513
+0.514
 ],
 "smaller-dark": [
 0.57,
