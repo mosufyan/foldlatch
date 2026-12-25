@@ -134,7 +134,7 @@ struct MapPhotos: View {
                 .navigationTitle(String.inflect("^[\(items.count) photo](inflect: true)")).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: done) } }
                 .paperBackground()
-        }.presentationDetents([.medium, .large])
+        }.modifier(ViewerHosting()).presentationDetents([.medium, .large])
     }
 }
 

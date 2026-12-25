@@ -19,7 +19,7 @@ struct MainView: View {
     @State private var libraryPath = NavigationPath()
     @Environment(\.isSceneCaptured) private var captured
     var body: some View {
-        messages(incoming(tabs)).sheet(item: .init(get: { model.pendingCode }, set: { model.pendingCode = $0 })) { AddCodeView(setup: $0) }.sheet(item: .init(get: { model.pendingArrival }, set: { model.pendingArrival = $0 })) { ArrivingView(token: $0.id) }.modifier(CaptureCover())
+        messages(incoming(tabs.modifier(ViewerHosting()))).sheet(item: .init(get: { model.pendingCode }, set: { model.pendingCode = $0 })) { AddCodeView(setup: $0) }.sheet(item: .init(get: { model.pendingArrival }, set: { model.pendingArrival = $0 })) { ArrivingView(token: $0.id) }.modifier(CaptureCover())
     }
     private var tabs: some View {
         TabView(selection: $tab) {

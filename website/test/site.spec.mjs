@@ -42,7 +42,22 @@ test("the feature tabs work with the keyboard and show a film", async ({ page })
 
 test("every film and poster on the home page exists", async ({ page, request }) => {
   await page.goto("/");
-  const files = await page.$$eval("video", vs => vs.flatMap(v => [v.getAttribute("poster"), v.dataset.src]).filter(Boolean));
+  const files = await page.$$eval("video", vs => vs.flatMap(v => [v.dataset.src, v.dataset.src.replace(/mp4$/, "jpg"), v.dataset.dark && v.dataset.dark + ".mp4", v.dataset.dark && v.dataset.dark + ".jpg"]).filter(Boolean));
   expect(files.length).toBeGreaterThan(30);
   for (const f of new Set(files)) expect((await request.head("/" + f)).status(), f).toBe(200);
+});
+
+test("films follow the appearance: dark recordings in dark mode, light ones in light", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" }); await page.goto("/");
+  const film = page.locator("video[data-dark]").first();
+  if (!(await film.count())) test.skip(true, "no dark films yet");
+  await expect(film).toHaveAttribute("poster", /media\/dark\/.+-dark\.jpg$/);
+  // Choosing Light on the page wins over the device.
+  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  await expect(film).toHaveAttribute("poster", /media\/[a-z]+\.jpg$/);
+  await page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+  await expect(film).toHaveAttribute("poster", /-dark\.jpg$/);
+  // A film with no dark recording keeps its light one, and never points at a missing file.
+  const plain = page.locator("video:not([data-dark])").first();
+  if (await plain.count()) await expect(plain).toHaveAttribute("poster", /media\/[a-z]+\.jpg$/);
 });

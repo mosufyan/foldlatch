@@ -142,6 +142,18 @@ import XCTest
         wait(app.buttons["link-password-show"]); XCTAssertFalse(app.staticTexts["maple river 4471"].exists); shot("72-links")
         XCTAssertTrue(app.descendants(matching: .any)["share-dashboard"].exists); XCTAssertTrue(app.staticTexts["link shared"].exists)
     }
+    /// A photo shared by link from the viewer: the sheet stays, and ends on the link. Needs the local server, as above.
+    func testViewerLinkKeepsItsSheet() { linkFromViewer(["-reset", "-seed"]) }
+    private func linkFromViewer(_ args: [String]) {
+        start(args); onboard(); loaded(30); let photos = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")); _ = photos.element(boundBy: 8).waitForExistence(timeout: 30); app.swipeUp(); wait(photos.firstMatch); sleep(2); photos.element(boundBy: 0).tap()
+        wait(app.buttons["viewer-share"], 20).tap(); wait(app.buttons["Share by link"]).tap(); let e = wait(app.descendants(matching: .any).matching(identifier: "link-email").firstMatch); e.tap(); e.typeText("ben@example.com"); app.swipeUp(); shot("vl1-form")
+        wait(app.buttons["Seal and make the link"]).tap(); shot("vl2-sealing"); XCTAssertEqual(app.state, .runningForeground, "the app stays open while it seals")
+        wait(app.staticTexts["Sealed"], 40); shot("vl3-sealed"); XCTAssertTrue(app.staticTexts["link-text"].label.contains("#"))
+        // A change to the vault leaves the viewer on the photo being looked at: two along, not back at the first.
+        wait(app.buttons["Done"]).tap(); sleep(1); app.swipeLeft(); sleep(1); app.swipeLeft(); sleep(1); let day = app.navigationBars.staticTexts.firstMatch.label
+        wait(app.buttons["Favourite"]).tap(); wait(app.buttons["Remove favourite"]); sleep(1); XCTAssertEqual(app.navigationBars.staticTexts.firstMatch.label, day, "still on the same photo"); XCTAssertTrue(app.buttons["Remove favourite"].exists); shot("vl4-favourite")
+        app.buttons["Remove favourite"].tap(); wait(app.buttons["Favourite"]); wait(app.buttons["Close"]).tap(); wait(app.buttons["Collections"])
+    }
     func testSharedVaultAndPeopleScreens() {
         start(["-reset", "-seed", "-shared"]); onboard(); tab("Records"); wait(app.staticTexts["Home Wi-Fi"], 25); app.buttons["More"].firstMatch.tap(); wait(app.buttons["Shared vaults"]).tap(); shot("80-shared"); wait(app.staticTexts["Family"]).tap(); wait(app.staticTexts["Can edit"], 15); sleep(1); shot("81-family")
         settings("Private sharing"); wait(app.buttons["Show my code"]); shot("82-people"); app.buttons["Show my code"].tap(); wait(app.images["Your code"]); shot("83-code"); app.navigationBars.buttons.element(boundBy: 0).tap(); app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -548,11 +560,15 @@ import XCTest
         for id in ids {
             let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1)
             let go = app.buttons["Try it"].firstMatch; for _ in 0..<4 where !go.exists || !go.isHittable { app.swipeUp(velocity: 500) }; let title = app.navigationBars.firstMatch.identifier; go.tap(); sleep(2); shot("t-\(id)")
-            let moved = !app.tabBars.buttons["Tools"].isSelected || app.navigationBars.firstMatch.identifier != title || !go.exists
+            let tools = app.tabBars.buttons["Tools"]; let moved = !tools.exists || !tools.isSelected || app.navigationBars.firstMatch.identifier != title || !go.exists
             if !moved { dead.append(id) }
             // Back to the Guide's list, wherever Try it led.
             if app.buttons["Not now"].exists { tapFront("Not now") }; if app.buttons["Cancel"].firstMatch.exists && app.buttons["Cancel"].firstMatch.isHittable { app.buttons["Cancel"].firstMatch.tap() }
-            if !app.tabBars.buttons["Tools"].isSelected { tab("Tools") }
+            // The system camera closes with its own Dismiss button.
+            if id == "camera", app.buttons["Dismiss"].waitForExistence(timeout: 5) { app.buttons["Dismiss"].tap(); sleep(2) }
+            // Choosing things hides the tabs; its back button brings them back.
+            for _ in 0..<3 where !tools.exists { app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1) }
+            if !tools.isSelected { tab("Tools") }
             for _ in 0..<4 where !app.navigationBars["Guide"].exists { app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1) }
             wait(app.navigationBars["Guide"]); for _ in 0..<12 { app.swipeDown(velocity: 2500) }
         }

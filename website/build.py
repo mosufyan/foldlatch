@@ -26,8 +26,13 @@ assert not set(found) - {f for c in CHAPTERS for f in c[4]}, f"no chapter for {s
 e = html.escape
 
 
+def night(f):
+    """The same film recorded in dark mode, when there is one."""
+    return f' data-dark="media/dark/{f}-dark"' if all((here / f"media/dark/{f}-dark.{x}").exists() for x in ("mp4", "jpg")) else ""
+
+
 def film(f):
-    return f'<video muted loop playsinline preload="none" poster="media/{f}.jpg" data-src="media/{f}.mp4" aria-label="{e(found[f]["title"])}, shown in the app"></video>'
+    return f'<video muted loop playsinline preload="none" poster="media/{f}.jpg" data-src="media/{f}.mp4"{night(f)} aria-label="{e(found[f]["title"])}, shown in the app"></video>'
 
 
 def chapter(c):
@@ -40,7 +45,7 @@ def chapter(c):
 <div class="tabs" role="tablist" aria-label="{name}">{tabs}</div><div class="pages" id="p-{key}" role="tabpanel" aria-labelledby="t-{fs[0]}">{pages}</div></div></section>'''
 
 
-out = (here / "index.template.html").read_text().replace("{{first}}", "\n".join(map(chapter, CHAPTERS[:2]))).replace("{{rest}}", "\n".join(map(chapter, CHAPTERS[2:]))).replace("{{count}}", str(len(found)))
+out = (here / "index.template.html").read_text().replace("{{first}}", "\n".join(map(chapter, CHAPTERS[:2]))).replace("{{rest}}", "\n".join(map(chapter, CHAPTERS[2:]))).replace("{{count}}", str(len(found))).replace('data-src="media/hero.mp4"', 'data-src="media/hero.mp4"' + night("hero"))
 (here / "index.html").write_text(out)
 need = [f"media/{f}.{x}" for f in found for x in ("mp4", "jpg")]
 gone = [n for n in need if not (here / n).exists()]
