@@ -122,3 +122,6 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Design check in light, dark and largest text; fixes for Library date, editor buttons, Tools cards, pinned titles, bottom bar
 - [ ] Website Guide films re-recorded full screen (demo only, no words inside the phone)
 - [x] Every walkthrough rerun before go-live (47 of 47 pass); positive and negative tests for each new feature
+- [x] Albums wear the painted colour by default, with the same cover choices (touch and hold); a cover picked the old way still shows
+- [x] Guide demos redrawn for a phone-tall stage, so website films fill the whole screen
+- [x] Emails: dark-mode fix in the trusted-contact email; the owner's storage alert now carries the same branding

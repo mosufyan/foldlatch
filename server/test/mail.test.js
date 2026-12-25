@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { message } from "../src/mail.js";
+import { alertMessage, message, trustMessage } from "../src/mail.js";
 
 test("the code email is branded, private and safe to show", () => {
   const m = message("Foldlatch <codes@example.com>", "ben@example.com", "12345678");
@@ -11,4 +11,23 @@ test("the code email is branded, private and safe to show", () => {
   assert.equal(m.attachments[0].content_id, "foldlatch-logo"); assert.ok(m.html.includes('src="cid:foldlatch-logo"'));
   assert.ok(!m.html.includes("ben@example.com"), "it doesn't repeat the address");
   const odd = message("a", "b", "<b>&\"'x"); assert.ok(!odd.html.includes("<b>&") && odd.html.includes("&lt;b&gt;"), "anything odd is escaped");
+});
+
+test("every email carries the same branding, fetches nothing and reads in the dark", () => {
+  const all = [message("a", "b", "12345678"), trustMessage("a", "b", 7), alertMessage("a", "b", "Files: 8.1 GB of 10 GB\nWrites: 12%")];
+  for (const m of all) {
+    assert.ok(m.html.includes('src="cid:foldlatch-logo"') && m.attachments[0].content_id === "foldlatch-logo", "the logo travels inside the email");
+    assert.ok(!/src="https?:/.test(m.html), "opening it fetches nothing");
+    assert.ok(m.html.includes("#f7f2ea") && m.html.includes("#1b1d3a") && m.html.includes("prefers-color-scheme: dark"), "paper, ink and a dark version");
+    assert.ok(m.text.length > 20, "a plain version for mail apps that show no pictures");
+    // In the dark, text that keeps its ink colour would vanish: everything in ink carries the class that turns it light.
+    for (const tag of m.html.match(/<[a-z0-9]+ [^>]*color:#1b1d3a[^>]*>/g) ?? []) assert.ok(/class="[^"]*\b(ink|digit)\b/.test(tag), tag);
+  }
+});
+
+test("the storage alert shows the report as written and escapes it", () => {
+  const m = alertMessage("a", "owner@example.com", "Files: 8.1 GB of 10 GB\n\n<script>x</script>");
+  assert.equal(m.to[0], "owner@example.com"); assert.ok(m.html.includes("Files: 8.1 GB of 10 GB"));
+  assert.ok(!m.html.includes("<script>") && m.html.includes("&lt;script&gt;"));
+  assert.ok(!m.html.includes("owner@example.com"), "it doesn't repeat the address");
 });

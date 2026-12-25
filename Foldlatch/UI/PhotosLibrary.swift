@@ -261,7 +261,7 @@ private struct CollectionsPage: View {
                         Button { naming = true } label: { SheetCard { HStack(spacing: 16) { AlbumPaper(tint: 1); VStack(alignment: .leading, spacing: 3) { Text("Make your first album").font(.headline); Text("Give it a cover, and lock it if you like.").font(.subheadline).foregroundStyle(Color.inkSoft) }; Spacer() } } }.buttonStyle(.plain).padding(.horizontal, 18)
                     } else {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: 14) { ForEach(store.index.albums) { a in NavigationLink(value: a.id) { AlbumCard(album: a).frame(width: 150) }.buttonStyle(.plain) } }.padding(.horizontal, 18)
+                            LazyHStack(alignment: .top, spacing: 14) { ForEach(store.index.albums) { a in albumLink(a) } }.padding(.horizontal, 18)
                         }
                     }
                 }
@@ -271,6 +271,11 @@ private struct CollectionsPage: View {
                 section("Utilities") { list([Place.recent, .receipts, .handwriting].filter(has) + [.duplicates, .trash]) }
             }.padding(.top, 6).padding(.bottom, 110)
         }.sheet(item: $choosing) { CoverPicker(choice: $0) }
+    }
+    /// An album's card. Touch and hold chooses its cover, unless it is locked shut.
+    @ViewBuilder private func albumLink(_ a: Album) -> some View {
+        let key = VaultStore.coverKey(a), link = NavigationLink(value: a.id) { AlbumCard(album: a).frame(width: 150) }.buttonStyle(.plain).accessibilityIdentifier("album-\(a.name)")
+        if a.lock == nil || store.openedAlbums.contains(a.id) { link.contextMenu { CoverMenu(key: key) { choosing = .init(key: key, title: a.name, items: store.items(in: a.id), many: $0) } } } else { link }
     }
     private func section(_ title: String, action: AnyView? = nil, @ViewBuilder content: () -> some View) -> some View {
         let open = !folded.contains(title)

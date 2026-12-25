@@ -176,10 +176,22 @@ final class VaultStore {
         }
     }
     private func coverPhotos(_ key: String, automaticIn items: [VaultItem]) -> [VaultItem] { (items.first { $0.kind == .photo } ?? items.first { $0.kind != .document }).map { [$0] } ?? [] }
-    func setCover(_ key: String, _ style: CoverStyle) throws { try update { x in var c = x.covers ?? [:]; c[key] = style == .colour ? nil : style; x.covers = c.isEmpty ? nil : c } }
+    func setCover(_ key: String, _ style: CoverStyle) throws {
+        try update { x in
+            var c = x.covers ?? [:]; c[key] = style == .colour ? nil : style; x.covers = c.isEmpty ? nil : c
+            // A choice made here replaces a cover picked the old way, in the album's editor.
+            if key.hasPrefix("album:"), let id = UUID(uuidString: String(key.dropFirst(6))), let k = x.albums.firstIndex(where: { $0.id == id }) { x.albums[k].coverID = nil }
+        }
+    }
+    static func coverKey(_ a: Album) -> String { "album:\(a.id.uuidString)" }
+    /// An album's front: painted colour unless a cover was chosen. A cover picked before covers had styles still shows.
+    func albumCover(_ a: Album) -> [VaultItem] {
+        let all = items(in: a.id), key = Self.coverKey(a)
+        if index.covers?[key] == nil, let old = all.first(where: { $0.id == a.coverID }) { return [old] }
+        return coverPhotos(key, in: all)
+    }
     func item(_ id: UUID) -> VaultItem? { index.items.first { $0.id == id } }
     func album(_ id: UUID) -> Album? { index.albums.first { $0.id == id } }
-    func cover(of a: Album) -> VaultItem? { let all = items(in: a.id); return all.first { $0.id == a.coverID } ?? all.first }
     var storedBytes: Int { index.items.reduce(0) { $0 + $1.byteCount } }
 
     func search(_ query: String) -> [VaultItem] {

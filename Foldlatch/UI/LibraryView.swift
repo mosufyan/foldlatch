@@ -38,7 +38,7 @@ struct AlbumCard: View {
                 if shut {
                     HStack(spacing: 0) { Color.white.opacity(0.13); Color.black.opacity(0.13) }.clipShape(FoldedSheet(fold: 0))
                     Keyhole().fill(Color.night.opacity(0.85)).frame(width: 26, height: 44)
-                } else if let c = store.cover(of: album) { Thumb(item: c).clipShape(FoldedSheet(fold: 30)).allowsHitTesting(false); FoldFlap(fold: 30).fill(t.back) } else { FoldFlap(fold: 30).fill(.white.opacity(0.4)) }
+                } else { CoverArt(photos: store.albumCover(album), seed: album.tint).clipShape(FoldedSheet(fold: 30)).allowsHitTesting(false); FoldFlap(fold: 30).fill(t.back) }
             }.aspectRatio(1, contentMode: .fit).shadow(color: .black.opacity(0.14), radius: 8, y: 5)
             VStack(alignment: .leading, spacing: 1) { Text(album.name).font(.headline).lineLimit(1); Text(shut ? "Locked" : .inflect("^[\(items.count) item](inflect: true)")).font(.subheadline).foregroundStyle(Color.inkSoft) }
         }.contentShape(.rect).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
@@ -305,7 +305,7 @@ struct AlbumEditor: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) } }.failureAlert($failure)
         }.onAppear { if let album { name = album.name; tint = album.tint; cover = album.coverID } }
     }
-    private func save() { do { if let album { try store.editAlbum(album.id) { $0.name = name; $0.tint = tint; $0.coverID = cover } } else { try store.createAlbum(name.trimmingCharacters(in: .whitespaces), tint: tint) }; Haptic.crease(); dismiss() } catch { failure = .init(error) } }
+    private func save() { do { if let album { let picked = cover != album.coverID; try store.editAlbum(album.id) { $0.name = name; $0.tint = tint; $0.coverID = cover }; if picked, let cover { try store.setCover(VaultStore.coverKey(album), .photos([cover])) } } else { try store.createAlbum(name.trimmingCharacters(in: .whitespaces), tint: tint) }; Haptic.crease(); dismiss() } catch { failure = .init(error) } }
 }
 
 struct DuplicatesView: View {

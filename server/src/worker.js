@@ -1,7 +1,7 @@
 // Cloudflare entry point. Each share is its own Durable Object, so its requests are handled one at a time and guesses can't race.
 import { DurableObject } from "cloudflare:workers";
 import { Share, mac } from "./share.js"; import { DAILY, Meter, network } from "./meter.js";
-import { handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS, trustMessage } from "./http.js";
+import { alertMessage, handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS, trustMessage } from "./http.js";
 import { Refused } from "./share.js"; import { Usage, report } from "./usage.js"; import { CHAT, Invite, Mailbox, Media, Trust } from "./chat.js"; import { handleChat } from "./chat-http.js";
 
 /** Counts for one day, then forgets. Named by a keyed hash, so it holds no address of any kind. */
@@ -28,7 +28,7 @@ async function watch(env) {
   const { fresh, stopped, usage: u } = await usage(env).review(stored, listed);
   console.log("storage", JSON.stringify(u));
   if (!fresh.length || !env.ALERT_TO || !env.MAIL_KEY) return;
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: env.MAIL_FROM, to: [env.ALERT_TO], subject: "Foldlatch: file storage is near the free limit", text: report(u, stopped) }) });
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(alertMessage(env.MAIL_FROM, env.ALERT_TO, report(u, stopped))) });
   if (!r.ok) console.error("alert mail failed", r.status);
 }
 const take = async (env, what, max, n = 1) => env.METERS.get(env.METERS.idFromName(await mac(env.SECRET, `meter|${what}`))).take(max, n);
