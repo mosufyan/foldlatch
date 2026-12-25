@@ -111,8 +111,11 @@ struct FeatureView: View {
     @Environment(\.openTab) private var openTab
     @Environment(\.accessibilityReduceMotion) private var still
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.colorScheme) private var scheme
     let f: Feature
     @Binding var playing: Bool
+    /// The recording of the real app for this feature, when one ships with the app.
+    private var film: URL? { GuideFilm.url(f.id, dark: scheme == .dark) }
     /// Only the page on screen plays, so neighbours waiting to the side stay still.
     var shown = true
     @State private var step = 0
@@ -155,17 +158,28 @@ struct FeatureView: View {
         .foregroundStyle(Color.ink).paperBackground()
         .onChange(of: playing) { if playing { began = .now } }
         .onChange(of: shown) { if shown { step = 0; began = .now } }
-        .task(id: Beat(step: step, began: began, on: playing && !still && shown)) { guard playing, !still, shown else { return }; try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
+        .task(id: Beat(step: step, began: began, on: playing && !still && shown && film == nil)) { guard playing, !still, shown, film == nil else { return }; try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
     }
     /// The demo filling the screen, with a live caption and a way down to the steps.
     private func hero(_ box: CGSize, down scrollDown: @escaping () -> Void) -> some View {
         let room = box.height - (size.isAccessibilitySize ? 250 : 190)
         let k = max(1, min((box.width - 24) / 190, room / 268))
         return VStack(spacing: 0) {
-            TimelineView(.animation(paused: still || !playing || !shown)) { t in
-                let p = still ? 1 : min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
-                DemoStage(f: f, step: step, p: p, full: true).clipShape(.rect(cornerRadius: 26)).scaleEffect(k).frame(width: 190 * k, height: 268 * k)
-                    .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+            Group {
+                if let film {
+                    // The real app, recorded. It keeps the shape of a phone screen and fills the room there is.
+                    let h = max(120, min(room + 40, (box.width - 48) * 1304 / 600)), w = h * 600 / 1304
+                    FilmStage(url: film, playing: playing && shown && !still, steps: f.steps.count, marks: GuideFilm.marks(f.id, dark: scheme == .dark, steps: f.steps.count), step: $step)
+                        .frame(width: w, height: h).background(Color.sheet).clipShape(.rect(cornerRadius: w * 0.12))
+                        .overlay { RoundedRectangle(cornerRadius: w * 0.12).strokeBorder(Color.ink.opacity(0.14), lineWidth: 1) }
+                        .shadow(color: .black.opacity(0.16), radius: 20, y: 10).padding(.top, 8)
+                } else {
+                    TimelineView(.animation(paused: still || !playing || !shown)) { t in
+                        let p = still ? 1 : min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
+                        DemoStage(f: f, step: step, p: p, full: true).clipShape(.rect(cornerRadius: 26)).scaleEffect(k).frame(width: 190 * k, height: 268 * k)
+                            .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(.rect).onTapGesture { if !still { playing.toggle(); Haptic.select() } }

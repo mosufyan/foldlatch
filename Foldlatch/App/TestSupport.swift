@@ -71,7 +71,7 @@ import UIKit
                     try? store.update { $0.contacts = [c]; $0.displayName = "Ana" }
                     if let id = try? await store.createShared("Family", in: u) { try? await store.setMembers(id, [.init(card: c, role: .editor)]); var r = PrivateRecord.blank(.wifi); r.title = "Home Wi-Fi"; r.set("Network", "Fold"); r.set("Password", "paper-crane-lantern"); r.vault = id; try? store.save(r); try? await store.sync(id) }
                 }
-                return
+                if !args.contains("-sharedmore") { return } // films want the shared vault and the photos together
             }
             if args.contains("-passkeys") { // two sites with passkeys, for the walkthrough and the film
                 for (site, user) in [("shop.example", "ana@example.org"), ("bank.example", "ana.silva")] {

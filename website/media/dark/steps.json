@@ -1,0 +1,144 @@
+{
+"activity-dark": [
+0.214,
+0.488
+],
+"add-dark": [
+0.396,
+0.782
+],
+"albums-dark": [
+0.281,
+0.525
+],
+"attempts-dark": [
+0.23,
+0.698
+],
+"backup-dark": [
+0.516
+],
+"breach-dark": [
+0.483,
+0.666
+],
+"browser-dark": [
+0.477,
+0.701
+],
+"camera-dark": [],
+"cards-dark": [
+0.148,
+0.835
+],
+"chat-dark": [],
+"checkup-dark": [
+0.278
+],
+"clip-dark": [],
+"codes-dark": [
+0.406,
+0.855
+],
+"collage-dark": [],
+"cover-dark": [
+0.258,
+0.468
+],
+"decoy-dark": [
+0.506,
+0.506
+],
+"details-dark": [
+0.671,
+0.881
+],
+"disguise-dark": [
+0.304,
+0.716
+],
+"edit-dark": [],
+"erase-dark": [
+0.506,
+0.892
+],
+"expiring-dark": [
+0.515,
+0.902
+],
+"help-dark": [
+0.453,
+0.665
+],
+"hero-dark": [],
+"hide-dark": [
+0.438,
+0.766
+],
+"library-dark": [
+0.436,
+0.662
+],
+"link-dark": [
+0.467,
+0.75
+],
+"map-dark": [
+0.271,
+0.752
+],
+"mark-dark": [
+0.679
+],
+"message-dark": [
+0.469,
+0.774
+],
+"passkeys-dark": [
+0.403,
+0.756
+],
+"passwords-dark": [
+0.516,
+0.831
+],
+"pdf-dark": [
+0.372
+],
+"people-dark": [],
+"place-dark": [
+0.646
+],
+"qr-dark": [
+0.443,
+0.764
+],
+"recovery-dark": [],
+"seal-dark": [
+0.034,
+0.782
+],
+"search-dark": [],
+"shared-dark": [],
+"siri-dark": [],
+"slow-dark": [
+0.513
+],
+"smaller-dark": [
+0.57,
+0.806
+],
+"travel-dark": [
+0.415
+],
+"trusted-dark": [
+0.706
+],
+"video-dark": [
+0.398
+],
+"voice-dark": [
+0.535,
+0.754
+]
+}

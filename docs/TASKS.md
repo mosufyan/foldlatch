@@ -130,6 +130,13 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Voice notes get their own collection and Library filter, apart from Documents
 - [x] Voice recorder redesigned: large timer, live waveform, pause and discard
 - [x] Voice note player redesigned: the note's own waveform, 15-second skips, speed, "What was said"
-- [ ] Try it works on every Guide page, from Tools and from Settings (walkthrough presses all 45)
-- [ ] Website films and Guide demos recorded from the real app (9 of 38 scripted, none recorded)
-- [ ] Dark films still show a thin light strip; to be replaced by the real-app recordings
+- [x] Try it works on every Guide page, from Tools and from Settings (walkthrough presses all 45)
+- [x] Siri, Shortcuts, widget and Control Centre actions for voice notes, search and chats
+
+## Films of the real app (December 2026)
+- [x] Every film is a recording of the real app being used (44 of 45; the camera page stays drawn, as the simulator has no camera)
+- [x] The Guide in the app plays the same recordings, shipped inside the app, with the caption following the film
+- [x] Every film recorded in light and in dark; the app and the website each show the one that matches
+- [x] Dark screens run to the edges of the film (no light strip), because they are the real screens
+- [x] One command re-records everything: scripts/films-all.sh
+- [x] Sharing a photo by link from the photo viewer closed its sheet the moment the link was made. Fixed: the viewer is now shown from above the tabs (ViewerHosting), so a redraw of the lists can't rebuild it. Walkthrough testViewerLinkKeepsItsSheet covers it

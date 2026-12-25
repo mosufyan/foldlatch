@@ -60,13 +60,23 @@ struct Thumb: View {
     }
 }
 
+/// Shows the viewer for a grid that has no ViewerHosting above it. Grids in the app use the host, so this is the fallback.
+struct Opener: View, Equatable {
+    struct Opening: Identifiable { let id: UUID, items: [VaultItem], space: Namespace.ID }
+    @Binding var opened: Opening?
+    let space: Namespace.ID
+    var body: some View { Color.clear.fullScreenCover(item: $opened) { o in ViewerView(items: o.items, start: o.id).navigationTransition(.zoom(sourceID: o.id, in: space)) } }
+    static func == (a: Self, b: Self) -> Bool { a.space == b.space }
+}
+
 struct ItemGrid: View {
     let items: [VaultItem]
     let selecting: Bool
     @Binding var selection: Set<UUID>
     @Namespace private var space
     @State private var width: CGFloat = 390
-    @State private var opened: VaultItem?
+    @State private var opened: Opener.Opening?
+    @Environment(ViewerHost.self) private var host: ViewerHost?
     @State private var sweep: (start: Int, before: Set<UUID>, adding: Bool)?
     /// How far in the grid is zoomed: pinching moves between these, as in Photos.
     @AppStorage("grid.level") private var level = 1
@@ -86,10 +96,10 @@ struct ItemGrid: View {
         .simultaneousGesture(drag, isEnabled: selecting).scrollDisabled(sweep != nil)
         .simultaneousGesture(zoom)
         .accessibilityZoomAction { a in step(a.direction == .zoomIn ? -1 : 1) }
-        .fullScreenCover(item: $opened) { i in ViewerView(items: items, start: i.id).navigationTransition(.zoom(sourceID: i.id, in: space)) }
+        .background { Opener(opened: $opened, space: space).equatable() }
     }
     private func tile(_ i: VaultItem) -> some View {
-        Button { if selecting { toggle(i.id) } else { opened = i } } label: { cell(i) }.buttonStyle(.plain).matchedTransitionSource(id: i.id, in: space)
+        Button { if selecting { toggle(i.id) } else { let o = Opener.Opening(id: i.id, items: items, space: space); if let host { host.opened = o } else { opened = o } } } label: { cell(i) }.buttonStyle(.plain).matchedTransitionSource(id: i.id, in: space)
             .accessibilityLabel(label(i)).accessibilityAddTraits(selection.contains(i.id) ? .isSelected : [])
     }
     /// Spreading two fingers shows fewer, bigger tiles; pinching shows more. The grid follows the fingers, then settles on the nearest size.
@@ -339,5 +349,15 @@ struct SearchView: View {
             else if results.isEmpty, records.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 60) } else { LazyVStack(spacing: 14) { ForEach(records) { r in NavigationLink { RecordView(id: r.id) } label: { RecordRow(record: r) }.buttonStyle(.plain) } }.padding(.horizontal).foregroundStyle(Color.ink); ItemGrid(items: results, selecting: false, selection: .constant([])) }
         }.paperBackground().navigationTitle("Search").searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Things, words, places, months")
         .task(id: query) { try? await Task.sleep(for: .milliseconds(180)); if !Task.isCancelled { results = store.search(query); let w = query.lowercased().split(separator: " "); records = w.isEmpty ? [] : store.index.records.filter { $0.archived != true && $0.matches(w) } } }
+    }
+}
+
+/// Where a tapped photo is handed to be shown. It sits above the tabs and lists, so nothing that redraws them can disturb the viewer.
+@Observable final class ViewerHost { var opened: Opener.Opening? }
+/// Shows the viewer for every grid inside it. Put it at the top of the app, and at the top of any sheet that holds a grid.
+struct ViewerHosting: ViewModifier {
+    @State private var host = ViewerHost()
+    func body(content: Content) -> some View {
+        content.environment(host).fullScreenCover(item: Bindable(host).opened) { o in ViewerView(items: o.items, start: o.id).navigationTransition(.zoom(sourceID: o.id, in: o.space)) }
     }
 }
