@@ -125,3 +125,11 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Albums wear the painted colour by default, with the same cover choices (touch and hold); a cover picked the old way still shows
 - [x] Guide demos redrawn for a phone-tall stage, so website films fill the whole screen
 - [x] Emails: dark-mode fix in the trusted-contact email; the owner's storage alert now carries the same branding
+
+## Voice notes, Try it, real-app films (December 2026)
+- [x] Voice notes get their own collection and Library filter, apart from Documents
+- [x] Voice recorder redesigned: large timer, live waveform, pause and discard
+- [x] Voice note player redesigned: the note's own waveform, 15-second skips, speed, "What was said"
+- [ ] Try it works on every Guide page, from Tools and from Settings (walkthrough presses all 45)
+- [ ] Website films and Guide demos recorded from the real app (9 of 38 scripted, none recorded)
+- [ ] Dark films still show a thin light strip; to be replaced by the real-app recordings

@@ -16,19 +16,20 @@ struct MainView: View {
     @State private var taking = false
     @State private var center: ChatCenter?
     @State private var settings = false
+    @State private var libraryPath = NavigationPath()
     @Environment(\.isSceneCaptured) private var captured
     var body: some View {
         messages(incoming(tabs)).sheet(item: .init(get: { model.pendingCode }, set: { model.pendingCode = $0 })) { AddCodeView(setup: $0) }.sheet(item: .init(get: { model.pendingArrival }, set: { model.pendingArrival = $0 })) { ArrivingView(token: $0.id) }.modifier(CaptureCover())
     }
     private var tabs: some View {
         TabView(selection: $tab) {
-            Tab("Library", systemImage: "square.grid.2x2", value: "library") { NavigationStack { LibraryView().navigationDestination(isPresented: $settings) { SettingsView() } } }
+            Tab("Library", systemImage: "square.grid.2x2", value: "library") { NavigationStack(path: $libraryPath) { LibraryView().navigationDestination(isPresented: $settings) { SettingsView() } } }
             Tab("Records", systemImage: "person.text.rectangle", value: "records") { NavigationStack { RecordsView() } }
             Tab("Chats", systemImage: "bubble.left.and.bubble.right", value: "chats") { if let center { ChatsView().environment(center) } }.badge(center?.unread ?? 0)
             Tab("Tools", systemImage: "checkmark.shield", value: "tools") { NavigationStack { ToolsView() } }
             Tab("Search", systemImage: "magnifyingglass", value: "search", role: .search) { NavigationStack { SearchView() } }
         }
-        .tabViewStyle(.sidebarAdaptable).environment(\.openTab, { if $0 == "settings" { tab = "library"; settings = true } else { tab = $0 } })
+        .tabViewStyle(.sidebarAdaptable).environment(\.openTab, { open($0) })
         .onAppear { defer { center?.start() }; if center == nil { center = try? .of(store); let c = center, on = captured; Task { await c?.screen(captured: on) }
             #if DEBUG
             if let center { TestPartner.begin(center) }
@@ -70,9 +71,26 @@ struct MainView: View {
         .sheet(isPresented: $seeing) { NavigationStack { BreakInView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { seeing = false } } } } }
         .failureAlert($failure)
     }
+    /// A tab by name, or a place inside the Library as "library:camera". The Guide's Try it uses these, so each lands on the thing itself.
+    private func open(_ where: String) {
+        let parts = `where`.split(separator: ":").map(String.init), name = parts.first ?? "library"
+        if name == "settings" { tab = "library"; libraryPath = NavigationPath(); settings = true; return }
+        if name == "library" { settings = false; libraryPath = NavigationPath() }
+        tab = name; guard name == "library", parts.count > 1 else { return }
+        Task { try? await Task.sleep(for: .milliseconds(450)) // let the tab and any closing page settle first
+            switch parts[1] {
+            case "add": importer.album = nil; importer.photos = true
+            case "camera": importer.album = nil; importer.openCamera()
+            case "voice": importer.album = nil; importer.voice = true
+            case "map": libraryPath.append(Place.map)
+            case "select": libraryPath.append(Place.all)
+            case "collections": importer.show = "collections"
+            default: break }
+        }
+    }
     private func act(_ a: VaultAction?) {
         guard let a else { return }; model.pendingAction = nil
-        switch a { case .importPhotos: importer.photos = true; case .camera: importer.openCamera(); case .scan: importer.scanner = true; case .search: tab = "search"; default: break }
+        switch a { case .importPhotos: importer.photos = true; case .camera: importer.openCamera(); case .scan: importer.scanner = true; case .search: tab = "search"; case .chats: tab = "chats"; case .voice: settings = false; tab = "library"; importer.album = nil; importer.voice = true; default: break }
     }
     private func showNotice() {
         guard notice == nil, let i = model.notices.firstIndex(where: { $0.vault == store.session.vaultID }) else { return }
@@ -124,6 +142,8 @@ struct ProgressSheet: View {
     var camera = false
     var scanner = false
     var voice = false
+    /// A part of the Library someone asked to be shown, such as Collections. The Library clears it once shown.
+    var show: String?
     var album: UUID?
     var originals: [String] = []
     var livePhotos = 0
