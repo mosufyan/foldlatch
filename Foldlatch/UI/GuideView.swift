@@ -129,12 +129,14 @@ struct FeatureView: View {
     /// The demo alone, scaled to fill the screen, for recording the website's films.
     private var filmed: some View {
         GeometryReader { g in
+            // The stage runs under the status bar and the home bar, so a dark scene is dark to the edges; what it shows stays between them.
+            let s = g.size.width / 190, top = g.safeAreaInsets.top, bottom = g.safeAreaInsets.bottom, whole = g.size.height + top + bottom
             TimelineView(.animation) { t in
                 let p = min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
-                DemoStage(f: f, step: step, p: p, full: true, tall: g.size.height * 190 / g.size.width).scaleEffect(g.size.width / 190).frame(width: g.size.width, height: g.size.height)
-            }
+                DemoStage(f: f, step: step, p: p, full: true, tall: whole / s, above: top / s, below: bottom / s).scaleEffect(s).frame(width: g.size.width, height: whole)
+            }.ignoresSafeArea()
         }
-        .background(Color.paper).ignoresSafeArea(edges: .bottom).toolbar(.hidden, for: .navigationBar, .tabBar)
+        .background(Color.paper.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar, .tabBar)
         .contentShape(.rect).onTapGesture { dismiss() }.accessibilityElement().accessibilityAddTraits(.isButton).accessibilityIdentifier("demo")
         .task(id: Beat(step: step, began: began, on: true)) { try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
     }
@@ -245,9 +247,15 @@ struct DemoStage: View {
     /// Units of height when the stage stands as tall as a phone screen; nil keeps the card's own shape.
     var tall: Double? = nil
     private let w = 190.0, h = 268.0
+    /// Room kept clear at the top and bottom of a tall stage, for the status bar and the home bar. Backgrounds still run under them.
+    var above = 0.0, below = 0.0
     private var H: Double { tall ?? h }
+    /// How much taller the part that shows things is than the card's design.
+    private var grow: Double { (H - above - below) / h }
     /// A height in the card's design, moved to where it falls on a taller stage.
-    private func Y(_ y: Double) -> Double { y * H / h }
+    private func Y(_ y: Double) -> Double { above + y * grow }
+    /// A distance, not a place: it grows with the stage but doesn't start below the status bar.
+    private func S(_ y: Double) -> Double { y * grow }
     var body: some View {
         ZStack { RoundedRectangle(cornerRadius: full ? 0 : 26).fill(Color.paper); scene }.frame(width: w, height: H).clipShape(.rect(cornerRadius: full ? 0 : 26)).overlay { if !full { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.ink.opacity(0.75), lineWidth: 3) } }
             .rotation3DEffect(.degrees(f.id == "cover" && step == 2 ? 180 * hump(0, 1) : 0), axis: (0, 1, 0)).shadow(color: .black.opacity(full ? 0 : 0.15), radius: 12, y: 6).dynamicTypeSize(.large)
@@ -257,7 +265,7 @@ struct DemoStage: View {
     private func hump(_ a: Double, _ b: Double) -> Double { sin(.pi * e(a, b)) }
 
     private func photo(_ n: Int, _ a: Double, _ b0: Double) -> some View {
-        let t = Color.tint(n), b = b0 * H / h
+        let t = Color.tint(n), b = b0 * grow
         return ZStack { LinearGradient(colors: [t.front.opacity(0.7), t.front], startPoint: .top, endPoint: .bottom); Circle().fill(.white.opacity(0.85)).frame(width: a * 0.22).offset(x: a * (n % 2 == 0 ? 0.2 : -0.18), y: -b * 0.2); Ellipse().fill(t.back).frame(width: a * 1.5, height: b * 0.6).offset(x: a * (n % 2 == 0 ? -0.25 : 0.25), y: b * 0.42) }.frame(width: a, height: b).clipShape(.rect(cornerRadius: min(a, b) * 0.1))
     }
     private func title(_ t: String) -> some View { Text(t).font(.system(size: 14, weight: .semibold, design: .serif)).position(x: w / 2, y: Y(28)) }
@@ -335,7 +343,7 @@ struct DemoStage: View {
     }
     @ViewBuilder private var addDemo: some View {
         switch step {
-            case 0: title("Library"); grid(); Group { pill("Photos and videos", "photo", on: false); pill("Files", "folder", on: false).offset(y: Y(32)); pill("Scan papers", "doc.viewfinder", on: false).offset(y: Y(64)) }.position(x: 112, y: Y(76)).opacity(e(0.45, 0.6)); Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(Color.coral).position(x: 164, y: Y(28)); finger(90, 230, 164, 28, 0.05, 0.35)
+            case 0: title("Library"); grid(); Group { pill("Photos and videos", "photo", on: false); pill("Files", "folder", on: false).offset(y: S(32)); pill("Scan papers", "doc.viewfinder", on: false).offset(y: S(64)) }.position(x: 112, y: Y(76)).opacity(e(0.45, 0.6)); Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(Color.coral).position(x: 164, y: Y(28)); finger(90, 230, 164, 28, 0.05, 0.35)
             case 1: title("Photos"); grid([0, 4, 5], ticks: e(0.2, 0.4)); finger(40, 230, 160, 146, 0, 0.3); Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(Color.ink).scaleEffect(e(0.6, 0.85)).position(x: w / 2, y: Y(h - 28))
             default: grid().opacity(0.4); done("Checked. Remove the originals?", "checkmark.circle.fill"); pill("Remove 3").position(x: w / 2, y: Y(232)).opacity(e(0.6, 0.8)) }
     }
@@ -383,7 +391,7 @@ struct DemoStage: View {
             finger(150, 230, 52, 100, 0.2, 0.55)
         case 1:
             MiniMap(places: []).frame(width: w * 2.6 * H / h, height: w * 1.3 * H / h).position(x: w / 2 + 40 - 30 * e(0.1, 0.8), y: Y(h / 2 + 24)).scaleEffect(1 + 0.25 * e(0.1, 0.8))
-            ForEach(Array(spots.enumerated()), id: \.offset) { k, s in photo(s.3, 34, 34).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }.clipShape(.rect(cornerRadius: 8)).overlay(alignment: .topTrailing) { Text("\(s.2)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).frame(width: 15, height: 15).background(Color.coralFill, in: .circle).offset(x: 6, y: Y(-6)) }.position(x: s.0, y: Y(s.1 + 30)).scaleEffect(e(0.05 + Double(k) * 0.12, 0.3 + Double(k) * 0.12)) }
+            ForEach(Array(spots.enumerated()), id: \.offset) { k, s in photo(s.3, 34, 34).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }.clipShape(.rect(cornerRadius: 8)).overlay(alignment: .topTrailing) { Text("\(s.2)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).frame(width: 15, height: 15).background(Color.coralFill, in: .circle).offset(x: 6, y: S(-6)) }.position(x: s.0, y: Y(s.1 + 30)).scaleEffect(e(0.05 + Double(k) * 0.12, 0.3 + Double(k) * 0.12)) }
         default:
             MiniMap(places: []).frame(width: w * 3.2, height: w * 1.6).position(x: w / 2 + 10, y: Y(h / 2 + 30)).opacity(0.55)
             card(176, 132) { VStack(alignment: .leading, spacing: 6) { Text("4 photos").font(.system(size: 11, weight: .semibold)); HStack(spacing: 3) { ForEach(0..<4) { k in photo(k + 2, 38, 38) } } }.padding(10) }.position(x: w / 2, y: Y(h - 80 + 60 * (1 - e(0.05, 0.4))))
@@ -396,7 +404,7 @@ struct DemoStage: View {
             default: title("Lisbon"); photo(1, 120, 96).position(x: w / 2, y: Y(130)); FoldedSheet(fold: 20).fill(Color.tint(1).front).frame(width: 130, height: 106).overlay { Image(systemName: "lock.fill").font(.title).foregroundStyle(Color.tint(1).back) }.scaleEffect(x: 1, y: e(0.2, 0.65), anchor: .bottom).position(x: w / 2, y: Y(130)) }
     }
     @ViewBuilder private var searchDemo: some View {
-        let word = "beach", shown = String(word.prefix(step == 0 ? 0 : step == 1 ? Int(e(0.1, 0.9) * 5) : 5)); card(160, 32) { HStack { Image(systemName: "magnifyingglass"); Text(shown.isEmpty ? "Search" : shown).foregroundStyle(shown.isEmpty ? Color.inkSoft : Color.ink); Spacer() }.font(.system(size: 12)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(36)); if step == 2 { ForEach(0..<2) { k in photo(3 + k * 2, 76, 90).scaleEffect(0.7 + 0.3 * e(0.1 + Double(k) * 0.15, 0.5)).opacity(e(0.1 + Double(k) * 0.15, 0.5)).position(x: 54 + Double(k) * 83, y: Y(120)) }; bar(80, 0.4).position(x: w / 2, y: Y(185)) } else { grid().offset(y: Y(12)).opacity(step == 1 ? 1 - 0.7 * e(0.2, 0.9) : 1); if step == 0 { finger(120, 230, 80, 36) } }
+        let word = "beach", shown = String(word.prefix(step == 0 ? 0 : step == 1 ? Int(e(0.1, 0.9) * 5) : 5)); card(160, 32) { HStack { Image(systemName: "magnifyingglass"); Text(shown.isEmpty ? "Search" : shown).foregroundStyle(shown.isEmpty ? Color.inkSoft : Color.ink); Spacer() }.font(.system(size: 12)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(36)); if step == 2 { ForEach(0..<2) { k in photo(3 + k * 2, 76, 90).scaleEffect(0.7 + 0.3 * e(0.1 + Double(k) * 0.15, 0.5)).opacity(e(0.1 + Double(k) * 0.15, 0.5)).position(x: 54 + Double(k) * 83, y: Y(120)) }; bar(80, 0.4).position(x: w / 2, y: Y(185)) } else { grid().offset(y: S(12)).opacity(step == 1 ? 1 - 0.7 * e(0.2, 0.9) : 1); if step == 0 { finger(120, 230, 80, 36) } }
     }
     @ViewBuilder private var passwordsDemo: some View {
         switch step {
@@ -424,7 +432,7 @@ struct DemoStage: View {
                 VStack(spacing: 8) {
                     ForEach(Array(["shop.example", "bank.example", "mail.example"].enumerated()), id: \.offset) { k, s in
                         card(164, 44) { HStack(spacing: 8) { Text(String(s.prefix(1)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.tint(k + 2).front, in: .rect(cornerRadius: 7)); VStack(alignment: .leading, spacing: 3) { Text(s).font(.system(size: 11, weight: .semibold)); bar(54) }; Spacer() }.padding(.horizontal, 10) }
-                            .opacity(e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)).offset(y: Y(10 * (1 - e(Double(k) * 0.15, Double(k) * 0.15 + 0.3))))
+                            .opacity(e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)).offset(y: S(10 * (1 - e(Double(k) * 0.15, Double(k) * 0.15 + 0.3))))
                     }
                 }.position(x: w / 2, y: Y(140))
         }
@@ -499,12 +507,12 @@ struct DemoStage: View {
         switch step {
             case 0: title("Swap codes"); ForEach(0..<2) { k in card(70, 92) { Image(systemName: "qrcode").font(.system(size: 46)) }.position(x: k == 0 ? 52 + 86 * e(0.3, 0.8) : 138 - 86 * e(0.3, 0.8), y: Y(120 + (k == 0 ? -26 : 26) * hump(0.3, 0.8))) }; Text("They match").font(.system(size: 12, weight: .semibold)).position(x: w / 2, y: Y(200)).opacity(e(0.8, 0.95))
             case 1: grid([1, 4], ticks: 1); pill("Send privately", "lock.shield").position(x: w / 2, y: Y(238)); finger(150, 160, w / 2, 238)
-            default: Image(systemName: "envelope.fill").font(.system(size: 54)).foregroundStyle(Color.tint(0).front).overlay { Image(systemName: "lock.fill").foregroundStyle(.white).offset(y: Y(6)) }.position(x: 30 + 130 * e(0.1, 0.7), y: Y(130 - 40 * hump(0.1, 0.7))); Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: 156, y: Y(220)).opacity(e(0.65, 0.85)) }
+            default: Image(systemName: "envelope.fill").font(.system(size: 54)).foregroundStyle(Color.tint(0).front).overlay { Image(systemName: "lock.fill").foregroundStyle(.white).offset(y: S(6)) }.position(x: 30 + 130 * e(0.1, 0.7), y: Y(130 - 40 * hump(0.1, 0.7))); Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: 156, y: Y(220)).opacity(e(0.65, 0.85)) }
     }
     @ViewBuilder private var linkDemo: some View {
         switch step {
             case 0: grid([3], ticks: 1); pill("Share by link", "link").position(x: w / 2, y: Y(238)); finger(150, 160, w / 2, 238)
-            case 1: title("Share by link"); card(160, 32) { HStack { Text(String("ben@mail.example".prefix(Int(16 * e(0.05, 0.6))))); Spacer() }.font(.system(size: 11)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(80)); Group { pill("Password", "key", on: e(0.6, 0.7) > 0.5); pill("Ends in 7 days", "calendar", on: e(0.75, 0.85) > 0.5).offset(y: Y(38)) }.position(x: w / 2, y: Y(136))
+            case 1: title("Share by link"); card(160, 32) { HStack { Text(String("ben@mail.example".prefix(Int(16 * e(0.05, 0.6))))); Spacer() }.font(.system(size: 11)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(80)); Group { pill("Password", "key", on: e(0.6, 0.7) > 0.5); pill("Ends in 7 days", "calendar", on: e(0.75, 0.85) > 0.5).offset(y: S(38)) }.position(x: w / 2, y: Y(136))
             default: browser("foldlatch") { Text("Type the code we emailed").font(.system(size: 11, weight: .medium)).position(x: w / 2, y: Y(84)); HStack(spacing: 5) { ForEach(0..<6) { k in card(22, 32) { Text(Double(k) < p * 9 ? "\([4, 0, 7, 2, 9, 1][k])" : "").font(.system(size: 15, weight: .semibold)) } } }.position(x: w / 2, y: Y(122)); photo(3, 110, 70).position(x: w / 2, y: Y(200)).opacity(e(0.75, 0.95)) } }
     }
     @ViewBuilder private var sharedDemo: some View {
