@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryView: View {
     @Environment(VaultStore.self) private var store
     @Environment(\.openTab) private var openTab
+    @Environment(Importer.self) private var importer
     enum Mode: String, CaseIterable { case library = "Library", collections = "Collections" }
     enum Span: String, CaseIterable { case years = "Years", months = "Months", all = "All", collections = "Collections" }
     @State private var span = Span.all
@@ -18,7 +19,7 @@ struct LibraryView: View {
 
     /// Oldest first, so the newest is at the bottom, under your thumb.
     private var photos: [VaultItem] {
-        let shown = store.visible.filter { i in switch filter { case "favorites": i.favorite; case "photos": i.kind == .photo; case "videos": i.kind == .video; case "documents": i.kind == .document; default: true } }
+        let shown = store.visible.filter { i in switch filter { case "favorites": i.favorite; case "photos": i.kind == .photo; case "videos": i.kind == .video; case "voice": i.isVoice; case "documents": i.kind == .document && !i.isVoice; default: true } }
         return byAdded ? shown.sorted { $0.addedAt < $1.addedAt } : shown.reversed()
     }
     private var date: (String, String)? {
@@ -49,6 +50,7 @@ struct LibraryView: View {
         }
         .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { spans } }
         .navigationDestination(for: UUID.self) { AlbumView(id: $0) }
+        .onChange(of: importer.show, initial: true) { _, s in if s == "collections" { span = .collections; importer.show = nil } }
         .navigationDestination(for: Place.self) { p in switch p { case .duplicates: DuplicatesView(); case .map: PhotoMapView(); default: CollectionView(place: p) } }
         .sheet(isPresented: $naming) { AlbumEditor(album: nil) }.failureAlert($failure)
     }
@@ -88,6 +90,7 @@ struct LibraryView: View {
                 Label("Favourites", systemImage: "heart").tag("favorites")
                 Label("Photos", systemImage: "photo").tag("photos")
                 Label("Videos", systemImage: "video").tag("videos")
+                Label("Voice notes", systemImage: "waveform").tag("voice")
                 Label("Documents", systemImage: "doc.text").tag("documents")
             }
             Section { Toggle("Show whole pictures", systemImage: "aspectratio", isOn: .init(get: { UserDefaults.standard.bool(forKey: "grid.fit") }, set: { UserDefaults.standard.set($0, forKey: "grid.fit") })) }
@@ -266,7 +269,7 @@ private struct CollectionsPage: View {
                     }
                 }
                 if has(.pets) { section("Pets") { ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { tile(.pets) }.padding(.horizontal, 18) } } }
-                let kinds = [Place.videos, .live, .screenshots, .panoramas, .animated, .documents].filter(has)
+                let kinds = [Place.videos, .live, .screenshots, .panoramas, .animated, .voice, .documents].filter(has)
                 if !kinds.isEmpty { section("Media Types") { list(kinds) } }
                 section("Utilities") { list([Place.recent, .receipts, .handwriting].filter(has) + [.duplicates, .trash]) }
             }.padding(.top, 6).padding(.bottom, 110)

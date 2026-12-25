@@ -2,7 +2,7 @@ import ActivityKit
 import AppIntents
 import Foundation
 
-enum VaultAction: String, Sendable { case open, importPhotos = "import", camera, scan, search, lock }
+enum VaultAction: String, Sendable { case open, importPhotos = "import", camera, scan, search, lock, voice, chats }
 
 /// Siri and widgets only ask the app to do something. They never hold keys or see vault contents.
 @MainActor enum VaultCommands { static var handler: ((VaultAction) -> Void)?; static var pending: VaultAction?

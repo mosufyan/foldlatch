@@ -9,11 +9,11 @@ struct Feature: Identifiable, Hashable {
 
     static let groups: [(String, [Feature])] = [
         ("Keep things private", [
-            .init(id: "add", title: "Add photos and papers", icon: "plus.rectangle.on.folder", tint: 0, why: "Move private things out of Photos, where anyone holding your unlocked phone can see them.", steps: ["In Library, tap Add and choose Photos and videos, Files or Scan papers.", "Pick what you want. Each file is encrypted with its own key.", "Foldlatch checks the copies, then offers to remove the originals."], go: .tab("library"), note: "Removed originals stay in Recently Deleted in Photos for up to 30 days. Delete them there too."),
-            .init(id: "camera", title: "Take it straight into the vault", icon: "camera", tint: 3, why: "The picture never appears in Photos, so there’s nothing to clean up later.", steps: ["In Library, tap the camera.", "Take a photo or film a video.", "It goes straight into your vault."], go: .tab("library")),
+            .init(id: "add", title: "Add photos and papers", icon: "plus.rectangle.on.folder", tint: 0, why: "Move private things out of Photos, where anyone holding your unlocked phone can see them.", steps: ["In Library, tap Add and choose Photos and videos, Files or Scan papers.", "Pick what you want. Each file is encrypted with its own key.", "Foldlatch checks the copies, then offers to remove the originals."], go: .tab("library:add"), note: "Removed originals stay in Recently Deleted in Photos for up to 30 days. Delete them there too."),
+            .init(id: "camera", title: "Take it straight into the vault", icon: "camera", tint: 3, why: "The picture never appears in Photos, so there’s nothing to clean up later.", steps: ["In Library, tap the camera.", "Take a photo or film a video.", "It goes straight into your vault."], go: .tab("library:camera")),
             .init(id: "library", title: "Browse like Photos", icon: "square.grid.3x3", tint: 2, why: "Find any photo fast: newest at the bottom, sorted by the day it was taken.", steps: ["Pinch the grid to see more photos at once, or fewer and bigger.", "Tap Years or Months to jump through time. Touch and hold one to choose its cover.", "Tap Collections for albums, videos, screenshots, receipts and more."], go: .tab("library"), note: "Foldlatch sorts everything on your phone. Nothing is sent anywhere to do it."),
-            .init(id: "map", title: "Your photos on a map", icon: "map", tint: 3, why: "See where your trips were: zoom from the whole globe down to the street.", steps: ["In Library, tap Collections, then Map.", "Pinch in: countries, states, cities and streets are named as you go.", "Tap a bubble to see the photos taken there."], go: .tab("library"), note: "The map comes from Apple, which learns only which areas are loaded, never your photos. Prefer a map that asks no one? Settings, then Map."),
-            .init(id: "albums", title: "Albums with their own PIN", icon: "rectangle.stack.badge.person.crop", tint: 1, why: "Hand your phone to someone inside the vault, and the private album stays shut.", steps: ["In Library, tap Collections, then + by Albums, and choose a paper colour.", "Open Album options and tap Set a PIN.", "The album folds shut and needs its PIN to open."], go: .tab("library"), note: "An album’s PIN keeps it shut on screen. The vault’s own PIN is what encrypts it. Touch and hold an album to choose its cover."),
+            .init(id: "map", title: "Your photos on a map", icon: "map", tint: 3, why: "See where your trips were: zoom from the whole globe down to the street.", steps: ["In Library, tap Collections, then Map.", "Pinch in: countries, states, cities and streets are named as you go.", "Tap a bubble to see the photos taken there."], go: .tab("library:map"), note: "The map comes from Apple, which learns only which areas are loaded, never your photos. Prefer a map that asks no one? Settings, then Map."),
+            .init(id: "albums", title: "Albums with their own PIN", icon: "rectangle.stack.badge.person.crop", tint: 1, why: "Hand your phone to someone inside the vault, and the private album stays shut.", steps: ["In Library, tap Collections, then + by Albums, and choose a paper colour.", "Open Album options and tap Set a PIN.", "The album folds shut and needs its PIN to open."], go: .tab("library:collections"), note: "An album’s PIN keeps it shut on screen. The vault’s own PIN is what encrypts it. Touch and hold an album to choose its cover."),
             .init(id: "search", title: "Find anything", icon: "magnifyingglass", tint: 4, why: "Find a photo by what’s in it or by the words on it. Your phone works this out by itself.", steps: ["Open Search.", "Type what you remember, such as beach or receipt.", "Matching photos and papers appear as you type."], go: .tab("search"))]),
         ("Passwords and cards", [
             .init(id: "passwords", title: "Fill in passwords", icon: "key", tint: 1, why: "A different strong password everywhere, and you don’t have to remember any of them.", steps: ["In Settings, open Passwords and codes and turn on Foldlatch.", "Tap a sign-in box in Safari or an app and choose Foldlatch.", "Show your face, and it fills in. New passwords can be saved as you sign up."], go: .autofill),
@@ -21,7 +21,7 @@ struct Feature: Identifiable, Hashable {
             .init(id: "codes", title: "Two-factor codes", icon: "123.rectangle", tint: 3, why: "A stolen password alone can’t get into your account.", steps: ["In Two-factor codes, tap Add and scan the site’s QR code.", "Foldlatch shows a new six-digit code every 30 seconds.", "Tap to copy it, or let Foldlatch fill it in."], go: .codes),
             .init(id: "passkeys", title: "Passkeys", icon: "person.badge.key", tint: 4, why: "Sign in with your face. There’s no password to guess, and a fake page gets nothing.", steps: ["When a site offers to make a passkey, choose Foldlatch.", "Next time, pick it and show your face to sign in.", "See them all in Records, under Passkeys."], go: .passkeys),
             .init(id: "expiring", title: "Expiring", icon: "calendar.badge.clock", tint: 3, why: "Never find out at the airport that your passport has run out.", steps: ["In Records, open Expiring and scan a passport, licence or card.", "The end date is read on your phone and saved with it.", "Turn on Remind me to hear 90, 30 and 7 days before."], go: .expiring, note: "Reminders say only that a date you saved is coming up, never what it is."),
-            .init(id: "voice", title: "Voice notes", icon: "mic", tint: 1, why: "Record something private without it ever touching Voice Memos or the cloud.", steps: ["In Library, tap Add, then Voice note.", "Tap to record, and tap again to stop. It’s sealed at once.", "What was said is written out on this phone, so Search finds it."], go: .tab("library"), note: "If this phone can’t understand your language by itself, the note is saved without words rather than sent away."),
+            .init(id: "voice", title: "Voice notes", icon: "mic", tint: 1, why: "Record something private without it ever touching Voice Memos or the cloud.", steps: ["In Library, tap Add, then Voice note.", "Tap to record. Pause if you need to, then tap the square to stop. It’s sealed at once.", "Find it under Collections, in Voice Notes. What was said is written out on this phone, so Search finds it too."], go: .tab("library:voice"), note: "If this phone can’t understand your language by itself, the note is saved without words rather than sent away."),
             .init(id: "cards", title: "Cards and bank details", icon: "creditcard", tint: 0, why: "Keep card and account numbers ready without a photo of them in your gallery.", steps: ["In Cards and banking, tap Add and scan the card.", "Check the numbers. Foldlatch spots a mistyped digit.", "Numbers stay covered until you show them. To pay online, turn on Fill in cards in Settings, Passwords and codes."], go: .cards)]),
         ("Private studio", [
             .init(id: "edit", title: "Edit photos", icon: "slider.horizontal.3", tint: 0, why: "Professional tools without sending a private photo to another app.", steps: ["Open a photo and tap Edit.", "Change the light with the brightness graph as a guide, choose a look, crop, or tap Level to straighten the horizon.", "Save a copy, or replace the original. The old one waits in the trash."], go: .edit),
@@ -35,8 +35,8 @@ struct Feature: Identifiable, Hashable {
             .init(id: "video", title: "Edit videos", icon: "film", tint: 3, why: "Send only the part that matters, looking its best, with nothing uploaded.", steps: ["Open a video and tap Edit. Drag the ends to keep the part you want.", "Crop any edge, change the speed, add a look, a title or captions made from what’s said, or hide every face.", "Save a copy. The place and camera details are left out."], go: .video)]),
         ("Share on your terms", [
             .init(id: "chat", title: "Private chat", icon: "bubble.left.and.bubble.right", tint: 4, why: "Talk to one person, and stay in charge of everything you send.", steps: ["In Chats, give your name once, then invite one person with a code or a link that works once.", "Compare the four words on both phones, so you know it’s really them.", "Choose how long each photo lasts, and touch and hold anything you sent to take it back."], go: .tab("chats"), note: "To end a chat or block someone, touch and hold their name in Chats. Screenshots come out empty, but a second phone can always photograph this one."),
-            .init(id: "seal", title: "Send privately", icon: "lock.shield", tint: 0, why: "Only the person you choose can open it. Not us, and not the app that carries it.", steps: ["In Settings, open Private sharing and swap codes with the other person.", "Select what to send, then tap Share and Send privately.", "Send the sealed file any way you like. It opens only in their Foldlatch."], go: .tab("library"), note: "Compare safety numbers in person, so you know the code is really theirs."),
-            .init(id: "link", title: "Share by link", icon: "link", tint: 3, why: "For someone without Foldlatch. A link alone isn’t enough to open it.", steps: ["Select what to send, then tap Share and Share by link.", "Enter their email address. A password is already suggested: send it a different way.", "They open the link, type the code we email them, then the password."], go: .tab("library"), note: "Whoever opens it can still save it or photograph their screen."),
+            .init(id: "seal", title: "Send privately", icon: "lock.shield", tint: 0, why: "Only the person you choose can open it. Not us, and not the app that carries it.", steps: ["In Settings, open Private sharing and swap codes with the other person.", "Select what to send, then tap Share and Send privately.", "Send the sealed file any way you like. It opens only in their Foldlatch."], go: .tab("library:select"), note: "Compare safety numbers in person, so you know the code is really theirs."),
+            .init(id: "link", title: "Share by link", icon: "link", tint: 3, why: "For someone without Foldlatch. A link alone isn’t enough to open it.", steps: ["Select what to send, then tap Share and Share by link.", "Enter their email address. A password is already suggested: send it a different way.", "They open the link, type the code we email them, then the password."], go: .tab("library:select"), note: "Whoever opens it can still save it or photograph their screen."),
             .init(id: "shared", title: "Shared vaults", icon: "person.2", tint: 2, why: "One place for a family’s papers, passwords and photos.", steps: ["In Shared vaults, tap New shared vault and choose a folder you both can reach.", "Add people, and decide who can edit and who can only look.", "Everyone’s changes arrive sealed."], go: .shared, note: "Your own iPad counts too: share a vault with it, and both stay in step. Removing someone stops what comes next, not what they already saved.")]),
         ("Check before you trust", [
             .init(id: "qr", title: "Check a QR code or link", icon: "qrcode.viewfinder", tint: 0, why: "See where it really goes before anything opens.", steps: ["Point the camera at a code, or paste a link.", "Foldlatch follows short links and looks for tricks.", "Read what it found, then decide."], go: .qr, note: "No warning signs doesn’t prove something is honest."),
@@ -58,7 +58,7 @@ struct Feature: Identifiable, Hashable {
             .init(id: "recovery", title: "Your recovery key", icon: "lifepreserver", tint: 1, why: "It’s the only way back in if you forget your PIN. We can’t reset it.", steps: ["Write the key down or save its printable page when you make your vault.", "Keep it somewhere safe that isn’t this phone.", "Test it now and then, before you need it."], go: .recovery),
             .init(id: "trusted", title: "Trusted contact", icon: "person.badge.shield.checkmark", tint: 3, why: "If something happens to you, someone you trust can still reach what you kept.", steps: ["In Chats, open a chat you’ve checked, tap their name, then Make them my trusted contact.", "Choose how long you have to refuse, and seal your recovery key for them.", "If they ask, you’re told. Unless you refuse in time, they get the key."], go: .trusted, note: "The key is sealed for them alone with post-quantum encryption. Our server can’t open it."),
             .init(id: "backup", title: "Backups", icon: "externaldrive", tint: 3, why: "A lost phone doesn’t have to mean lost photos.", steps: ["In Settings, open Backup and space and choose a folder.", "Tap Back up now. Everything is sealed before it leaves the app.", "Test the backup, so you know it opens."], go: .backup),
-            .init(id: "siri", title: "Siri and widgets", icon: "waveform", tint: 4, why: "Reach the vault’s camera or lock it in one step.", steps: ["Add a Foldlatch widget to your Home or Lock Screen.", "Tap it, or ask Siri to lock your vault.", "Your phone and then your vault still have to be unlocked."], go: .siri),
+            .init(id: "siri", title: "Siri and widgets", icon: "waveform", tint: 4, why: "Reach the vault’s camera or lock it in one step.", steps: ["Add a Foldlatch widget to your Home or Lock Screen, or a button to Control Centre.", "Tap it, or ask Siri: lock the vault, record a voice note, search, scan, or open your chats.", "Your phone and then your vault still have to be unlocked."], go: .siri),
             .init(id: "help", title: "Help with threats", icon: "hand.raised", tint: 0, why: "Calm steps for when someone frightens or blackmails you.", steps: ["In Tools, choose what happened.", "Read what to do now, and what not to do.", "Find people who can help, and keep the evidence safe."], go: .threat)])]
     static var all: [Feature] { groups.flatMap(\.1) }
 }
@@ -129,12 +129,14 @@ struct FeatureView: View {
     /// The demo alone, scaled to fill the screen, for recording the website's films.
     private var filmed: some View {
         GeometryReader { g in
+            // The stage runs under the status bar and the home bar, so a dark scene is dark to the edges; what it shows stays between them.
+            let s = g.size.width / 190, top = g.safeAreaInsets.top, bottom = g.safeAreaInsets.bottom, whole = g.size.height + top + bottom
             TimelineView(.animation) { t in
                 let p = min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
-                DemoStage(f: f, step: step, p: p, full: true, tall: g.size.height * 190 / g.size.width).scaleEffect(g.size.width / 190).frame(width: g.size.width, height: g.size.height)
-            }
+                DemoStage(f: f, step: step, p: p, full: true, tall: whole / s, above: top / s, below: bottom / s).scaleEffect(s).frame(width: g.size.width, height: whole)
+            }.ignoresSafeArea()
         }
-        .background(Color.paper).ignoresSafeArea(edges: .bottom).toolbar(.hidden, for: .navigationBar, .tabBar)
+        .background(Color.paper.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar, .tabBar)
         .contentShape(.rect).onTapGesture { dismiss() }.accessibilityElement().accessibilityAddTraits(.isButton).accessibilityIdentifier("demo")
         .task(id: Beat(step: step, began: began, on: true)) { try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
     }
@@ -245,9 +247,15 @@ struct DemoStage: View {
     /// Units of height when the stage stands as tall as a phone screen; nil keeps the card's own shape.
     var tall: Double? = nil
     private let w = 190.0, h = 268.0
+    /// Room kept clear at the top and bottom of a tall stage, for the status bar and the home bar. Backgrounds still run under them.
+    var above = 0.0, below = 0.0
     private var H: Double { tall ?? h }
+    /// How much taller the part that shows things is than the card's design.
+    private var grow: Double { (H - above - below) / h }
     /// A height in the card's design, moved to where it falls on a taller stage.
-    private func Y(_ y: Double) -> Double { y * H / h }
+    private func Y(_ y: Double) -> Double { above + y * grow }
+    /// A distance, not a place: it grows with the stage but doesn't start below the status bar.
+    private func S(_ y: Double) -> Double { y * grow }
     var body: some View {
         ZStack { RoundedRectangle(cornerRadius: full ? 0 : 26).fill(Color.paper); scene }.frame(width: w, height: H).clipShape(.rect(cornerRadius: full ? 0 : 26)).overlay { if !full { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.ink.opacity(0.75), lineWidth: 3) } }
             .rotation3DEffect(.degrees(f.id == "cover" && step == 2 ? 180 * hump(0, 1) : 0), axis: (0, 1, 0)).shadow(color: .black.opacity(full ? 0 : 0.15), radius: 12, y: 6).dynamicTypeSize(.large)
@@ -257,7 +265,7 @@ struct DemoStage: View {
     private func hump(_ a: Double, _ b: Double) -> Double { sin(.pi * e(a, b)) }
 
     private func photo(_ n: Int, _ a: Double, _ b0: Double) -> some View {
-        let t = Color.tint(n), b = b0 * H / h
+        let t = Color.tint(n), b = b0 * grow
         return ZStack { LinearGradient(colors: [t.front.opacity(0.7), t.front], startPoint: .top, endPoint: .bottom); Circle().fill(.white.opacity(0.85)).frame(width: a * 0.22).offset(x: a * (n % 2 == 0 ? 0.2 : -0.18), y: -b * 0.2); Ellipse().fill(t.back).frame(width: a * 1.5, height: b * 0.6).offset(x: a * (n % 2 == 0 ? -0.25 : 0.25), y: b * 0.42) }.frame(width: a, height: b).clipShape(.rect(cornerRadius: min(a, b) * 0.1))
     }
     private func title(_ t: String) -> some View { Text(t).font(.system(size: 14, weight: .semibold, design: .serif)).position(x: w / 2, y: Y(28)) }
@@ -335,7 +343,7 @@ struct DemoStage: View {
     }
     @ViewBuilder private var addDemo: some View {
         switch step {
-            case 0: title("Library"); grid(); Group { pill("Photos and videos", "photo", on: false); pill("Files", "folder", on: false).offset(y: Y(32)); pill("Scan papers", "doc.viewfinder", on: false).offset(y: Y(64)) }.position(x: 112, y: Y(76)).opacity(e(0.45, 0.6)); Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(Color.coral).position(x: 164, y: Y(28)); finger(90, 230, 164, 28, 0.05, 0.35)
+            case 0: title("Library"); grid(); Group { pill("Photos and videos", "photo", on: false); pill("Files", "folder", on: false).offset(y: S(32)); pill("Scan papers", "doc.viewfinder", on: false).offset(y: S(64)) }.position(x: 112, y: Y(76)).opacity(e(0.45, 0.6)); Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(Color.coral).position(x: 164, y: Y(28)); finger(90, 230, 164, 28, 0.05, 0.35)
             case 1: title("Photos"); grid([0, 4, 5], ticks: e(0.2, 0.4)); finger(40, 230, 160, 146, 0, 0.3); Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(Color.ink).scaleEffect(e(0.6, 0.85)).position(x: w / 2, y: Y(h - 28))
             default: grid().opacity(0.4); done("Checked. Remove the originals?", "checkmark.circle.fill"); pill("Remove 3").position(x: w / 2, y: Y(232)).opacity(e(0.6, 0.8)) }
     }
@@ -383,7 +391,7 @@ struct DemoStage: View {
             finger(150, 230, 52, 100, 0.2, 0.55)
         case 1:
             MiniMap(places: []).frame(width: w * 2.6 * H / h, height: w * 1.3 * H / h).position(x: w / 2 + 40 - 30 * e(0.1, 0.8), y: Y(h / 2 + 24)).scaleEffect(1 + 0.25 * e(0.1, 0.8))
-            ForEach(Array(spots.enumerated()), id: \.offset) { k, s in photo(s.3, 34, 34).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }.clipShape(.rect(cornerRadius: 8)).overlay(alignment: .topTrailing) { Text("\(s.2)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).frame(width: 15, height: 15).background(Color.coralFill, in: .circle).offset(x: 6, y: Y(-6)) }.position(x: s.0, y: Y(s.1 + 30)).scaleEffect(e(0.05 + Double(k) * 0.12, 0.3 + Double(k) * 0.12)) }
+            ForEach(Array(spots.enumerated()), id: \.offset) { k, s in photo(s.3, 34, 34).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) }.clipShape(.rect(cornerRadius: 8)).overlay(alignment: .topTrailing) { Text("\(s.2)").font(.system(size: 8, weight: .bold)).foregroundStyle(.white).frame(width: 15, height: 15).background(Color.coralFill, in: .circle).offset(x: 6, y: S(-6)) }.position(x: s.0, y: Y(s.1 + 30)).scaleEffect(e(0.05 + Double(k) * 0.12, 0.3 + Double(k) * 0.12)) }
         default:
             MiniMap(places: []).frame(width: w * 3.2, height: w * 1.6).position(x: w / 2 + 10, y: Y(h / 2 + 30)).opacity(0.55)
             card(176, 132) { VStack(alignment: .leading, spacing: 6) { Text("4 photos").font(.system(size: 11, weight: .semibold)); HStack(spacing: 3) { ForEach(0..<4) { k in photo(k + 2, 38, 38) } } }.padding(10) }.position(x: w / 2, y: Y(h - 80 + 60 * (1 - e(0.05, 0.4))))
@@ -396,7 +404,7 @@ struct DemoStage: View {
             default: title("Lisbon"); photo(1, 120, 96).position(x: w / 2, y: Y(130)); FoldedSheet(fold: 20).fill(Color.tint(1).front).frame(width: 130, height: 106).overlay { Image(systemName: "lock.fill").font(.title).foregroundStyle(Color.tint(1).back) }.scaleEffect(x: 1, y: e(0.2, 0.65), anchor: .bottom).position(x: w / 2, y: Y(130)) }
     }
     @ViewBuilder private var searchDemo: some View {
-        let word = "beach", shown = String(word.prefix(step == 0 ? 0 : step == 1 ? Int(e(0.1, 0.9) * 5) : 5)); card(160, 32) { HStack { Image(systemName: "magnifyingglass"); Text(shown.isEmpty ? "Search" : shown).foregroundStyle(shown.isEmpty ? Color.inkSoft : Color.ink); Spacer() }.font(.system(size: 12)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(36)); if step == 2 { ForEach(0..<2) { k in photo(3 + k * 2, 76, 90).scaleEffect(0.7 + 0.3 * e(0.1 + Double(k) * 0.15, 0.5)).opacity(e(0.1 + Double(k) * 0.15, 0.5)).position(x: 54 + Double(k) * 83, y: Y(120)) }; bar(80, 0.4).position(x: w / 2, y: Y(185)) } else { grid().offset(y: Y(12)).opacity(step == 1 ? 1 - 0.7 * e(0.2, 0.9) : 1); if step == 0 { finger(120, 230, 80, 36) } }
+        let word = "beach", shown = String(word.prefix(step == 0 ? 0 : step == 1 ? Int(e(0.1, 0.9) * 5) : 5)); card(160, 32) { HStack { Image(systemName: "magnifyingglass"); Text(shown.isEmpty ? "Search" : shown).foregroundStyle(shown.isEmpty ? Color.inkSoft : Color.ink); Spacer() }.font(.system(size: 12)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(36)); if step == 2 { ForEach(0..<2) { k in photo(3 + k * 2, 76, 90).scaleEffect(0.7 + 0.3 * e(0.1 + Double(k) * 0.15, 0.5)).opacity(e(0.1 + Double(k) * 0.15, 0.5)).position(x: 54 + Double(k) * 83, y: Y(120)) }; bar(80, 0.4).position(x: w / 2, y: Y(185)) } else { grid().offset(y: S(12)).opacity(step == 1 ? 1 - 0.7 * e(0.2, 0.9) : 1); if step == 0 { finger(120, 230, 80, 36) } }
     }
     @ViewBuilder private var passwordsDemo: some View {
         switch step {
@@ -424,7 +432,7 @@ struct DemoStage: View {
                 VStack(spacing: 8) {
                     ForEach(Array(["shop.example", "bank.example", "mail.example"].enumerated()), id: \.offset) { k, s in
                         card(164, 44) { HStack(spacing: 8) { Text(String(s.prefix(1)).uppercased()).font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.tint(k + 2).front, in: .rect(cornerRadius: 7)); VStack(alignment: .leading, spacing: 3) { Text(s).font(.system(size: 11, weight: .semibold)); bar(54) }; Spacer() }.padding(.horizontal, 10) }
-                            .opacity(e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)).offset(y: Y(10 * (1 - e(Double(k) * 0.15, Double(k) * 0.15 + 0.3))))
+                            .opacity(e(Double(k) * 0.15, Double(k) * 0.15 + 0.3)).offset(y: S(10 * (1 - e(Double(k) * 0.15, Double(k) * 0.15 + 0.3))))
                     }
                 }.position(x: w / 2, y: Y(140))
         }
@@ -499,12 +507,12 @@ struct DemoStage: View {
         switch step {
             case 0: title("Swap codes"); ForEach(0..<2) { k in card(70, 92) { Image(systemName: "qrcode").font(.system(size: 46)) }.position(x: k == 0 ? 52 + 86 * e(0.3, 0.8) : 138 - 86 * e(0.3, 0.8), y: Y(120 + (k == 0 ? -26 : 26) * hump(0.3, 0.8))) }; Text("They match").font(.system(size: 12, weight: .semibold)).position(x: w / 2, y: Y(200)).opacity(e(0.8, 0.95))
             case 1: grid([1, 4], ticks: 1); pill("Send privately", "lock.shield").position(x: w / 2, y: Y(238)); finger(150, 160, w / 2, 238)
-            default: Image(systemName: "envelope.fill").font(.system(size: 54)).foregroundStyle(Color.tint(0).front).overlay { Image(systemName: "lock.fill").foregroundStyle(.white).offset(y: Y(6)) }.position(x: 30 + 130 * e(0.1, 0.7), y: Y(130 - 40 * hump(0.1, 0.7))); Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: 156, y: Y(220)).opacity(e(0.65, 0.85)) }
+            default: Image(systemName: "envelope.fill").font(.system(size: 54)).foregroundStyle(Color.tint(0).front).overlay { Image(systemName: "lock.fill").foregroundStyle(.white).offset(y: S(6)) }.position(x: 30 + 130 * e(0.1, 0.7), y: Y(130 - 40 * hump(0.1, 0.7))); Image(systemName: "person.crop.circle.badge.checkmark").font(.system(size: 34)).foregroundStyle(Color.coral).position(x: 156, y: Y(220)).opacity(e(0.65, 0.85)) }
     }
     @ViewBuilder private var linkDemo: some View {
         switch step {
             case 0: grid([3], ticks: 1); pill("Share by link", "link").position(x: w / 2, y: Y(238)); finger(150, 160, w / 2, 238)
-            case 1: title("Share by link"); card(160, 32) { HStack { Text(String("ben@mail.example".prefix(Int(16 * e(0.05, 0.6))))); Spacer() }.font(.system(size: 11)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(80)); Group { pill("Password", "key", on: e(0.6, 0.7) > 0.5); pill("Ends in 7 days", "calendar", on: e(0.75, 0.85) > 0.5).offset(y: Y(38)) }.position(x: w / 2, y: Y(136))
+            case 1: title("Share by link"); card(160, 32) { HStack { Text(String("ben@mail.example".prefix(Int(16 * e(0.05, 0.6))))); Spacer() }.font(.system(size: 11)).padding(.horizontal, 10) }.position(x: w / 2, y: Y(80)); Group { pill("Password", "key", on: e(0.6, 0.7) > 0.5); pill("Ends in 7 days", "calendar", on: e(0.75, 0.85) > 0.5).offset(y: S(38)) }.position(x: w / 2, y: Y(136))
             default: browser("foldlatch") { Text("Type the code we emailed").font(.system(size: 11, weight: .medium)).position(x: w / 2, y: Y(84)); HStack(spacing: 5) { ForEach(0..<6) { k in card(22, 32) { Text(Double(k) < p * 9 ? "\([4, 0, 7, 2, 9, 1][k])" : "").font(.system(size: 15, weight: .semibold)) } } }.position(x: w / 2, y: Y(122)); photo(3, 110, 70).position(x: w / 2, y: Y(200)).opacity(e(0.75, 0.95)) } }
     }
     @ViewBuilder private var sharedDemo: some View {

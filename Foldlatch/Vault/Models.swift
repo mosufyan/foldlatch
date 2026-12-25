@@ -35,8 +35,12 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     var sharedBy: String?
     /// Set by the sender's end date. Separate from expiresAt, which the owner can also set on their own items.
     var restricted: Bool?
+    /// A voice note's loudness over its length, in up to 72 steps, so it can be drawn without opening the recording.
+    var wave: [UInt8]?
 
     var utType: UTType { UTType(type) ?? .data }
+    /// Sound with no picture: a voice note, or an audio file brought in.
+    var isVoice: Bool { kind == .document && utType.conforms(to: .audio) }
     /// Received items with an end date can be viewed but not exported or passed on.
     var isRestricted: Bool { restricted == true }
 

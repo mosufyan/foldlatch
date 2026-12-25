@@ -54,6 +54,14 @@ import UIKit
         }
         v.markAsFinished(); wr.endSession(atSourceTime: CMTime(value: Int64(seconds), timescale: 1)); await wr.finishWriting(); guard wr.status == .completed else { throw VaultError.unsupported }; return u
     }
+    /// Six seconds of a soft tone, as the recorder would save it.
+    static func voice() throws -> URL {
+        let u = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".m4a"), rate = 44100.0
+        let file = try AVAudioFile(forWriting: u, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1])
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1), let b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate * 6)), let out = b.floatChannelData?[0] else { throw VaultError.unsupported }
+        b.frameLength = b.frameCapacity; for k in 0..<Int(b.frameLength) { let t = Double(k) / rate; out[k] = Float(0.15 * sin(2 * .pi * 220 * t) * abs(sin(t * 3))) }
+        try file.write(from: b); return u
+    }
     static func seed(_ store: VaultStore) {
         guard args.contains("-seed"), store.session.isPrimary, store.index.items.isEmpty else { return }
         Task {
@@ -85,6 +93,10 @@ import UIKit
             }
             if let u = try? await film() { _ = try? await store.add(.init(file: u, name: "waves.mov")) }
             if let u = try? TemporaryCopy.write(Data("Lease notes: deposit paid in March.".utf8), "lease.txt") { _ = try? await store.add(.init(file: u, name: "lease.txt")) }
+            if args.contains("-voice"), let u = try? voice() { // a short voice note with its shape and words, for the walkthrough and the film
+                var v = VaultStore.Incoming(url: u, name: "Voice note 21 Dec 2026 at 9.41.m4a", type: .mpeg4Audio); v.deleteAfter = true
+                if let i = try? await store.add(v) { try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == i.id }) { x.items[k].wave = (0..<72).map { UInt8(40 + 200 * abs(sin(Double($0) * 0.37) * cos(Double($0) * 0.11))) }; x.items[k].duration = 6; x.items[k].text = "Call the landlord about the deposit on Friday, and ask for the receipt." } } }
+            }
             if args.contains("-expiry") { // a passport due soon, and a licence scan whose date can be found
                 var r = PrivateRecord.blank(.identity); r.title = "Passport"; r.expires = Calendar.current.date(byAdding: .day, value: 21, to: .now); try? store.save(r)
                 if let u = try? TemporaryCopy.write(Data("Licence".utf8), "licence.txt"), let i = try? await store.add(.init(file: u, name: "licence.txt")) {

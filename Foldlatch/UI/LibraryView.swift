@@ -1,9 +1,9 @@
 import SwiftUI
 
 enum Place: Hashable {
-    case all, favorites, trash, duplicates, videos, live, animated, documents, recent, screenshots, panoramas, receipts, handwriting, pets, map
-    var title: String { switch self { case .all: "Everything"; case .favorites: "Favourites"; case .trash: "Recently Deleted"; case .duplicates: "Duplicates"; case .videos: "Videos"; case .live: "Live Photos"; case .animated: "Animated"; case .documents: "Documents"; case .recent: "Recently Added"; case .screenshots: "Screenshots"; case .panoramas: "Panoramas"; case .receipts: "Receipts"; case .handwriting: "Handwriting"; case .pets: "Pets"; case .map: "Map" } }
-    var icon: String { switch self { case .all: "photo.on.rectangle"; case .favorites: "heart"; case .trash: "trash"; case .duplicates: "square.on.square"; case .videos: "video"; case .live: "livephoto"; case .animated: "square.stack.3d.forward.dottedline"; case .documents: "doc.text"; case .recent: "square.and.arrow.down"; case .screenshots: "camera.viewfinder"; case .panoramas: "pano"; case .receipts: "receipt"; case .handwriting: "pencil.and.scribble"; case .pets: "pawprint"; case .map: "map" } }
+    case all, favorites, trash, duplicates, videos, live, animated, voice, documents, recent, screenshots, panoramas, receipts, handwriting, pets, map
+    var title: String { switch self { case .all: "Everything"; case .favorites: "Favourites"; case .trash: "Recently Deleted"; case .duplicates: "Duplicates"; case .videos: "Videos"; case .live: "Live Photos"; case .animated: "Animated"; case .voice: "Voice Notes"; case .documents: "Documents"; case .recent: "Recently Added"; case .screenshots: "Screenshots"; case .panoramas: "Panoramas"; case .receipts: "Receipts"; case .handwriting: "Handwriting"; case .pets: "Pets"; case .map: "Map" } }
+    var icon: String { switch self { case .all: "photo.on.rectangle"; case .favorites: "heart"; case .trash: "trash"; case .duplicates: "square.on.square"; case .videos: "video"; case .live: "livephoto"; case .animated: "square.stack.3d.forward.dottedline"; case .voice: "waveform"; case .documents: "doc.text"; case .recent: "square.and.arrow.down"; case .screenshots: "camera.viewfinder"; case .panoramas: "pano"; case .receipts: "receipt"; case .handwriting: "pencil.and.scribble"; case .pets: "pawprint"; case .map: "map" } }
     /// Worked out from what each item is and what this phone saw in it. Nothing is sent anywhere to sort them.
     func holds(_ i: VaultItem) -> Bool {
         let ratio = Double(i.width ?? 0) / Double(max(1, i.height ?? 1))
@@ -14,7 +14,8 @@ enum Place: Hashable {
         case .videos: return i.kind == .video
         case .live: return i.motion != nil
         case .animated: return i.utType.conforms(to: .gif)
-        case .documents: return i.kind == .document
+        case .voice: return i.isVoice
+        case .documents: return i.kind == .document && !i.isVoice
         case .recent: return i.addedAt > .now.addingTimeInterval(-30 * 86_400)
         case .screenshots: return i.kind == .photo && i.utType.conforms(to: .png) && (abs(1 / max(ratio, 0.01) - 2.17) < 0.08 || abs(ratio - 2.17) < 0.08 || i.filename.localizedCaseInsensitiveContains("screenshot"))
         case .panoramas: return i.kind == .photo && max(ratio, 1 / max(ratio, 0.01)) >= 2.6 && (i.width ?? 0) >= 2000
@@ -52,7 +53,8 @@ struct Thumb: View {
     @State private var image: CGImage?
     var body: some View {
         Color.ink.opacity(0.08).overlay {
-            if let image { if fit { Color.black.opacity(0.9).overlay { Image(decorative: image, scale: 1).resizable().scaledToFit() } } else { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
+            if item.isVoice { VoiceTile(item: item) }
+            else if let image { if fit { Color.black.opacity(0.9).overlay { Image(decorative: image, scale: 1).resizable().scaledToFit() } } else { Image(decorative: image, scale: 1).resizable().scaledToFill() } }
             else if item.thumbID == nil { VStack(spacing: 6) { Image(systemName: item.kind == .video ? "video" : "doc.text").font(.title2); Text(item.filename).font(.caption2).lineLimit(2).multilineTextAlignment(.center) }.foregroundStyle(Color.inkSoft).padding(6) }
         }.clipped().task(id: item.thumbID) { image = await store.thumbnail(item) }
     }

@@ -55,4 +55,65 @@ import XCTest
         begin(["-seed"]); loaded(30); pause(12); tab("Tools"); tool("Clip"); wait(photos().element(boundBy: 3))
         film("clip") { for k in 0..<4 { photos().element(boundBy: k).tap(); pause(0.35) }; app.buttons["Next"].tap(); wait(app.buttons["clip-style-0"]); pause(1); app.buttons["clip-style-0"].tap(); wait(app.buttons["clip-piece-3"], 30); pause(1); app.buttons["Motion"].tap(); pause(0.6); app.buttons["Slide"].tap(); pause(0.8); app.buttons["Play the clip"].tap(); wait(app.navigationBars["Preview"], 60); pause(6) }
     }
+
+    // MARK: The real app, feature by feature. Each film is the feature being used, with nothing drawn.
+    private func back() { app.navigationBars.buttons.element(boundBy: 0).tap() }
+    private func any(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+
+    func testRealKeep() {
+        begin(["-seed"]); loaded(30); pause(10)
+        film("library") {
+            pause(1); let g = photos().element(boundBy: 1); g.pinch(withScale: 0.45, velocity: -1.5); pause(1.3); g.pinch(withScale: 2.4, velocity: 1.5); pause(1.1)
+            app.buttons["Months"].tap(); pause(1.7); app.buttons["Years"].tap(); pause(1.7); app.buttons["All"].tap(); pause(1.3)
+        }
+        app.buttons["Collections"].tap(); pause(1.5)
+        film("map") {
+            pause(0.8); app.buttons["pinned-Map"].tap(); wait(any("map-bunch"), 40); pause(2.2); any("map-bunch").tap(); pause(2.6)
+        }
+        if app.buttons["Done"].exists { app.buttons["Done"].firstMatch.tap() }; pause(0.6); back(); wait(app.buttons["New album"])
+        film("albums") {
+            pause(0.8); app.buttons["New album"].tap(); let name = wait(app.textFields["Album name"]); name.tap(); name.typeText("Trips"); pause(0.8); app.buttons["Save"].tap()
+            wait(app.buttons["album-Trips"]); pause(1.2); app.buttons["album-Trips"].tap(); wait(app.buttons["Album options"]); pause(0.9); app.buttons["Album options"].tap(); wait(app.buttons["Set a PIN"]); pause(0.9); app.buttons["Set a PIN"].tap()
+            let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); pause(0.7); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); pause(2.2)
+        }
+    }
+
+    private func reach(_ e: XCUIElement, _ tries: Int = 5) { for _ in 0..<tries where !e.exists || !e.isHittable { app.swipeUp(velocity: 600) } }
+    private func fill(_ field: String, _ text: String) { let f = any("field-\(field)"); reach(f, 10); f.tap(); f.typeText(text); pause(0.4) }
+    private func settings(_ row: String) { tab("Library"); wait(app.buttons["Settings"]).tap(); let b = app.buttons[row].firstMatch; reach(b); b.tap() }
+    private func home() { for _ in 0..<5 where !app.buttons["Collections"].exists { back(); pause(0.5) } }
+
+    func testRealRecords() {
+        begin(["-seed", "-passkeys", "-expiry", "-voice"]); loaded(30); pause(8); tab("Records"); pause(1)
+        film("passkeys") {
+            pause(0.8); let entry = photos("Passkeys").firstMatch; reach(entry); entry.tap(); wait(app.staticTexts["shop.example"]); pause(1.6)
+            let f = app.searchFields.firstMatch; for _ in 0..<2 where !f.exists { app.swipeDown() }; f.tap(); f.typeText("shop"); pause(1.4); app.staticTexts["shop.example"].firstMatch.tap(); wait(app.staticTexts["Passkey"]); pause(2.2)
+        }
+        back(); pause(0.4); if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap() }; back(); wait(app.navigationBars["Records"]); for _ in 0..<3 { app.swipeDown() }
+        film("expiring") {
+            pause(0.8); let entry = photos("Expiring").firstMatch; reach(entry); entry.tap(); wait(app.staticTexts["Passport"]); pause(1.8)
+            let look = app.buttons["Look through my documents"]; reach(look); look.tap(); wait(app.staticTexts["Found in your documents"], 30); pause(1.8); app.buttons["Remind me"].firstMatch.tap(); pause(2)
+        }
+        back(); wait(app.navigationBars["Records"]); for _ in 0..<3 { app.swipeDown() }
+        film("codes") {
+            pause(0.8); let entry = app.staticTexts["Two-factor codes"]; reach(entry); entry.tap(); wait(app.buttons["Add"]); pause(1); app.buttons["Add"].tap(); wait(app.buttons["Type a setup key"]).tap()
+            let k = wait(app.textFields["Key from the site"]); k.tap(); k.typeText("GEZDGNBVGY3TQOJQ"); pause(0.6); app.buttons["Next"].tap(); wait(app.buttons["Make a new login"]); pause(1); app.buttons["Make a new login"].tap(); wait(app.buttons["Done"]); pause(1.2); app.buttons["Done"].tap(); wait(app.buttons["Two-factor code"]); pause(2.6)
+        }
+        back(); wait(app.navigationBars["Records"]); for _ in 0..<3 { app.swipeDown() }
+        film("cards") {
+            pause(0.8); let entry = app.staticTexts["Cards and banking"]; reach(entry); entry.tap(); wait(app.buttons["Add a card"]); pause(1); app.buttons["Add a card"].tap()
+            fill("Name on card", "Ana Silva"); fill("Number", "4111111111111111"); fill("Expires", "04/29"); pause(0.6)
+            for _ in 0..<4 where !app.textFields["Title"].isHittable { app.swipeDown() }; let t = app.textFields["Title"]; t.tap(); t.typeText("Everyday"); pause(0.5); app.buttons["Save"].tap()
+            let card = photos("Everyday").firstMatch; wait(card); pause(1.4); card.tap(); wait(app.buttons["Edit"]); pause(2.4)
+        }
+        back(); back(); wait(app.navigationBars["Records"]); for _ in 0..<3 { app.swipeDown() }
+        film("breach") {
+            pause(0.8); let check = app.staticTexts["Password check"].firstMatch; reach(check); check.tap(); pause(1.8); let watch = app.switches["breach-watch"]; reach(watch); pause(1); watch.switches.firstMatch.exists ? watch.switches.firstMatch.tap() : watch.tap(); pause(2.4)
+        }
+        back(); tab("Library"); loaded(30); app.buttons["Collections"].tap(); pause(1)
+        film("voice") {
+            pause(0.6); let row = app.buttons["place-Voice Notes"]; reach(row); pause(0.6); row.tap(); wait(app.navigationBars["Voice Notes"]); pause(1.2)
+            photos("Voice note").firstMatch.tap(); wait(app.buttons["Play"]); pause(1.2); app.buttons["Play"].tap(); pause(4.5)
+        }
+    }
 }

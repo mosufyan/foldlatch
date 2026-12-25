@@ -532,6 +532,47 @@ import XCTest
         card.press(forDuration: 1.2); wait(app.buttons["Choose a few photos…"]).tap(); let picks = app.buttons.matching(identifier: "cover-choice"); wait(picks.firstMatch); for k in 0..<min(3, picks.count) { picks.element(boundBy: k).tap() }; shot("ac4-choosing"); app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Use'")).firstMatch.tap(); sleep(2); shot("ac5-few")
         card.press(forDuration: 1.2); wait(app.buttons["Colour"]).tap(); sleep(2); shot("ac6-colour-again")
     }
+    /// Voice notes: the recorder, their own collection (not Documents), their tile, and the player.
+    func testVoiceNotes() {
+        start(["-reset", "-seed", "-voice"]); onboard(); loaded(30); app.buttons["Add"].firstMatch.tap(); wait(app.buttons["Voice note"]).tap(); wait(app.staticTexts["Private voice note"]); wait(app.buttons["voice-record"]); shot("v1-recorder"); app.buttons["Cancel"].firstMatch.tap()
+        albums(); let row = app.buttons["place-Voice Notes"]; for _ in 0..<5 where !row.exists || !row.isHittable { app.swipeUp() }; shot("v2-collections"); row.tap(); wait(app.navigationBars["Voice Notes"]); sleep(1); shot("v3-voice-notes")
+        let note = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Voice note'")).firstMatch; wait(note).tap(); wait(app.buttons["Play"]); wait(app.staticTexts["What was said"]); shot("v4-player"); app.buttons["Play"].tap(); sleep(2); wait(app.buttons["Pause"]); app.buttons["Speed"].tap(); shot("v5-playing")
+        app.buttons["Pause"].tap(); app.buttons["Close"].firstMatch.tap(); back(); wait(app.buttons["Collections"])
+        let docs = app.buttons["place-Documents"]; for _ in 0..<5 where !docs.exists || !docs.isHittable { app.swipeUp() }; docs.tap(); wait(app.navigationBars["Documents"]); sleep(1); XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Voice note'")).firstMatch.exists, "a voice note is not a document"); shot("v6-documents")
+    }
+    /// Try it, on every page of the Guide, leads somewhere real: from Tools, and from the Guide inside Settings.
+    func testGuideTryItEverywhere() {
+        start(["-reset", "-seed"]); onboard(); loaded(30); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
+        let ids = ["add", "camera", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "voice", "cards", "edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "details", "cover", "decoy", "travel", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]
+        var dead: [String] = []
+        for id in ids {
+            let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1)
+            let go = app.buttons["Try it"].firstMatch; for _ in 0..<4 where !go.exists || !go.isHittable { app.swipeUp(velocity: 500) }; let title = app.navigationBars.firstMatch.identifier; go.tap(); sleep(2); shot("t-\(id)")
+            let moved = !app.tabBars.buttons["Tools"].isSelected || app.navigationBars.firstMatch.identifier != title || !go.exists
+            if !moved { dead.append(id) }
+            // Back to the Guide's list, wherever Try it led.
+            if app.buttons["Not now"].exists { tapFront("Not now") }; if app.buttons["Cancel"].firstMatch.exists && app.buttons["Cancel"].firstMatch.isHittable { app.buttons["Cancel"].firstMatch.tap() }
+            if !app.tabBars.buttons["Tools"].isSelected { tab("Tools") }
+            for _ in 0..<4 where !app.navigationBars["Guide"].exists { app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1) }
+            wait(app.navigationBars["Guide"]); for _ in 0..<12 { app.swipeDown(velocity: 2500) }
+        }
+        XCTAssertEqual(dead, [], "Try it did nothing on these pages")
+        // From Settings, the Guide sits on top of the Library: Try it must still get there.
+        settings("Guide"); wait(app.navigationBars["Guide"]); app.buttons["guide-add"].tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1); wait(app.buttons["Try it"]).tap(); sleep(3); XCTAssertFalse(app.navigationBars["Guide"].exists, "Try it left the Guide behind"); shot("t-from-settings")
+    }
+    /// Try it on a Library page opens the thing itself (the recorder, the map, Collections, selecting), not just the Library.
+    func testGuideTryItLandsOnTheThing() {
+        start(["-reset", "-seed"]); onboard(); loaded(30)
+        for (id, lands) in [("voice", "Private voice note"), ("map", "Map"), ("albums", "Pinned"), ("seal", "Everything"), ("link", "Everything")] {
+            tab("Tools"); if !app.navigationBars["Guide"].exists { for _ in 0..<3 where !app.buttons["guide"].exists && !app.navigationBars["Guide"].exists { back(); sleep(1) }; if app.buttons["guide"].exists { app.buttons["guide"].tap() } }
+            wait(app.navigationBars["Guide"]); for _ in 0..<8 { app.swipeDown(velocity: 2500) }
+            let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1)
+            let go = app.buttons["Try it"].firstMatch; for _ in 0..<4 where !go.exists || !go.isHittable { app.swipeUp(velocity: 500) }; go.tap()
+            XCTAssertTrue(app.staticTexts[lands].waitForExistence(timeout: 8) || app.navigationBars[lands].exists, "Try it on \(id) should show \(lands)"); shot("t2-\(id)")
+            if app.navigationBars["Everything"].exists { back(); sleep(1) }
+            if app.buttons["Cancel"].firstMatch.exists && app.buttons["Cancel"].firstMatch.isHittable { app.buttons["Cancel"].firstMatch.tap(); sleep(1) }
+        }
+    }
     /// Opens every page of the Guide, looks at every step and follows a few to the real thing.
     func testGuide() {
         start(["-reset"]); onboard(); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"]); shot("g00-guide")

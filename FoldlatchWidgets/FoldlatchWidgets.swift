@@ -3,9 +3,10 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-@main struct FoldlatchWidgetBundle: WidgetBundle { var body: some Widget { ActionsWidget(); VaultLiveActivity(); CameraControl(); OpenControl() } }
+@main struct FoldlatchWidgetBundle: WidgetBundle { var body: some Widget { ActionsWidget(); VaultLiveActivity(); CameraControl(); VoiceControl(); OpenControl() } }
 
-private let coral = Color(red: 1, green: 0.55, blue: 0.45), night = Color(red: 0.1, green: 0.1, blue: 0.21)
+// The app's own colours (Theme.swift): coral as it is on dark, and night.
+private let coral = Color(red: 1, green: 0x8A / 255, blue: 0x70 / 255), night = Color(red: 0x19 / 255, green: 0x1A / 255, blue: 0x35 / 255)
 /// The logo, in one colour when the Home Screen is tinted or clear.
 struct Mark: View {
     @Environment(\.widgetRenderingMode) private var mode
@@ -33,7 +34,7 @@ struct ActionsView: View {
         case .accessoryCircular: ZStack { AccessoryWidgetBackground(); Image(systemName: "camera.fill").font(.title2) }.widgetURL(URL(string: "foldlatch://camera")).accessibilityLabel("Take a private photo")
         case .accessoryRectangular: Label("Add to Foldlatch", systemImage: "plus.square").font(.headline).widgetURL(URL(string: "foldlatch://import"))
         case .systemSmall: VStack(alignment: .leading) { Mark(size: 40); Spacer(); Text("Fold something away").font(.system(.headline, design: .serif)) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).widgetURL(URL(string: "foldlatch://import"))
-        default: HStack(spacing: 12) { ForEach([("import", "photo.badge.plus", "Photos"), ("camera", "camera", "Camera"), ("scan", "doc.viewfinder", "Scan")], id: \.0) { a in Link(destination: URL(string: "foldlatch://\(a.0)")!) { VStack(spacing: 8) { Image(systemName: a.1).font(.title2).foregroundStyle(coral); Text(a.2).font(.subheadline.weight(.medium)) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.1), in: .rect(cornerRadius: 16)) } } }
+        default: HStack(spacing: 12) { ForEach([("import", "photo.badge.plus", "Photos"), ("camera", "camera", "Camera"), ("scan", "doc.viewfinder", "Scan"), ("voice", "waveform", "Voice")], id: \.0) { a in Link(destination: URL(string: "foldlatch://\(a.0)")!) { VStack(spacing: 8) { Image(systemName: a.1).font(.title2).foregroundStyle(coral); Text(a.2).font(.subheadline.weight(.medium)) }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.1), in: .rect(cornerRadius: 16)) } } }
         }
     }
 }
@@ -66,4 +67,5 @@ struct Compact: View { let state: VaultActivity.State
 struct LockButton: View { var body: some View { Button(intent: LockVaultIntent()) { Label("Lock", systemImage: "lock.fill").labelStyle(.iconOnly) }.tint(coral).buttonBorderShape(.circle).accessibilityLabel("Lock vault") } }
 
 struct CameraControl: ControlWidget { var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "camera") { ControlWidgetButton(action: VaultCameraIntent()) { Label("Private Photo", systemImage: "camera") } }.displayName("Private Photo") } }
+struct VoiceControl: ControlWidget { var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "voice") { ControlWidgetButton(action: VoiceNoteIntent()) { Label("Voice Note", systemImage: "waveform") } }.displayName("Private Voice Note") } }
 struct OpenControl: ControlWidget { var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "open") { ControlWidgetButton(action: OpenVaultIntent()) { Label("Open Vault", systemImage: "lock.open") } }.displayName("Open Vault") } }
