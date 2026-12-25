@@ -64,7 +64,8 @@ struct ToolsView: View {
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search tools, like “compress” or “sign”")
         .transaction(value: query) { $0.animation = nil } // results swap at once, never fading over each other
     }
-    private func group(_ t: String, @ViewBuilder _ c: () -> some View) -> some View { VStack(alignment: .leading, spacing: 14) { Text(t).font(.display(.title2)).accessibilityAddTraits(.isHeader); LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 14)], spacing: 14, content: c) } }
+    @Environment(\.dynamicTypeSize) private var size
+    private func group(_ t: String, @ViewBuilder _ c: () -> some View) -> some View { VStack(alignment: .leading, spacing: 14) { Text(t).font(.display(.title2)).accessibilityAddTraits(.isHeader); LazyVGrid(columns: [GridItem(.adaptive(minimum: size.isAccessibilitySize ? 300 : 158), spacing: 14)], spacing: 14, content: c) } }
     @ViewBuilder private func tile(_ t: String, _ s: String, _ i: String, _ tint: Int, @ViewBuilder _ to: () -> some View) -> some View {
         if shows(t, s) { NavigationLink(destination: to) { VStack(alignment: .leading, spacing: 8) { Image(systemName: i).font(.title2).foregroundStyle(scheme == .dark ? Color.tint(tint).front : Color.tint(tint).back).frame(height: 30); Spacer(minLength: 6); Text(t).font(.headline).multilineTextAlignment(.leading); Text(s).font(.caption).foregroundStyle(Color.inkSoft).multilineTextAlignment(.leading).lineLimit(2, reservesSpace: true) }.padding(16).frame(maxWidth: .infinity, minHeight: 138, alignment: .topLeading)
             .background { ZStack { FoldedSheet(fold: 24).fill(Color.sheet); FoldFlap(fold: 24).fill(Color.tint(tint).front) }.shadow(color: .black.opacity(0.07), radius: 10, y: 4) } }.buttonStyle(.plain).accessibilityElement(children: .combine) }

@@ -68,16 +68,16 @@ struct LibraryView: View {
     /// The date of what's on screen, over a soft shade, as in Photos.
     private func header(_ d: (String, String)) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(d.0).font(.display(.title2)).contentTransition(.numericText())
-            Text(d.1).font(.subheadline).foregroundStyle(Color.inkSoft)
+            Text(d.0).font(.display(.title2)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
+            Text(d.1).font(.subheadline).lineLimit(1).foregroundStyle(Color.inkSoft)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.top, 4).padding(.bottom, 14)
         .background(LinearGradient(stops: [.init(color: Color.paper, location: 0), .init(color: Color.paper.opacity(0.85), location: 0.6), .init(color: Color.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom))
-        .allowsHitTesting(false).accessibilityElement(children: .combine)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2).allowsHitTesting(false).accessibilityElement(children: .combine)
     }
     private var spans: some View {
         Picker("Period", selection: $span.animation(.snappy)) { ForEach(Span.allCases, id: \.self) { Text($0.rawValue) } }
-            .pickerStyle(.segmented).frame(maxWidth: 360).padding(5).glassEffect(.regular, in: .capsule).padding(.bottom, 8)
+            .pickerStyle(.segmented).frame(maxWidth: 360).padding(5).glassEffect(.regular.tint(Color.paper.opacity(0.55)), in: .capsule).shadow(color: .black.opacity(0.12), radius: 10, y: 3).padding(.bottom, 8)
             .accessibilityIdentifier("library-span")
     }
     private var sortMenu: some View {
@@ -99,6 +99,8 @@ struct LibraryView: View {
 
 /// Years and Months: one picture for each, the newest last, as in Photos.
 private struct PeriodsView: View {
+    @Environment(VaultStore.self) private var store
+    @State private var choosing: CoverChoice?
     let span: LibraryView.Span
     let items: [VaultItem]
     let open: (VaultItem) -> Void
@@ -114,9 +116,9 @@ private struct PeriodsView: View {
         ScrollView {
             LazyVStack(spacing: 14) {
                 ForEach(groups, id: \.0) { g in
-                    let key = g.2.first { $0.favorite } ?? g.2.first { $0.kind == .photo } ?? g.2[0]
+                    let id = coverKey(g.2[0]), shown = store.coverPhotos(id, in: g.2)
                     Button { open(g.2[0]) } label: {
-                        Thumb(item: key).frame(height: span == .years ? 260 : 200).frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: 22))
+                        CoverArt(photos: shown, seed: seed(g.2[0])).frame(height: span == .years ? 260 : 200).frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: 22))
                             .overlay { LinearGradient(stops: [.init(color: .black.opacity(0.55), location: 0), .init(color: .black.opacity(0.2), location: 0.45), .init(color: .clear, location: 0.7)], startPoint: .top, endPoint: .bottom).clipShape(.rect(cornerRadius: 22)).allowsHitTesting(false) }
                             .overlay(alignment: .topLeading) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -128,15 +130,115 @@ private struct PeriodsView: View {
                                 }.foregroundStyle(.white).shadow(color: .black.opacity(0.3), radius: 3, y: 1).padding(20)
                             }
                     }.buttonStyle(.plain).accessibilityLabel("\(g.0), \(g.2.count) items").accessibilityIdentifier("period-\(g.0)")
+                    .contextMenu { CoverMenu(key: id) { choosing = .init(key: id, title: g.0, items: g.2, many: $0) } }
                 }
             }.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 70)
         }.defaultScrollAnchor(.bottom, for: .initialOffset).defaultScrollAnchor(.top, for: .alignment)
+        .sheet(item: $choosing) { CoverPicker(choice: $0) }
     }
+    /// The same year or month whatever language the phone is in.
+    private func seed(_ i: VaultItem) -> Int { let c = Calendar.current.dateComponents([.year, .month], from: i.createdAt); return span == .years ? (c.year ?? 0) : (c.year ?? 0) * 12 + (c.month ?? 0) }
+    private func coverKey(_ i: VaultItem) -> String { let c = Calendar.current.dateComponents([.year, .month], from: i.createdAt); return span == .years ? "year:\(c.year ?? 0)" : "month:\(c.year ?? 0)-\(c.month ?? 0)" }
+}
+
+/// What a cover is being chosen for, and whether one photo or a few.
+struct CoverChoice: Identifiable { let key: String, title: String, items: [VaultItem]; var many = false; var id: String { key + "\(many)" } }
+
+/// Touch and hold a year, month or collection: colour, an automatic photo, or photos you choose.
+struct CoverMenu: View {
+    @Environment(VaultStore.self) private var store
+    let key: String, choose: (Bool) -> Void
+    var body: some View {
+        let style = store.coverStyle(key)
+        Section("Cover") {
+            Button { try? store.setCover(key, .colour) } label: { Label("Colour", systemImage: style == .colour ? "checkmark" : "paintpalette") }
+            Button { try? store.setCover(key, .automatic) } label: { Label("Automatic photo", systemImage: style == .automatic ? "checkmark" : "wand.and.stars") }
+            Button { choose(false) } label: { Label("Choose a photo…", systemImage: { if case .photos(let p) = style, p.count == 1 { return "checkmark" }; return "photo" }()) }
+            Button { choose(true) } label: { Label("Choose a few photos…", systemImage: { if case .photos(let p) = style, p.count > 1 { return "checkmark" }; return "square.grid.2x2" }()) }
+        }
+    }
+}
+
+/// A card's front. Colour is painted here, from the app's own palette, so no photo shows until you choose one.
+struct CoverArt: View {
+    let photos: [VaultItem], seed: Int
+    var body: some View {
+        switch photos.count {
+        case 0: Painted(seed: seed)
+        case 1: Thumb(item: photos[0])
+        default:
+            GeometryReader { g in
+                let big = photos.count == 3
+                HStack(spacing: 2) {
+                    Thumb(item: photos[0]).frame(width: big ? g.size.width * 0.6 : (g.size.width - 2) / 2).clipped()
+                    VStack(spacing: 2) { ForEach(photos.dropFirst().prefix(3)) { Thumb(item: $0).frame(maxWidth: .infinity, maxHeight: .infinity).clipped() } }
+                }
+            }
+        }
+    }
+}
+
+/// Soft painted hills under a sun, in one of the app's paper colours.
+struct Painted: View {
+    let seed: Int
+    var body: some View {
+        let t = Color.tint(seed), u = Color.tint(seed + 3)
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            ZStack {
+                LinearGradient(colors: [t.front.opacity(0.55), t.front], startPoint: .top, endPoint: .bottom)
+                Circle().fill(.white.opacity(0.85)).frame(width: h * 0.24).position(x: w * (seed % 2 == 0 ? 0.82 : 0.7), y: h * 0.32) // right of the words
+                Ellipse().fill(u.back.opacity(0.55)).frame(width: w * 1.3, height: h * 0.62).position(x: w * (seed % 2 == 0 ? 0.3 : 0.7), y: h * 0.92)
+                Ellipse().fill(t.back).frame(width: w * 1.5, height: h * 0.5).position(x: w * (seed % 2 == 0 ? 0.75 : 0.25), y: h * 1.02)
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
+/// Pick the photo, or up to four, for a card's front.
+struct CoverPicker: View {
+    @Environment(VaultStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let choice: CoverChoice
+    @State private var picked: [UUID] = []
+    @State private var failure: Failure?
+    private var photos: [VaultItem] { choice.items.filter { $0.kind != .document && !$0.isRestricted } }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                Text(choice.many ? "Choose up to four photos for the front of \(choice.title)." : "Tap the photo you’d like on the front of \(choice.title).").font(.subheadline).foregroundStyle(Color.inkSoft).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 12)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 2)], spacing: 2) {
+                    ForEach(photos) { i in
+                        let n = picked.firstIndex(of: i.id)
+                        Button { tap(i.id) } label: {
+                            Thumb(item: i).aspectRatio(1, contentMode: .fill).clipped().overlay(alignment: .bottomTrailing) {
+                                if let n { Text(choice.many ? "\(n + 1)" : "").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.coralFill, in: .circle).overlay { if !choice.many { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }.overlay { Circle().strokeBorder(.white, lineWidth: 2) }.padding(6) }
+                            }
+                        }.buttonStyle(.plain).accessibilityLabel("Photo from \(i.createdAt.formatted(date: .abbreviated, time: .omitted))").accessibilityAddTraits(n != nil ? .isSelected : []).accessibilityIdentifier("cover-choice")
+                    }
+                }
+            }
+            .foregroundStyle(Color.ink).paperBackground().navigationTitle(choice.many ? "Cover photos" : "Cover photo").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                if choice.many { ToolbarItem(placement: .confirmationAction) { Button("Use \(picked.count)") { save(picked) }.disabled(picked.count < 2) } }
+            }
+            .onAppear { if case .photos(let p) = store.coverStyle(choice.key) { picked = Array(p.filter { id in photos.contains { $0.id == id } }.prefix(choice.many ? 4 : 1)) } }
+            .failureAlert($failure)
+        }
+    }
+    private func tap(_ id: UUID) {
+        Haptic.select()
+        if !choice.many { save([id]); return }
+        if let n = picked.firstIndex(of: id) { picked.remove(at: n) } else if picked.count < 4 { picked.append(id) }
+    }
+    private func save(_ ids: [UUID]) { do { try store.setCover(choice.key, .photos(ids)); dismiss() } catch { failure = .init(error) } }
 }
 
 /// Collections, as in Photos: pinned things, albums, media types and utilities, each one folding away.
 private struct CollectionsPage: View {
     @Environment(VaultStore.self) private var store
+    @State private var choosing: CoverChoice?
     @Binding var naming: Bool
     @AppStorage("collections.folded") private var foldedRaw = ""
     private var folded: Set<String> { Set(foldedRaw.split(separator: ",").map(String.init)) }
@@ -168,7 +270,7 @@ private struct CollectionsPage: View {
                 if !kinds.isEmpty { section("Media Types") { list(kinds) } }
                 section("Utilities") { list([Place.recent, .receipts, .handwriting].filter(has) + [.duplicates, .trash]) }
             }.padding(.top, 6).padding(.bottom, 110)
-        }
+        }.sheet(item: $choosing) { CoverPicker(choice: $0) }
     }
     private func section(_ title: String, action: AnyView? = nil, @ViewBuilder content: () -> some View) -> some View {
         let open = !folded.contains(title)
@@ -184,15 +286,16 @@ private struct CollectionsPage: View {
     }
     /// A pinned collection: its newest picture, and its name under it.
     private func tile(_ p: Place) -> some View {
-        let inside = store.visible.filter(p.holds)
+        let inside = store.visible.filter(p.holds), key = "place:\(p)", shown = store.coverPhotos(key, in: inside)
         return NavigationLink(value: p) {
             VStack(alignment: .leading, spacing: 6) {
-                Group { if p == .map { MiniMap(places: inside.compactMap(\.place)) } else if let c = inside.first(where: { $0.kind == .photo }) ?? inside.first(where: { $0.kind != .document }) ?? inside.first { Thumb(item: c) } else { Color.ink.opacity(0.08).overlay { Image(systemName: p.icon).font(.title) } } }
+                Group { if p == .map { MiniMap(places: inside.compactMap(\.place)) } else { CoverArt(photos: shown, seed: p.title.unicodeScalars.reduce(0) { $0 + Int($1.value) }) } }
                     .frame(width: 150, height: 150).clipShape(.rect(cornerRadius: 16))
                     .overlay(alignment: .bottomLeading) { Image(systemName: p.icon).font(.footnote.weight(.semibold)).foregroundStyle(.white).shadow(radius: 3).padding(10) }
-                Text(p.title).font(.subheadline.weight(.semibold)); Text(inside.count.formatted()).font(.caption).foregroundStyle(Color.inkSoft)
+                Text(p.title).font(.subheadline.weight(.semibold)).lineLimit(2).minimumScaleFactor(0.8).frame(width: 150, alignment: .leading); Text(inside.count.formatted()).font(.caption).foregroundStyle(Color.inkSoft)
             }
         }.buttonStyle(.plain).accessibilityIdentifier("pinned-\(p.title)")
+        .contextMenu { if p != .map { CoverMenu(key: key) { choosing = .init(key: key, title: p.title, items: inside, many: $0) } } }
     }
     private func list(_ places: [Place]) -> some View {
         VStack(spacing: 0) {

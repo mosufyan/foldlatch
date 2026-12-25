@@ -11,8 +11,8 @@ struct Feature: Identifiable, Hashable {
         ("Keep things private", [
             .init(id: "add", title: "Add photos and papers", icon: "plus.rectangle.on.folder", tint: 0, why: "Move private things out of Photos, where anyone holding your unlocked phone can see them.", steps: ["In Library, tap Add and choose Photos and videos, Files or Scan papers.", "Pick what you want. Each file is encrypted with its own key.", "Foldlatch checks the copies, then offers to remove the originals."], go: .tab("library"), note: "Removed originals stay in Recently Deleted in Photos for up to 30 days. Delete them there too."),
             .init(id: "camera", title: "Take it straight into the vault", icon: "camera", tint: 3, why: "The picture never appears in Photos, so there’s nothing to clean up later.", steps: ["In Library, tap the camera.", "Take a photo or film a video.", "It goes straight into your vault."], go: .tab("library")),
-            .init(id: "library", title: "Browse like Photos", icon: "square.grid.3x3", tint: 2, why: "Find any photo fast: newest at the bottom, sorted by the day it was taken.", steps: ["Pinch the grid to see more photos at once, or fewer and bigger.", "Tap Years or Months to jump through time, then tap one to land there.", "Tap Collections for albums, videos, screenshots, receipts and more."], go: .tab("library"), note: "Foldlatch sorts everything on your phone. Nothing is sent anywhere to do it."),
-            .init(id: "map", title: "Your photos on a private map", icon: "map", tint: 3, why: "See where your trips were, without any map company learning where you’ve been.", steps: ["In Library, tap Collections, then Map.", "Pinch and drag. Nearby photos gather into one bubble.", "Tap a bubble to see the photos taken there."], go: .tab("library"), note: "The map is drawn on your phone from a world outline inside the app. Places are read from your photos and stay encrypted in your vault."),
+            .init(id: "library", title: "Browse like Photos", icon: "square.grid.3x3", tint: 2, why: "Find any photo fast: newest at the bottom, sorted by the day it was taken.", steps: ["Pinch the grid to see more photos at once, or fewer and bigger.", "Tap Years or Months to jump through time. Touch and hold one to choose its cover.", "Tap Collections for albums, videos, screenshots, receipts and more."], go: .tab("library"), note: "Foldlatch sorts everything on your phone. Nothing is sent anywhere to do it."),
+            .init(id: "map", title: "Your photos on a map", icon: "map", tint: 3, why: "See where your trips were: zoom from the whole globe down to the street.", steps: ["In Library, tap Collections, then Map.", "Pinch in: countries, states, cities and streets are named as you go.", "Tap a bubble to see the photos taken there."], go: .tab("library"), note: "The map comes from Apple, which learns only which areas are loaded, never your photos. Prefer a map that asks no one? Settings, then Map."),
             .init(id: "albums", title: "Albums with their own PIN", icon: "rectangle.stack.badge.person.crop", tint: 1, why: "Hand your phone to someone inside the vault, and the private album stays shut.", steps: ["In Library, tap Collections, then + by Albums, and choose a paper colour.", "Open Album options and tap Set a PIN.", "The album folds shut and needs its PIN to open."], go: .tab("library"), note: "An album’s PIN keeps it shut on screen. The vault’s own PIN is what encrypts it."),
             .init(id: "search", title: "Find anything", icon: "magnifyingglass", tint: 4, why: "Find a photo by what’s in it or by the words on it. Your phone works this out by itself.", steps: ["Open Search.", "Type what you remember, such as beach or receipt.", "Matching photos and papers appear as you type."], go: .tab("search"))]),
         ("Passwords and cards", [
@@ -79,7 +79,7 @@ struct GuideView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(name).font(.display(.title2)).accessibilityAddTraits(.isHeader)
                         VStack(spacing: 0) { ForEach(list) { f in
-                            NavigationLink { FeatureView(f: f) } label: { HStack(spacing: 14) { Image(systemName: f.icon).font(.title3).foregroundStyle(Color.tint(f.tint).back).frame(width: 34); VStack(alignment: .leading, spacing: 3) { Text(f.title).font(.headline); Text(f.why).font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.leading) }; Spacer(minLength: 0); Image(systemName: "play.circle").font(.title3).foregroundStyle(Color.inkSoft).accessibilityHidden(true) }.padding(16).contentShape(.rect) }.buttonStyle(.plain).accessibilityIdentifier("guide-\(f.id)")
+                            NavigationLink { FeaturePager(list: list, start: f) } label: { HStack(spacing: 14) { Image(systemName: f.icon).font(.title3).foregroundStyle(Color.tint(f.tint).back).frame(width: 34); VStack(alignment: .leading, spacing: 3) { Text(f.title).font(.headline); Text(f.why).font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.leading) }; Spacer(minLength: 0); Image(systemName: "play.circle").font(.title3).foregroundStyle(Color.inkSoft).accessibilityHidden(true) }.padding(16).contentShape(.rect) }.buttonStyle(.plain).accessibilityIdentifier("guide-\(f.id)")
                             if f != list.last { Divider().padding(.leading, 64) }
                         } }.background(Color.sheet, in: .rect(cornerRadius: 18))
                     }
@@ -90,31 +90,104 @@ struct GuideView: View {
     }
 }
 
+/// Swipe left or right between the features of one group, like a set of short stories.
+struct FeaturePager: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    let list: [Feature]
+    @State private var current: Feature.ID
+    @State private var playing = true
+    init(list: [Feature], start: Feature) { self.list = list; _current = State(initialValue: start.id) }
+    var body: some View {
+        TabView(selection: $current) {
+            ForEach(list) { f in FeatureView(f: f, playing: $playing, shown: current == f.id).tag(f.id) }
+        }
+        .tabViewStyle(.page(indexDisplayMode: .never)).background(Color.paper.ignoresSafeArea())
+        .navigationTitle(list.first { $0.id == current }?.title ?? "").navigationBarTitleDisplayMode(.inline)
+        .toolbar { if !still { Button(playing ? "Pause" : "Play", systemImage: playing ? "pause" : "play") { playing.toggle() } } }
+    }
+}
+
 struct FeatureView: View {
     @Environment(\.openTab) private var openTab
     @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.dynamicTypeSize) private var size
     let f: Feature
+    @Binding var playing: Bool
+    /// Only the page on screen plays, so neighbours waiting to the side stay still.
+    var shown = true
     @State private var step = 0
     @State private var began = Date.now
-    @State private var playing = true
     private static let beat = 2.8
+    @Environment(\.dismiss) private var dismiss
     var body: some View {
-        ScrollView {
-            VStack(spacing: 22) {
-                TimelineView(.animation(paused: still || !playing)) { t in
-                    let p = still ? 1 : min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
-                    DemoStage(f: f, step: step, p: p)
-                }.frame(height: 300).frame(maxWidth: .infinity).background(Color.tint(f.tint).front.opacity(0.35), in: FoldedSheet(fold: 34, radius: 22)).accessibilityElement().accessibilityLabel("Demo: \(f.steps[step])").accessibilityIdentifier("demo")
-                Text(f.why).font(.display(.title3)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                VStack(spacing: 4) { ForEach(Array(f.steps.enumerated()), id: \.offset) { n, s in
-                    Button { show(n) } label: { HStack(alignment: .firstTextBaseline, spacing: 14) { Text("\(n + 1)").font(.headline).monospacedDigit().foregroundStyle(step == n ? .white : Color.ink).frame(width: 30, height: 30).background(step == n ? Color.coralFill : Color.ink.opacity(0.08), in: .circle); Text(s).multilineTextAlignment(.leading).foregroundStyle(step == n ? Color.ink : Color.inkSoft); Spacer(minLength: 0) }.padding(12).background(step == n ? Color.sheet : .clear, in: .rect(cornerRadius: 14)).contentShape(.rect) }.buttonStyle(.plain).accessibilityAddTraits(step == n ? .isSelected : []).accessibilityIdentifier("step-\(n)")
-                } }
-                if let n = f.note { Label(n, systemImage: "info.circle").font(.footnote).foregroundStyle(Color.inkSoft).frame(maxWidth: .infinity, alignment: .leading) }
-                if case .tab(let t) = f.go { Button("Try it") { openTab(t) }.buttonStyle(PrimaryButton()) } else { NavigationLink("Try it") { place }.buttonStyle(PrimaryButton()) }
-            }.padding(20).frame(maxWidth: 560).frame(maxWidth: .infinity)
-        }.foregroundStyle(Color.ink).paperBackground().navigationTitle(f.title).navigationBarTitleDisplayMode(.inline)
-        .toolbar { if !still { Button(playing ? "Pause" : "Play", systemImage: playing ? "pause" : "play") { playing.toggle(); if playing { began = .now } } } }
-        .task(id: Beat(step: step, began: began, on: playing && !still)) { guard playing, !still else { return }; try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
+        #if DEBUG
+        if TestSupport.filmDemo { filmed } else { page }
+        #else
+        page
+        #endif
+    }
+    /// The demo alone, scaled to fill the screen, for recording the website's films.
+    private var filmed: some View {
+        GeometryReader { g in
+            TimelineView(.animation) { t in
+                let p = min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
+                DemoStage(f: f, step: step, p: p, full: true).scaleEffect(g.size.width / 190).frame(width: g.size.width, height: g.size.height)
+            }
+        }
+        .background(Color.paper).ignoresSafeArea(edges: .bottom).toolbar(.hidden, for: .navigationBar, .tabBar)
+        .contentShape(.rect).onTapGesture { dismiss() }.accessibilityElement().accessibilityAddTraits(.isButton).accessibilityIdentifier("demo")
+        .task(id: Beat(step: step, began: began, on: true)) { try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
+    }
+    private var page: some View {
+        GeometryReader { g in
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(spacing: 22) {
+                        hero(g.size) { withAnimation(.snappy) { reader.scrollTo("details", anchor: .top) } }.frame(height: g.size.height)
+                        details.id("details").padding(.horizontal, 20).padding(.bottom, 30).frame(maxWidth: 560)
+                    }.frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+        .foregroundStyle(Color.ink).paperBackground()
+        .onChange(of: playing) { if playing { began = .now } }
+        .onChange(of: shown) { if shown { step = 0; began = .now } }
+        .task(id: Beat(step: step, began: began, on: playing && !still && shown)) { guard playing, !still, shown else { return }; try? await Task.sleep(for: .seconds(Self.beat + 0.9)); if !Task.isCancelled { withAnimation(.snappy) { step = (step + 1) % f.steps.count }; began = .now } }
+    }
+    /// The demo filling the screen, with a live caption and a way down to the steps.
+    private func hero(_ box: CGSize, down scrollDown: @escaping () -> Void) -> some View {
+        let room = box.height - (size.isAccessibilitySize ? 250 : 190)
+        let k = max(1, min((box.width - 24) / 190, room / 268))
+        return VStack(spacing: 0) {
+            TimelineView(.animation(paused: still || !playing || !shown)) { t in
+                let p = still ? 1 : min(1, max(0, t.date.timeIntervalSince(began) / Self.beat))
+                DemoStage(f: f, step: step, p: p, full: true).clipShape(.rect(cornerRadius: 26)).scaleEffect(k).frame(width: 190 * k, height: 268 * k)
+                    .shadow(color: .black.opacity(0.12), radius: 18, y: 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(.rect).onTapGesture { if !still { playing.toggle(); Haptic.select() } }
+            .accessibilityElement().accessibilityLabel("Demo: \(f.steps[step])").accessibilityHint(playing ? "Double-tap to pause" : "Double-tap to play").accessibilityAddTraits(.isButton).accessibilityIdentifier("demo")
+            VStack(spacing: 12) {
+                HStack(spacing: 6) { ForEach(f.steps.indices, id: \.self) { n in Capsule().fill(n == step ? Color.coral : Color.ink.opacity(0.18)).frame(width: n == step ? 22 : 7, height: 7) } }.accessibilityHidden(true)
+                Text(f.steps[step]).font(.title3.weight(.medium)).multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.8).frame(maxWidth: 520).contentTransition(.opacity).id(step).transition(.opacity)
+                    .accessibilityLabel("Step \(step + 1) of \(f.steps.count): \(f.steps[step])")
+                Button { scrollDown() } label: { VStack(spacing: 2) { Text("How it works").font(.subheadline.weight(.semibold)); Image(systemName: "chevron.compact.down").font(.title3) }.foregroundStyle(Color.inkSoft).frame(minWidth: 44, minHeight: 44) }
+                    .buttonStyle(.plain).accessibilityIdentifier("how-it-works")
+            }.padding(.horizontal, 24).padding(.bottom, 18)
+        }
+        .background(Color.tint(f.tint).front.opacity(0.28).ignoresSafeArea())
+    }
+    private var details: some View {
+        VStack(spacing: 22) {
+            Text(f.why).font(.display(.title3)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 4) { ForEach(Array(f.steps.enumerated()), id: \.offset) { n, s in
+                Button { show(n) } label: { HStack(alignment: .firstTextBaseline, spacing: 14) { Text("\(n + 1)").font(.headline).monospacedDigit().foregroundStyle(step == n ? .white : Color.ink).frame(width: 30, height: 30).background(step == n ? Color.coralFill : Color.ink.opacity(0.08), in: .circle); Text(s).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }.padding(12).background(step == n ? Color.sheet : .clear, in: .rect(cornerRadius: 14)).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityAddTraits(step == n ? .isSelected : []).accessibilityIdentifier("step-\(n)")
+            } }
+            if let n = f.note { Label(n, systemImage: "info.circle").font(.footnote).foregroundStyle(Color.inkSoft).frame(maxWidth: .infinity, alignment: .leading) }
+            if case .tab(let t) = f.go { Button("Try it") { openTab(t) }.buttonStyle(PrimaryButton()) } else { NavigationLink("Try it") { place }.buttonStyle(PrimaryButton()) }
+        }
     }
     private struct Beat: Equatable { let step: Int, began: Date, on: Bool }
     private func show(_ n: Int) { withAnimation(.snappy) { step = n }; began = .now; Haptic.select() }
@@ -167,10 +240,12 @@ struct FeatureView: View {
 /// A small drawn phone. `step` is the step being shown and `p` how far along it is, from 0 to 1.
 struct DemoStage: View {
     let f: Feature, step: Int, p: Double
+    /// Drawn as the whole screen, with no phone outline of its own.
+    var full = false
     private let w = 190.0, h = 268.0
     var body: some View {
-        ZStack { RoundedRectangle(cornerRadius: 26).fill(Color.paper); scene }.frame(width: w, height: h).clipShape(.rect(cornerRadius: 26)).overlay { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.ink.opacity(0.75), lineWidth: 3) }
-            .rotation3DEffect(.degrees(f.id == "cover" && step == 2 ? 180 * hump(0, 1) : 0), axis: (0, 1, 0)).shadow(color: .black.opacity(0.15), radius: 12, y: 6).dynamicTypeSize(.large)
+        ZStack { RoundedRectangle(cornerRadius: 26).fill(Color.paper); scene }.frame(width: w, height: h).clipShape(.rect(cornerRadius: full ? 0 : 26)).overlay { if !full { RoundedRectangle(cornerRadius: 26).strokeBorder(Color.ink.opacity(0.75), lineWidth: 3) } }
+            .rotation3DEffect(.degrees(f.id == "cover" && step == 2 ? 180 * hump(0, 1) : 0), axis: (0, 1, 0)).shadow(color: .black.opacity(full ? 0 : 0.15), radius: 12, y: 6).dynamicTypeSize(.large)
     }
     /// Eased progress between two moments of a step.
     private func e(_ a: Double, _ b: Double) -> Double { let x = min(1, max(0, (p - a) / (b - a))); return x * x * (3 - 2 * x) }

@@ -7,6 +7,8 @@ import UIKit
     private static var args: [String] { ProcessInfo.processInfo.arguments }
     /// Lets the tests take pictures of screens that otherwise come out empty.
     nonisolated static let showsAll = ProcessInfo.processInfo.arguments.contains("-showall")
+    /// For the website films: a Guide page plays only its demo, filling the whole screen. The website shows the words beside it.
+    nonisolated static let filmDemo = ProcessInfo.processInfo.arguments.contains("-filmdemo")
     static func model() -> AppModel? {
         guard args.contains("-uitest") else { return nil }
         let root = URL.applicationSupportDirectory.appending(path: "FoldlatchUITest")
