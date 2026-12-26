@@ -140,3 +140,10 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Dark screens run to the edges of the film (no light strip), because they are the real screens
 - [x] One command re-records everything: scripts/films-all.sh
 - [x] Sharing a photo by link from the photo viewer closed its sheet the moment the link was made. Fixed: the viewer is now shown from above the tabs (ViewerHosting), so a redraw of the lists can't rebuild it. Walkthrough testViewerLinkKeepsItsSheet covers it
+
+## Film leftovers (25 December 2026)
+- [x] Quick cover film shows a plain bread article, not a search site's page and logo
+- [x] Map film starts on a fully loaded map
+- [x] Camera page keeps its drawn demo: the simulator's camera records only a black viewfinder
+- [x] Collections rows keep a gap between icon and label at the largest text size
+- [x] The light, dark and largest-text tours now photograph a Guide page as well

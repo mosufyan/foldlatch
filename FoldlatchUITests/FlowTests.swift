@@ -457,6 +457,8 @@ import XCTest
         tab("Records"); sleep(2); shot("\(k)08-records"); app.swipeUp(); sleep(1); shot("\(k)09-records-lower")
         tab("Chats"); sleep(3); shot("\(k)10-chats"); let ana = app.buttons["talk-Ana"]; if ana.waitForExistence(timeout: 20) { ana.tap(); sleep(3); shot("\(k)11-chat"); back() }
         tab("Tools"); sleep(2); shot("\(k)12-tools"); app.swipeUp(); sleep(1); shot("\(k)13-tools-lower")
+        // A Guide page too: its film, caption and steps have to hold up in dark and at the largest text.
+        for _ in 0..<4 { app.swipeDown(velocity: 2500) }; wait(app.buttons["guide"]).tap(); wait(app.buttons["guide-add"]).tap(); wait(app.descendants(matching: .any)["demo"]); sleep(3); shot("\(k)13a-guide"); app.buttons["how-it-works"].tap(); sleep(1); shot("\(k)13b-guide-steps"); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1); app.navigationBars.buttons.element(boundBy: 0).tap(); sleep(1)
         tab("Search"); sleep(2); shot("\(k)14-search")
         tab("Settings"); sleep(2); shot("\(k)15-settings"); app.swipeUp(); sleep(1); shot("\(k)16-settings-lower")
         tab("Library"); app.buttons["Lock"].firstMatch.tap(); sleep(2); shot("\(k)17-lock")

@@ -311,7 +311,7 @@ private struct CollectionsPage: View {
                 if n > 0 { Divider().padding(.leading, 54) }
                 NavigationLink(value: p) {
                     HStack(spacing: 14) {
-                        Image(systemName: p.icon).font(.body.weight(.medium)).foregroundStyle(Color.coral).frame(width: 26)
+                        Image(systemName: p.icon).font(.body.weight(.medium)).foregroundStyle(Color.coral).frame(minWidth: 26)
                         Text(p.title); Spacer()
                         if p != .duplicates { Text((p == .trash ? store.trash.count : store.visible.filter(p.holds).count).formatted()).foregroundStyle(Color.inkSoft) }
                         Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.inkSoft)
