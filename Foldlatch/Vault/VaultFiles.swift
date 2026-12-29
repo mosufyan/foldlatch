@@ -37,11 +37,20 @@ struct VaultFiles: Sendable {
     func store(reader: BlobReader) throws -> (UUID, Data) { let id = UUID(); return (id, try BlobCipher.encryptReader(reader, to: url(id), id: id, key: blobKey)) }
     func reader(_ id: UUID) throws -> BlobReader { try reader(id, at: url(id)) }
     /// A file in a PIN album opens only while that album's key is on the ring.
-    func reader(_ id: UUID, at url: URL) throws -> BlobReader {
+    func reader(_ id: UUID, at url: URL, also: [SymmetricKey] = []) throws -> BlobReader {
         do { return try BlobReader(url: url, id: id, key: blobKey) } catch {
-            for k in ring.all { if let r = try? BlobReader(url: url, id: id, key: k) { return r } }
+            for k in also + ring.all { if let r = try? BlobReader(url: url, id: id, key: k) { return r } }
             throw error
         }
+    }
+    /// Opens a copy only if it is under the vault's own key, whatever albums are open.
+    func ownReader(_ id: UUID, at url: URL) throws -> BlobReader { try BlobReader(url: url, id: id, key: blobKey) }
+    /// The same as `shift`, for a copy kept elsewhere. False if it isn't under `to` afterwards.
+    func shift(_ id: UUID, at u: URL, from: [SymmetricKey?], to: SymmetricKey?) throws -> Bool {
+        let to = to ?? blobKey
+        if (try? BlobReader(url: u, id: id, key: to)) != nil { return true }
+        for k in from where try BlobCipher.rewrap(u, id: id, from: k ?? blobKey, to: to) { return true }
+        return false
     }
     /// Moves a file from one key to another, and says whether it is under `to` now. `nil` stands for the vault's own key.
     /// A file that isn't on this phone counts as done, and so does one already there, so an interrupted move can be repeated.

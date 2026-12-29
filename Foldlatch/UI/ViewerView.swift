@@ -54,7 +54,7 @@ struct ViewerView: View {
                     }
                 }
             }
-            .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) { ForEach(store.index.albums) { a in Button(a.name) { if let i = item { act { try store.move([i.id], to: a.id) } } } }; Button("No album") { if let i = item { act { try store.move([i.id], to: nil) } } } }
+            .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) { ForEach(store.index.albums) { a in Button(a.name) { move(to: a.id) } }; Button("No album") { move(to: nil) } }
             .sheet(isPresented: $info) { if let i = item { DetailsView(item: i) } }
             .fullScreenCover(item: $studio) { i in if i.kind == .video { InPlus(perk: .video, alone: true) { VideoStudio(item: i) } } else { InPlus(perk: .pdf, alone: true) { PDFStudio(items: [i]) } } }
             .fullScreenCover(item: $editing) { i in EditorView(item: i) { new, replaced in if replaced { ids = ids.map { $0 == i.id ? new.id : $0 } } else if let k = ids.firstIndex(of: i.id) { ids.insert(new.id, at: k) }; current = new.id } }
@@ -65,6 +65,7 @@ struct ViewerView: View {
         }.environment(\.colorScheme, .dark).presentationBackground(.clear)
     }
     private func act(_ a: () throws -> Void) { do { try a() } catch { failure = .init(error) } }
+    private func move(to album: UUID?) { guard let i = item else { return }; Task { do { try await store.relocate([i.id], to: album) } catch { failure = .init(error) } } }
     private func leave(_ a: () throws -> Void) { do { try a(); Haptic.crease(); dismiss() } catch { failure = .init(error) } }
 }
 

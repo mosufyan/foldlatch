@@ -14,7 +14,7 @@ extension Data {
 }
 
 enum VaultError: LocalizedError, Equatable {
-    case wrongPIN, eraseRequested, wrongRecoveryKey, needsRecoveryKey, albumShut, pinUnavailable, pinTooShort, damaged, deviceKeyMissing
+    case wrongPIN, eraseRequested, wrongRecoveryKey, needsRecoveryKey, albumShut, pinUnavailable, pinTooShort, damaged, deviceKeyMissing, stillMoving
     case chatBusy, beingRecorded, ownInvite, alreadyChatting, mustWait, busy, incompleteBackup(Int), originalsMissing(Int), restoreIncomplete(Int, of: Int), lockedOut, offline, badEmail, tooBig, lockedExport, faceNeeded, rolledBack, notMember, unknownOwner, closed, notFound, notForYou, expired, badSignature, backupUnavailable, unsupported, keychain(Int32)
 
     var errorDescription: String? {
@@ -23,6 +23,7 @@ enum VaultError: LocalizedError, Equatable {
         case .wrongRecoveryKey: "That recovery key didn’t match this vault."
         case .needsRecoveryKey: "Type your recovery key once first, under Tools, Can you get back in? An album’s PIN can then be undone with it if it’s ever forgotten."
         case .albumShut: "This is in an album that’s shut. Open the album with its PIN first."
+        case .stillMoving: "Something in this album is still being moved. Try again in a moment."
         case .pinUnavailable: "Choose a different PIN."
         case .pinTooShort: "Use at least 6 digits."
         case .damaged: "This file is damaged or was changed, so Foldlatch won’t open it."
