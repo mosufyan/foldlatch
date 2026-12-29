@@ -16,7 +16,9 @@ test("a mailbox works through the real entry point", async () => {
 });
 test("a refused creation leaves nothing and removes nothing", async () => {
   const w = world(), i = id(), good = { read: key(), write: key() }; assert.equal((await w.api("box/" + i, "POST", null, { read: "x" })).status, 400); const o = w.env.CHATS.all.get("box/" + i); assert.equal(o.storage.d.size, 0);
-  const all = await Promise.all([w.api("box/" + i, "POST", null, { read: "x" }), w.api("box/" + i, "POST", null, good), w.api("box/" + i, "POST", null, { read: "y" }), w.api("box/" + i, "POST", null, good)]); assert.deepEqual(all.map(r => r.status), [400, 201, 400, 409]); assert.ok(o.storage.d.has("what")); assert.ok(o.storage.d.has("h"));
+  const all = await Promise.all([w.api("box/" + i, "POST", null, { read: "x" }), w.api("box/" + i, "POST", null, good), w.api("box/" + i, "POST", null, { read: "y" }), w.api("box/" + i, "POST", null, good)]); const [bad1, first, bad2, second] = all.map(r => r.status); assert.deepEqual([bad1, bad2], [400, 400]);
+  // Both good requests arrive together, so either may win, but only one.
+  assert.deepEqual([first, second].sort(), [201, 409]); assert.ok(o.storage.d.has("what")); assert.ok(o.storage.d.has("h"));
   await w.api(`box/${i}/messages`, "POST", good.write, new Uint8Array([7])); await o.alarm(); assert.ok(o.storage.d.has("h"), "waking up early removes nothing");
 });
 test("a sealed file is deleted by its own clock", async t => {
