@@ -36,9 +36,11 @@ test("file storage stops before it is billed, and the owner hears once", async (
   const { Usage, FREE } = await import("../src/usage.js"); let rec, t = Date.parse("2027-01-10"); const u = new Usage({ get: async () => structuredClone(rec), put: async r => { rec = structuredClone(r); } }, () => t);
   assert.equal(await u.use("write"), true); assert.equal(rec.writes, 1);
   let r = await u.review(FREE.stored * 0.5); assert.deepEqual(r.fresh, []);
-  r = await u.review(FREE.stored * 0.85); assert.deepEqual(r.fresh, ["stored"]); assert.deepEqual(r.stopped, []); assert.equal(await u.use("write"), true);
+  r = await u.review(FREE.stored * 0.85); assert.deepEqual(r.fresh, ["stored"]); assert.deepEqual(r.halted, []); assert.deepEqual(r.stopped, []); r = await u.review(FREE.stored * 0.85); assert.deepEqual(r.fresh, ["stored"], "still owed until the email has gone out"); await u.told(r); assert.equal(await u.use("write"), true);
   r = await u.review(FREE.stored * 0.9); assert.deepEqual(r.fresh, [], "told only once");
-  r = await u.review(FREE.stored * 0.96); assert.deepEqual(r.stopped, ["stored"]); assert.equal(await u.use("write"), false); assert.equal(await u.use("read"), true, "what is stored can still be opened");
+  r = await u.review(FREE.stored * 0.96); assert.deepEqual(r.stopped, ["stored"]); assert.deepEqual([r.fresh, r.halted], [[], ["stored"]], "told again when uploads stop"); await u.told(r); assert.equal(await u.use("write"), false);
+  r = await u.review(FREE.stored * 0.97); assert.deepEqual([r.fresh, r.halted], [[], []], "but only once");
+  r = await u.review(FREE.stored * 0.9); assert.deepEqual([r.halted, r.stopped], [[], []]); r = await u.review(FREE.stored * 0.96); assert.deepEqual(r.halted, ["stored"], "and again if uploads start and stop once more"); await u.told(r); assert.equal(await u.use("read"), true, "what is stored can still be opened");
   rec.writes = FREE.writes * 0.96; rec.stored = 0; assert.equal(await u.use("write"), false);
   t = Date.parse("2027-02-01"); assert.equal(await u.use("write"), true, "a new month starts again"); assert.equal(rec.writes, 1); assert.deepEqual(rec.warned, []);
 });
@@ -47,4 +49,26 @@ test("a full store refuses new files through the real entry point", async () => 
   const u = w.env.USAGE.get("r2"); await u.review(10e9);
   const r = await worker.fetch(new Request(`https://x.test/api/chat/media/${i}/parts/0`, { method: "PUT", headers: { "cf-connecting-ip": "192.0.2.1", authorization: "Bearer " + owner, "content-length": "10" }, body: new Uint8Array(10) }), w.env);
   assert.equal(r.status, 507); assert.equal(w.files.size, 0);
+});
+
+test("the daily check emails when a limit is close, again when uploads stop, and tries again after a failure", async t => {
+  const w = world(), sent = [], real = globalThis.fetch; let size = 0, ok = true; w.env.SEALED.list = async () => ({ objects: [{ size }], truncated: false });
+  Object.assign(w.env, { ALERT_TO: "owner@example.com", MAIL_KEY: "test", MAIL_FROM: "Foldlatch <codes@example.com>" }); t.after(() => { globalThis.fetch = real; }); t.mock.method(console, "log", () => {}); t.mock.method(console, "error", () => {});
+  globalThis.fetch = async (url, o) => { assert.equal(url, "https://api.resend.com/emails"); sent.push(JSON.parse(o.body)); return new Response("{}", { status: ok ? 200 : 500 }); };
+  const day = async bytes => { size = bytes; const n = sent.length; let job; await worker.scheduled({}, w.env, { waitUntil: p => { job = p; } }); await job; return sent.slice(n).map(m => m.subject); };
+  const near = "Foldlatch: file storage is near the free limit", paused = "Foldlatch: new uploads are paused";
+  assert.deepEqual(await day(5e9), []); ok = false; assert.deepEqual(await day(8.1e9), [near]); ok = true; assert.deepEqual(await day(8.1e9), [near], "a failed email is tried again"); assert.deepEqual(await day(8.2e9), []);
+  ok = false; assert.deepEqual(await day(9.6e9), [paused]); ok = true; assert.deepEqual(await day(9.6e9), [paused]); assert.deepEqual(await day(9.7e9), []);
+  assert.deepEqual(await day(8.5e9), [], "room again: no email"); assert.deepEqual(await day(9.6e9), [paused], "stopped once more");
+  delete w.env.ALERT_TO; assert.deepEqual(await day(1e9), []); assert.deepEqual(await day(9.9e9), [], "nobody to tell"); w.env.ALERT_TO = "owner@example.com"; assert.deepEqual(await day(9.9e9), [paused], "told as soon as there is an address");
+});
+test("jumping straight past both marks sends one email, the one that says uploads stopped", async () => {
+  const { Usage, FREE } = await import("../src/usage.js"); let rec; const u = new Usage({ get: async () => structuredClone(rec), put: async r => { rec = structuredClone(r); } });
+  const r = await u.review(FREE.stored); assert.deepEqual([r.fresh, r.halted], [["stored"], ["stored"]]); await u.told(r); const n = await u.review(FREE.stored); assert.deepEqual([n.fresh, n.halted], [[], []]);
+  delete rec.paused; rec.warned = ["stored"]; assert.deepEqual((await u.review(FREE.stored)).halted, ["stored"], "a record from before this change works too");
+});
+test("the report says truly when uploads start again", async () => {
+  const { report } = await import("../src/usage.js"), u = { stored: 9.6e9, writes: 960000, reads: 5 };
+  const full = report(u, ["stored"]), counts = report(u, ["writes"]), both = report(u, ["stored", "writes"]), near = report(u, []);
+  assert.ok(full.includes("expired or been deleted") && full.includes("A new month alone doesn’t free any space")); assert.ok(counts.includes("next month, when the counts start over") && !counts.includes("deleted")); assert.ok(both.includes("next month, once stored files have expired")); assert.ok(near.includes("9.60 GB of 10 GB") && !near.includes("start again"));
 });
