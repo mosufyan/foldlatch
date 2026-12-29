@@ -324,6 +324,19 @@ import XCTest
         wait(app.buttons["Save 3 items"]).tap(); wait(app.staticTexts["3 saved to your vault"], 90); shot("w3-saved")
         app.buttons["browser-save-media"].tap(); wait(items.element(boundBy: 0), 30); XCTAssertTrue(app.buttons["page-album"].label.contains("From the web"), "remembers where things go"); app.buttons["Cancel"].tap()
     }
+    func testBrowserVideoPlayerAndLanguages() {
+        start(["-reset", "-browserfilm"]); onboard(); tab("Tools"); wait(app.navigationBars["Tools"]); tool("Private browser"); wait(app.navigationBars["Browser"])
+        wait(app.webViews.buttons["Start film"], 40).tap(); wait(app.buttons["browser-video"], 20).tap()
+        wait(app.buttons["player-play"], 20); wait(app.buttons["player-back"]); wait(app.buttons["player-forward"]); wait(app.buttons["player-mute"]); wait(app.buttons["player-speed"])
+        shot("v1-player"); app.buttons["player-forward"].tap(); app.buttons["player-mute"].tap(); wait(app.buttons["Sound on"])
+        app.buttons["player-talk"].tap(); wait(app.buttons["audio-off"]); XCTAssertTrue(app.buttons["audio-off"].isSelected); XCTAssertTrue(app.buttons["subtitles-off"].isSelected)
+        app.buttons["audio-hi"].tap(); XCTAssertTrue(app.buttons["audio-hi"].isSelected); XCTAssertTrue(app.buttons["subtitles-off"].isSelected, "subtitles are chosen on their own")
+        app.buttons["subtitles-en"].tap(); XCTAssertTrue(app.buttons["subtitles-en"].isSelected); shot("v2-languages")
+        app.buttons["audio-off"].tap(); app.buttons["subtitles-off"].tap(); app.buttons["talk-done"].tap()
+        XCUIDevice.shared.orientation = .landscapeLeft; wait(app.buttons["player-talk"]); sleep(1); shot("v3-landscape")
+        app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); shot("v4-languages-landscape"); app.buttons["talk-done"].tap()
+        XCUIDevice.shared.orientation = .portrait; wait(app.buttons["player-close"]).tap(); wait(app.navigationBars["Browser"])
+    }
     func testBreakInNoticeOpensTheLog() {
         start(); onboard(); settings("Break-in log"); let t = wait(app.switches["Record failed attempts"]); t.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(identifier: "Allow"); if allow.firstMatch.waitForExistence(timeout: 5) { allow.firstMatch.tap() }

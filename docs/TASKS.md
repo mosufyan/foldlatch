@@ -147,3 +147,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Camera page keeps its drawn demo: the simulator's camera records only a black viewfinder
 - [x] Collections rows keep a gap between icon and label at the largest text size
 - [x] The light, dark and largest-text tours now photograph a Guide page as well
+
+## Browser video player (28 December 2026)
+- [x] Private browser video player in portrait and landscape: close, sound, 10-second skips, play and pause, position, speed and rotate
+- [x] Audio & Subtitles chosen separately, off until picked: Hindi or English, recognised, translated and spoken on the phone
+- [ ] Kannada and Urdu: Apple offers neither for translation. Waiting on a choice of how to add them

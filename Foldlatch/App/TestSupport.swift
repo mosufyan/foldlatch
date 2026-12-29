@@ -9,6 +9,14 @@ import UIKit
     nonisolated static let showsAll = ProcessInfo.processInfo.arguments.contains("-showall")
     /// For the website films: a Guide page plays only its demo, filling the whole screen. The website shows the words beside it.
     nonisolated static let filmDemo = ProcessInfo.processInfo.arguments.contains("-filmdemo")
+    static let wantsBrowserFilm = ProcessInfo.processInfo.arguments.contains("-browserfilm")
+    static var browserFilm: URL?
+    /// A page with one video on it, for the player's walkthrough.
+    static func browserPage() async -> String? {
+        guard let u = try? await film(320, 180, seconds: 12), let d = try? Data(contentsOf: u) else { return nil }
+        browserFilm = u
+        return "<meta name=viewport content='width=device-width'><title>Film</title><video id=v playsinline controls style='width:100%' src='data:video/quicktime;base64,\(d.base64EncodedString())'></video><button id=go style='font-size:28px' onclick='v.play()'>Start film</button>"
+    }
     static func model() -> AppModel? {
         guard args.contains("-uitest") else { return nil }
         let root = URL.applicationSupportDirectory.appending(path: "FoldlatchUITest")
