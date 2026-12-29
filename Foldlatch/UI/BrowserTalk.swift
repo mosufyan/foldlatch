@@ -30,6 +30,8 @@ struct TalkParts {
 
     @ObservationIgnored var now: () -> Double = { 0 }
     @ObservationIgnored var lower: (Bool) -> Void = { _ in }
+    /// Turns the sound on, for when a voice is picked while the video is muted. Sites often start videos muted by themselves.
+    @ObservationIgnored var loud: () -> Void = {}
     @ObservationIgnored var film: (() -> AVAsset)?
     @ObservationIgnored weak var page: PageVideo?
     @ObservationIgnored var hint = ""
@@ -67,6 +69,7 @@ struct TalkParts {
     private func changed(from old: TalkChoice) {
         problem = nil; canRetry = false; fade?.cancel()
         if old.audio != choice.audio { voice.stopSpeaking(at: .immediate); saying = nil }
+        if choice.audio != nil, old.audio != choice.audio { loud() }
         if choice.subtitles == nil { subtitle = nil }
         guard choice.on else { stop(); return }
         if !old.on || old.spoken != choice.spoken || work == nil { start(again: old.spoken == choice.spoken); return }
@@ -77,7 +80,7 @@ struct TalkParts {
             guard let self, r == self.round, let s = self.spoken else { return }
             do { try await self.openTargets(from: s) } catch { if r == self.round { self.fail(error) }; return }
             guard r == self.round else { return }
-            self.lower(self.choice.dubs(s))
+            self.settle()
             let t = self.now()
             for l in self.track.lines where l.end > t { await self.fill(l, s) }
         }
@@ -104,13 +107,13 @@ struct TalkParts {
         waiting?.resume(returning: false); waiting = nil; asking = nil
         if film == nil, page?.heard != nil || page?.cue != nil || listening { page?.send("hush") }
         page?.heard = nil; page?.cue = nil; listening = false; known = false
-        page?.listeningToStream = false; page?.stream.clear(); backdrop?.stop(); backdrop = nil
+        page?.listeningToStream = false; page?.stream.clear(); backdrop?.stop(); backdrop = nil; allOrNothing = false; bare = 99
         lower(false)
     }
     @ObservationIgnored private var listening = false
     /// Whether the page already said which language is spoken.
     @ObservationIgnored private var known = false
-    @ObservationIgnored private var backdrop: Backdrop?
+    @ObservationIgnored private(set) var backdrop: Backdrop?
     /// Opens the page again so that a streamed video's sound can be heard. False if that was already done.
     @ObservationIgnored var reopen: (TalkChoice) -> Bool = { _ in false }
 
@@ -213,7 +216,7 @@ struct TalkParts {
         try still()
         if kind == "stream" {
             page.heard = nil; track.live = false
-            let sound = page.stream, back = Backdrop(sound); backdrop = back
+            let sound = page.stream, back = Backdrop(sound); backdrop = back; allOrNothing = true
             let decoding = Task.detached(priority: .userInitiated) { [weak self] in
                 while !Task.isCancelled {
                     guard let t = await self?.now(), let apart = await self?.voices(out: ()) else { return }
@@ -243,7 +246,7 @@ struct TalkParts {
         } else { page.heard = nil }
         try still()
         if kind == "cues" {
-            track.live = false
+            track.live = false; allOrNothing = true
             let tag = await page.call("tongue") as? String; try still()
             let s = choice.spoken ?? TalkLanguage.from(tag) ?? fallback
             spoken = s; try await openTargets(from: s); try still(); ready()
@@ -307,8 +310,24 @@ struct TalkParts {
         }
     }
 
+    /// What can be heard right now in place of the original.
+    var sounds: (music: Bool, voice: Bool) { (backdrop?.sounding == true, voice.isSpeaking) }
     private func voices(out: Void) -> Bool { choice.audio != nil }
-    private func ready() { status = nil; lower(choice.dubs(spoken)) }
+    private func ready() {
+        status = nil
+        if film == nil, choice.dubs(spoken) { try? Backdrop.session() }
+        settle()
+    }
+    /// Whether the page's sound can only be on or off, and how long nothing has stood in for it.
+    @ObservationIgnored private var allOrNothing = false
+    @ObservationIgnored private var bare = 99
+    /// The original only gives way to something that can really be heard in its place, so there is never just silence.
+    private func settle() {
+        guard choice.dubs(spoken), status == nil else { lower(false); return }
+        guard allOrNothing else { lower(true); return }
+        bare = backdrop?.sounding == true || voice.isSpeaking ? 0 : bare + 1
+        lower(bare < 6)
+    }
 
     /// The chosen language, or the one it hears spoken.
     private func language(_ x: [Float], rate: Double, fallback: TalkLanguage) async throws -> TalkLanguage {
@@ -437,6 +456,7 @@ struct TalkParts {
         let sub = choice.subtitles.flatMap { track.subtitle(at: t, in: $0) }
         if sub != subtitle { subtitle = sub }
         if let b = backdrop { b.tick(page?.place ?? t, playing: playing && choice.dubs(spoken) && status == nil, rate: rate, hush: hush) }
+        if playing, allOrNothing { settle() }
         guard playing else { if voice.isSpeaking { voice.stopSpeaking(at: .immediate); saying = nil }; return }
         guard choice.dubs(spoken), let a = choice.audio, !hush else { return }
         // The line before is given its own time to finish; past that the voice moves on.

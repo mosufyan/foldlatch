@@ -3,7 +3,8 @@ import AVFoundation
 /// Plays a streamed video's music and other sounds, without its voices, in step with the picture while the page itself is quiet.
 @MainActor final class Backdrop {
     private let sound: StreamSound
-    private let engine = AVAudioEngine(), node = AVAudioPlayerNode(), pace = AVAudioUnitTimePitch()
+    let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode(), pace = AVAudioUnitTimePitch()
     private let format = AVAudioFormat(standardFormatWithSampleRate: StreamSound.full, channels: 2)!
     /// Where in the video the node began, and how far it has been given sound.
     private var from: Double?, given = 0.0, off = 0
@@ -13,6 +14,8 @@ import AVFoundation
         engine.connect(node, to: pace, format: format); engine.connect(pace, to: engine.mainMixerNode, format: format)
     }
     /// Called ten times a second with the moment on screen.
+    /// Whether something is really being played, which is when the page may go quiet.
+    var sounding: Bool { from != nil && engine.isRunning && node.isPlaying }
     func tick(_ t: Double, playing: Bool, rate: Double, hush: Bool) {
         guard playing else { rest(); return }
         engine.mainMixerNode.outputVolume = hush ? 0 : 1; pace.rate = Float(min(max(rate, 0.25), 4))
@@ -27,7 +30,7 @@ import AVFoundation
         }
         if from == nil {
             guard sound.background(from: t, seconds: 0.4).left.count > Int(0.35 * StreamSound.full) else { return }
-            if !engine.isRunning { do { try engine.start() } catch { return } }
+            if !engine.isRunning { do { try Self.session(); try engine.start() } catch { return } }
             from = t; given = t; fill(t); node.play()
         } else { fill(t) }
     }
@@ -39,6 +42,7 @@ import AVFoundation
             node.scheduleBuffer(b); given += Double(n) / StreamSound.full
         }
     }
+    static func session() throws { let s = AVAudioSession.sharedInstance(); try s.setCategory(.playback, options: [.mixWithOthers]); try s.setActive(true) }
     func rest() { if from != nil { node.stop() }; from = nil; off = 0 }
     func stop() { rest(); if engine.isRunning { engine.stop() } }
 }

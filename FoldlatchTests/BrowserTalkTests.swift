@@ -298,6 +298,64 @@ import XCTest
         for _ in 0..<30 where tap.works.load(ordering: .relaxed) { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertFalse(tap.works.load(ordering: .relaxed)); p.pause(); p.replaceCurrentItem(with: nil)
     }
+    /// A site that starts its video muted, streaming a steady tone, with the translation helper in place.
+    private func streaming(_ seconds: Int) async throws -> (Browser, UIWindow) {
+        let b = Browser(); b.web.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), w = UIWindow(windowScene: scene); w.rootViewController = UIViewController(); w.rootViewController?.view.addSubview(b.web); w.isHidden = false
+        b.video.hear("example.com")
+        let (head, parts) = try await Fragments.make(seconds: seconds), sound = (head + parts.reduce(Data(), +)).base64EncodedString()
+        b.web.loadHTMLString("""
+        <title>-</title><video id=v playsinline muted preload=auto style='width:320px;height:180px'></video><script>
+        (async () => { const m = new ManagedMediaSource(); v.disableRemotePlayback = true; v.src = URL.createObjectURL(m); v.play().catch(() => {}); await new Promise(r => m.addEventListener('sourceopen', r, { once: true }));
+          const sb = m.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"'); sb.appendBuffer(Uint8Array.from(atob('\(sound)'), c => c.charCodeAt(0))); await new Promise(r => sb.addEventListener('updateend', r, { once: true })); m.endOfStream(); document.title = 'fed'; })().catch(e => { document.title = 'failed ' + e; });
+        </script>
+        """, baseURL: URL(string: "https://www.example.com/"))
+        let found = await b.video.resume(at: 0, length: 0); XCTAssertTrue(found)
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        return (b, w)
+    }
+    private func words(_ hear: @escaping @Sendable (Double) -> Listener.Heard) -> TalkParts {
+        var p = TalkParts(); p.can = { _ in true }; p.installed = { _ in true }; p.prepare = { _ in }; p.hasVoice = { _ in true }
+        p.hear = { x, rate, _ in hear(Double(x.count) / rate) }; p.translate = { _, _ in "नमस्ते मेरे दोस्त" }; return p
+    }
+    /// Sites start videos muted by themselves. Picking a voice means the person wants to hear it: the music must really sound, and only then may the page go quiet.
+    func testPickingAVoiceOnAMutedStreamIsHeard() async throws {
+        let (b, w) = try await streaming(20); defer { w.isHidden = true }
+        let parts = words { Listener.Heard(words: [(text: "Hello there my friend.", at: 0, length: $0)], sure: 1) }
+        let p = BrowserPlayer(b.video, try XCTUnwrap(b.video.state), parts: parts); XCTAssertTrue(p.muted)
+        await p.open(in: b.web); p.talk.choice.subtitles = .hindi; XCTAssertTrue(p.muted, "subtitles leave the sound alone")
+        p.talk.choice.audio = .hindi; XCTAssertFalse(p.muted); XCTAssertFalse(p.talk.hush)
+        func quiet() async -> Bool { (try? await b.web.evaluateJavaScript("v.muted")) as? Bool ?? true }
+        try await until({ p.talk.sounds.music }, 30); XCTAssertTrue(p.talk.sounds.music, "\(p.talk.problem ?? p.talk.status ?? "-")")
+        let mixer = try XCTUnwrap(p.talk.backdrop?.engine.mainMixerNode), ear = Ear()
+        ear.listen(to: mixer)
+        try await until({ ear.loudest > 0.05 }, 10); mixer.removeTap(onBus: 0)
+        XCTAssertGreaterThan(ear.loudest, 0.05, "the background can be heard")
+        for _ in 0..<50 { if await quiet() { break }; try await Task.sleep(for: .milliseconds(100)) }
+        let gone = await quiet(); XCTAssertTrue(gone, "the original gave way")
+        try await until({ p.talk.sounds.voice }, 15); XCTAssertTrue(p.talk.sounds.voice, "the translation is spoken")
+        p.talk.choice = TalkChoice(); try await Task.sleep(for: .seconds(1)); let back = await quiet(); XCTAssertFalse(back, "the original is back")
+        p.close(); b.forget()
+    }
+    /// If nothing can stand in for the original, it stays: never just silence.
+    func testTheOriginalStaysUntilSomethingReplacesIt() async throws {
+        var lowered = false; let t = BrowserTalk(words { _ in Listener.Heard(words: [], sure: 1) }), page = PageVideo(); t.page = page; t.lower = { lowered = $0 }
+        t.choice.audio = .hindi; for _ in 0..<30 { t.tick(1, playing: true, rate: 1); try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(lowered); t.stop()
+    }
+    /// What the tap lets through, sample for sample: music stays about as loud as it was.
+    func testAFilesMusicIsStillThereWithTheVoicesOut() async throws {
+        let (head, parts) = try await Fragments.make(seconds: 6), u = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mp4"); try (head + parts.reduce(Data(), +)).write(to: u); defer { try? FileManager.default.removeItem(at: u) }
+        func level(_ on: Bool) async throws -> Double {
+            let a = AVURLAsset(url: u), tap = VoiceTap(), tracks = try await a.loadTracks(withMediaType: .audio), r = try AVAssetReader(asset: a)
+            let o = AVAssetReaderAudioMixOutput(audioTracks: tracks, audioSettings: [AVFormatIDKey: kAudioFormatLinearPCM, AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsNonInterleaved: false])
+            let mix = await VoiceTap.fit(tap, to: a); o.audioMix = try XCTUnwrap(mix); tap.on.store(on, ordering: .relaxed); r.add(o); XCTAssertTrue(r.startReading())
+            var all: [Float] = [], worked = false
+            while let x = o.copyNextSampleBuffer() { guard let d = CMSampleBufferGetDataBuffer(x) else { continue }; let n = CMBlockBufferGetDataLength(d) / 4; var part = [Float](repeating: 0, count: n); _ = part.withUnsafeMutableBytes { CMBlockBufferCopyDataBytes(d, atOffset: 0, dataLength: n * 4, destination: $0.baseAddress!) }; all += part; worked = worked || tap.works.load(ordering: .relaxed) }
+            XCTAssertEqual(worked, on); let late = all.suffix(all.count / 2); return (late.reduce(0.0) { $0 + Double($1 * $1) } / Double(max(1, late.count))).squareRoot()
+        }
+        let before = try await level(false), after = try await level(true); XCTAssertGreaterThan(before, 0.05); XCTAssertGreaterThan(after, before * 0.7); XCTAssertLessThan(after, before * 1.3)
+    }
     // MARK: What a hostile page could try
 
     private func page(_ title: String, _ body: String) async throws -> Browser {
@@ -384,5 +442,14 @@ private final class Fragments: NSObject, AVAssetWriterDelegate, @unchecked Senda
         }
         input.markAsFinished(); await w.finishWriting()
         return f.lock.withLock { (f.head ?? Data(), f.parts) }
+    }
+}
+
+/// How loud something has been.
+private final class Ear: @unchecked Sendable {
+    private let lock = NSLock(); private var most: Float = 0
+    var loudest: Float { lock.withLock { most } }
+    nonisolated func listen(to n: AVAudioNode) {
+        n.installTap(onBus: 0, bufferSize: 4096, format: nil) { b, _ in guard let c = b.floatChannelData else { return }; var x: Float = 0; for i in 0..<Int(b.frameLength) { x = max(x, abs(c[0][i])) }; self.lock.withLock { self.most = max(self.most, x) } }
     }
 }

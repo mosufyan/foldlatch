@@ -29,17 +29,18 @@ import WebKit
     var inPage: Bool { player == nil && !loading }
     static let speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
-    init(_ page: PageVideo, _ s: PageVideo.State) {
+    init(_ page: PageVideo, _ s: PageVideo.State, parts: TalkParts? = nil) {
         self.page = page; now = s.now; length = s.length; playing = s.playing; muted = s.muted; rate = s.rate
         #if DEBUG
-        talk = BrowserTalk(TestSupport.wantsBrowserFilm ? TestSupport.browserTalk : TalkParts())
+        talk = BrowserTalk(parts ?? (TestSupport.wantsBrowserFilm ? TestSupport.browserTalk : TalkParts()))
         #else
-        talk = BrowserTalk()
+        talk = BrowserTalk(parts ?? TalkParts())
         #endif
         talk.hush = s.muted
         preview.page = page; preview.agent = s.agent
         talk.page = page; talk.hint = s.lang
         talk.now = { [weak self] in self?.now ?? 0 }
+        talk.loud = { [weak self] in if let self, self.muted { self.mute() } }
         talk.lower = { [weak self] on in self?.lower(on) }
     }
 
@@ -68,7 +69,7 @@ import WebKit
             }
         }
         guard !closed else { return }
-        page.send("open")
+        page.send("open"); page.send("mute", muted ? 1 : 0)
         if playing || autoplay { page.send("play") }
         await page.settled()
     }
@@ -156,7 +157,6 @@ import WebKit
             Task { [tap] in if let m = await VoiceTap.fit(tap, to: i.asset), !closed, player?.currentItem === i { i.audioMix = m } }
         } else {
             page.send("level", on ? 0.15 : 1)
-            if on { try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers]); try? AVAudioSession.sharedInstance().setActive(true) }
         }
     }
 
