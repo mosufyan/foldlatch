@@ -28,6 +28,7 @@ import UIKit
     static func browserPage() async -> String? {
         guard let u = try? await film(320, 180, seconds: 40), let d = try? Data(contentsOf: u) else { return nil }
         browserFilm = u
+        if args.contains("-filmpage") { return "<meta name=viewport content='width=device-width'><title>Tide</title><style>body{margin:0;font:17px/1.5 -apple-system;color:#1c2b33;background:#fff}@media(prefers-color-scheme:dark){body{color:#e9eef0;background:#14191c}}main{padding:20px}h1{font-size:30px;line-height:1.15;margin:18px 0 8px}video{width:100%;border-radius:14px;display:block}button{font:600 17px -apple-system;color:#fff;background:#23707a;border:0;border-radius:12px;padding:13px 20px}</style><main><video id=v playsinline src='data:video/quicktime;base64,\(d.base64EncodedString())'></video><h1>The turning tide</h1><p>A short film about one bay, from first light to the evening boats.</p><button onclick='v.play()'>Play the film</button></main>" }
         return "<meta name=viewport content='width=device-width'><title>Film</title><body style='background:#eee'><header style='position:fixed;top:0;left:0;right:0;height:40px;background:red;z-index:9999'>Site header</header><main style='margin-top:60px;transform:translateZ(0);overflow:hidden'><video id=v playsinline controls style='width:100%' src='data:video/quicktime;base64,\(d.base64EncodedString())'></video></main><button id=go style='font-size:28px' onclick='v.play()'>Start film</button></body>"
     }
     static func model() -> AppModel? {

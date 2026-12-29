@@ -26,17 +26,14 @@ import WebKit
         detach(); web = w
         let c = w.configuration.userContentController
         c.add(Relay(self), contentWorld: Self.world, name: "film")
-        // Streams are put together by the page itself, so their sound is noted where the page hands it over.
-        c.addUserScript(WKUserScript(source: Self.streamScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+        // Nothing is ever added to the page's own world: a site could find it there and know this is Foldlatch.
         c.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
     }
     func detach() {
         if let c = web?.configuration.userContentController { c.removeScriptMessageHandler(forName: "film", contentWorld: Self.world) }
         web = nil; lost()
     }
-    @ObservationIgnored let stream = StreamSound()
-    @ObservationIgnored var listeningToStream = false
-    func lost() { state = nil; frame = nil; wantsPlayer = false; heard = nil; cue = nil; listeningToStream = false; stream.clear() }
+    func lost() { state = nil; frame = nil; wantsPlayer = false; heard = nil; cue = nil; }
     private final class Relay: NSObject, WKScriptMessageHandler {
         weak var to: PageVideo?; init(_ t: PageVideo) { to = t }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { to?.userContentController(c, didReceive: m) }
@@ -60,11 +57,6 @@ import WebKit
         case "cue":
             guard let t = b["x"] as? String, let s = (b["s"] as? NSNumber)?.doubleValue, let e = (b["e"] as? NSNumber)?.doubleValue, s.isFinite, e.isFinite else { return }
             cue?(s, e, String(t.prefix(500)), String((b["l"] as? String ?? "").prefix(20)))
-        case "seg":
-            guard listeningToStream, let d = b["d"] as? String, d.utf8.count < 1_500_000, let data = Data(base64Encoded: d), let t = (b["n"] as? NSNumber)?.intValue else { return }
-            let o = (b["o"] as? NSNumber)?.doubleValue ?? 0
-            if b["f"] as? Bool == true { stream.cut() }
-            stream.feed(data, track: t, offset: o.isFinite ? min(max(o, -100_000), 100_000) : 0)
         case "gone": lost()
         default: break
         }
@@ -88,76 +80,15 @@ import WebKit
         let before = sending
         sending = Task { [weak self] in await before?.value; await self?.call(what, value) }
     }
+    /// Stops the page's sound from outside it, for when the page is too busy to listen.
+    func silence() { web?.pauseAllMediaPlayback() }
     func settled() async { await sending?.value }
-
-    /// Keeps the most recent sound a streamed video hands over. Runs beside the page, only for unencrypted MP4 sound.
-    static let streamScript = #"""
-    (() => {
-      const tracks = []; let on = false, id = 0;
-      const send = (t, bytes, fresh) => {
-        for (let i = 0; i < bytes.length; i += 393216) {
-          const part = bytes.subarray(i, i + 393216); let s = "";
-          for (let k = 0; k < part.length; k += 16384) s += String.fromCharCode.apply(null, part.subarray(k, k + 16384));
-          const o = t.sb.timestampOffset;
-          document.dispatchEvent(new CustomEvent("__flseg", { detail: JSON.stringify({ k: "seg", n: t.id, o: isFinite(o) ? o : 0, f: fresh && i === 0, d: btoa(s) }) }));
-        }
-      };
-      const keep = (t, bytes) => {
-        t.rest = t.rest.length ? (() => { const a = new Uint8Array(t.rest.length + bytes.length); a.set(t.rest); a.set(bytes, t.rest.length); return a; })() : bytes.slice();
-        let i = 0;
-        while (t.rest.length - i >= 8) {
-          const b = t.rest, n = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0, k = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
-          if (n < 8 || n > 4194304) { i = b.length; t.frag = null; break; }
-          if (b.length - i < n) break;
-          const box = b.slice(i, i + n); i += n;
-          if (k === "ftyp") t.head = [box];
-          else if (k === "moov") t.head = (t.head && t.head.length === 1 ? t.head : []).concat([box]);
-          else if (k === "moof") t.frag = box;
-          else if (k === "mdat" && t.frag) { t.parts.push([t.frag, box]); t.frag = null; if (t.parts.length > 16) t.parts.shift(); }
-          else continue;
-          if (on && t === tracks[tracks.length - 1]) send(t, box, k === "ftyp" || k === "moof");
-        }
-        t.rest = t.rest.slice(i);
-      };
-      document.addEventListener("__flwant", e => {
-        on = e.detail === "1";
-        const t = tracks[tracks.length - 1];
-        if (on && t && t.head) { t.head.forEach((h, j) => send(t, h, j === 0)); for (const p of t.parts) { send(t, p[0], true); send(t, p[1], false); } }
-        if (on) document.dispatchEvent(new CustomEvent("__flseg", { detail: JSON.stringify({ k: "has", y: !!(t && t.head) }) }));
-      }, true);
-      const done = new Set();
-      for (const C of [window.MediaSource, window.ManagedMediaSource]) {
-        let P = C && C.prototype;
-        while (P && !Object.prototype.hasOwnProperty.call(P, "addSourceBuffer")) P = Object.getPrototypeOf(P);
-        if (!P || done.has(P)) continue;
-        done.add(P);
-        const add = P.addSourceBuffer;
-        P.addSourceBuffer = function (type) {
-          const sb = add.apply(this, arguments);
-          try {
-            if (/^audio\/mp4/i.test(String(type))) {
-              const t = { id: ++id, sb, rest: new Uint8Array(0), head: null, frag: null, parts: [] };
-              tracks.push(t); if (tracks.length > 2) tracks.shift();
-              const put = sb.appendBuffer;
-              sb.appendBuffer = function (data) {
-                try { const u = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null; if (u && u.length && u.length < 8388608) keep(t, u); } catch {}
-                return put.apply(this, arguments);
-              };
-              const stop = sb.abort;
-              sb.abort = function () { t.rest = new Uint8Array(0); t.frag = null; return stop.apply(this, arguments); };
-            }
-          } catch {}
-          return sb;
-        };
-      }
-    })();
-    """#
 
     static let script = #"""
     (() => {
       if (globalThis.film) return;
       const post = o => { try { window.webkit.messageHandlers.film.postMessage(o); } catch {} };
-      let v = null, timer = 0, saved = [], controls = null, tap = null, listening = false, cues = null, seen = new Set(), top = window === window.top;
+      let v = null, timer = 0, saved = [], controls = null, tap = null, listening = false, cues = null, owned = false, seen = new Set(), top = window === window.top;
       const snap = k => ({ k, src: v.currentSrc || v.src || "", t: v.currentTime || 0, d: isFinite(v.duration) ? v.duration : 0, p: !v.paused && !v.ended, m: v.muted, r: v.playbackRate || 1, l: v.getAttribute("lang") || document.documentElement.lang || "", a: navigator.userAgent });
       const follow = x => {
         if (!(x instanceof HTMLVideoElement) || !x.isConnected) return false;
@@ -169,11 +100,15 @@ import WebKit
       // Videos start in the page; full screen is the player's.
       const inline = x => { if (x instanceof HTMLVideoElement && !x.hasAttribute("playsinline")) x.setAttribute("playsinline", ""); };
       document.addEventListener("loadstart", e => inline(e.target), true);
-      document.addEventListener("play", e => { inline(e.target); if (follow(e.target) && !timer) post(snap("play")); }, true);
+      document.addEventListener("play", e => {
+        // While the player shows the file itself, the page's copy stays quiet even if the page starts it again.
+        if (owned && e.target === v) { v.pause(); return; }
+        inline(e.target); if (follow(e.target) && !timer) post(snap("play")); }, true);
       document.addEventListener("pause", e => { if (e.target === v && !timer) post(snap("tick")); }, true);
       document.addEventListener("emptied", e => { if (e.target === v && !timer) { v = null; post({ k: "gone" }); } }, true);
       document.addEventListener("webkitbeginfullscreen", e => {
-        if (!top || (!timer && !follow(e.target))) return;
+        // Only the real thing, which needs the person's tap. A page can make up an event, but not a trusted one.
+        if (!e.isTrusted || !top || (!timer && !follow(e.target))) return;
         // Leave the system player once it has finished opening, then open ours.
         const x = e.target; let tries = 0;
         const leave = () => {
@@ -183,7 +118,8 @@ import WebKit
         };
         setTimeout(leave, 50);
       }, true);
-      document.addEventListener("fullscreenchange", () => {
+      document.addEventListener("fullscreenchange", e => {
+        if (!e.isTrusted) return;
         const f = document.fullscreenElement; if (!f || !top) return;
         const x = f instanceof HTMLVideoElement ? f : f.querySelector("video");
         if (!x) return;
@@ -227,8 +163,6 @@ import WebKit
         saved = []; if (controls !== null) { v.controls = controls; controls = null; } };
       const hear = async words => {
         if (listening) return "pcm";
-        if (!words && !v.mediaKeys && (v.currentSrc || "").startsWith("blob:") && stream(true)) return "stream";
-        if (!words && !v.mediaKeys && v.srcObject && stream(true)) return "stream";
         const C = window.AudioContext || window.webkitAudioContext;
         const src = v.currentSrc || v.src || "";
         let same = src.startsWith("blob:") || src.startsWith("data:") || !!v.crossOrigin;
@@ -269,12 +203,6 @@ import WebKit
         }
         return "";
       };
-      let streaming = false, streamed = false;
-      document.addEventListener("__flseg", e => {
-        if (!streaming || typeof e.detail !== "string") return;
-        try { const m = JSON.parse(e.detail); if (m.k === "has") streamed = !!m.y; else if (m.k === "seg") { streamed = true; post(m); } } catch {}
-      }, true);
-      const stream = go => { streaming = go; if (!go) { document.dispatchEvent(new CustomEvent("__flwant", { detail: "0" })); return false; } streamed = false; document.dispatchEvent(new CustomEvent("__flwant", { detail: "1" })); if (!streamed) { streaming = false; document.dispatchEvent(new CustomEvent("__flwant", { detail: "0" })); } return streamed; };
       // The language the site itself found spoken, from its own automatic captions.
       const guess = () => {
         try {
@@ -293,7 +221,7 @@ import WebKit
         if (tap && tap.v === v) { v.muted = false; tap.g.gain.value = quietNow ? 0 : (listening ? level : 1); }
         else v.muted = quietNow || level < 1;
       };
-      const hush = () => { listening = false; level = 1; if (streaming) stream(false); if (cues) { clearInterval(cues.i); cues.t.mode = cues.was; cues = null; } seen.clear(); if (v && timer) sound(); };
+      const hush = () => { listening = false; level = 1; if (cues) { clearInterval(cues.i); cues.t.mode = cues.was; cues = null; } seen.clear(); if (v && timer) sound(); };
       const hold = () => {
         if (!timer || !saved.length) return;
         if (lifted && !v.matches(":popover-open")) { try { if (!v.hasAttribute("popover")) v.setAttribute("popover", "manual"); v.showPopover(); } catch {} }
@@ -334,11 +262,15 @@ import WebKit
         if (!v || !v.isConnected) return null;
         switch (what) {
           case "open": if (!timer) { quietNow = v.muted; level = 1; } fill(); // fall through
-          case "take": clearInterval(timer); timer = setInterval(tick, 250); return snap("tick");
+          case "take": owned = false; clearInterval(timer); timer = setInterval(tick, 250); return snap("tick");
           case "look": return snap("tick");
           case "board": return board();
           case "still": return still(n);
-          case "close": dropTwin(); hush(); clearInterval(timer); timer = 0; unfill(); return true;
+          case "own": owned = true; v.pause(); return true;
+          case "close": owned = false; dropTwin(); hush();
+            // The page gets its own sound back: its mute button has to be what decides again.
+            if (tap && tap.v === v) { tap.g.gain.value = 1; v.muted = quietNow; }
+            clearInterval(timer); timer = 0; unfill(); return true;
           case "play": v.play().catch(() => {}); break;
           case "pause": v.pause(); break;
           case "seek": if (isFinite(v.duration)) { v.currentTime = Math.max(0, Math.min(v.duration, n)); seen.clear(); } break;

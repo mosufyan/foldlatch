@@ -35,13 +35,14 @@ import WebKit
         talk = BrowserTalk()
         #endif
         talk.hush = s.muted
-        preview.page = page
+        preview.page = page; preview.agent = s.agent
         talk.page = page; talk.hint = s.lang
         talk.now = { [weak self] in self?.now ?? 0 }
         talk.lower = { [weak self] on in self?.lower(on) }
     }
 
     func open(in web: WKWebView) async {
+        guard !closed else { return }
         UIApplication.shared.isIdleTimerDisabled = true
         defer { if !closed { loading = false; run() } }
         guard var s = page.state else { return }
@@ -56,7 +57,7 @@ import WebKit
                 film = f
                 if await f.ready() {
                     guard !closed else { f.close(); return }
-                    await page.call("pause")
+                    await page.call("own")
                     guard !closed else { f.close(); return }
                     begin(f.asset(), s); talk.film = { f.asset() }
                     return
@@ -66,7 +67,7 @@ import WebKit
         }
         guard !closed else { return }
         page.send("open")
-        if s.playing || autoplay { page.send("play") }
+        if playing || autoplay { page.send("play") }
         await page.settled()
     }
     private func begin(_ a: AVAsset, _ s: PageVideo.State) {
@@ -75,7 +76,8 @@ import WebKit
         player = p; preview.use(a)
         try? AVAudioReady.playback()
         p.seek(to: CMTime(seconds: s.now, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        p.play(); playing = true
+        // Opened on a paused video, or paused while it was getting ready, it waits for a tap.
+        if playing || autoplay { p.play(); playing = true }
     }
     private func run() {
         clock = Task { [weak self] in
@@ -93,7 +95,7 @@ import WebKit
             if buffering != (stalled > 0.8) { buffering = stalled > 0.8 }
             if stalled > (p.currentItem?.status == .readyToPlay ? 15 : 8) { fallBack(); return }
             let t = p.currentTime().seconds, d = p.currentItem?.duration.seconds ?? 0
-            if d.isFinite, d > 0 { length = d }
+            if d.isFinite, d > 0 { length = min(d, 1_000_000) }
             if Date.timeIntervalSinceReferenceDate > held {
                 if t.isFinite { now = t }
                 let going = p.timeControlStatus != .paused
@@ -110,8 +112,8 @@ import WebKit
         let kept = talk.choice
         talk.choice = TalkChoice(); talk.film = nil; low = false; buffering = false; preview.forget()
         player?.pause(); player?.replaceCurrentItem(with: nil); player = nil; film?.close(); film = nil
-        hold(); playing = true
-        page.send("open"); page.send("seek", now); page.send("mute", muted ? 1 : 0); page.send("rate", rate); page.send("play")
+        hold()
+        page.send("open"); page.send("seek", now); page.send("mute", muted ? 1 : 0); page.send("rate", rate); if playing { page.send("play") }
         talk.choice = kept
     }
     private func hold(_ s: Double = 0.6) { held = Date.timeIntervalSinceReferenceDate + s }
@@ -124,7 +126,7 @@ import WebKit
         if let p = player { p.playImmediately(atRate: Float(rate)) } else { page.send("play") }
     }
     func pause() {
-        hold(); playing = false
+        hold(); playing = false; autoplay = false
         if let p = player { p.pause() } else { page.send("pause") }
         talk.tick(now, playing: false, rate: rate)
     }
@@ -158,11 +160,13 @@ import WebKit
         closed = true; clock?.cancel()
         UIApplication.shared.isIdleTimerDisabled = false
         film?.close(); film = nil
-        if native, let p = player { p.pause(); p.replaceCurrentItem(with: nil); player = nil; page.send("seek", now); page.send("rate", rate) }
+        if native, let p = player { p.pause(); p.replaceCurrentItem(with: nil); player = nil; page.send("seek", now); page.send("rate", rate); page.send("pause"); page.send("close") }
         else { page.send("pause"); page.send("close") }
+        page.silence()
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
     static func time(_ s: Double) -> String {
-        let n = Int(max(0, s.isFinite ? s : 0).rounded(.down)); return String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
+        let n = Int(min(max(0, s.isFinite ? s : 0), 1_000_000).rounded(.down)); return String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
     }
 }
 
@@ -187,7 +191,8 @@ struct BrowserPlayerView: View {
                     closer.padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 if !p.loading {
-                    Color.clear.contentShape(.rect).ignoresSafeArea().onTapGesture { withAnimation(still ? nil : .easeInOut(duration: 0.2)) { shown.toggle() }; touched += 1 }.accessibilityHidden(true)
+                    Color.clear.contentShape(.rect).ignoresSafeArea().onTapGesture { withAnimation(still ? nil : .easeInOut(duration: 0.2)) { shown.toggle() }; touched += 1 }
+                        .accessibilityElement().accessibilityLabel("Show controls").accessibilityAddTraits(.isButton).accessibilityHidden(shown)
                     if p.buffering && !shown { ProgressView().tint(.white).controlSize(.large).accessibilityLabel("Loading video") }
                     if shown && !choosing {
                         LinearGradient(colors: [.black.opacity(0.55), .clear, .clear, .black.opacity(0.6)], startPoint: .top, endPoint: .bottom).ignoresSafeArea().allowsHitTesting(false)
@@ -202,11 +207,11 @@ struct BrowserPlayerView: View {
         .environment(\.colorScheme, .dark)
         .animation(still ? nil : .easeInOut(duration: 0.2), value: choosing)
         .translationTask(p.talk.asking) { s in
-            do { try await s.prepareTranslation(); await p.talk.downloaded(true) } catch { await p.talk.downloaded(false) }
+            do { try await s.prepareTranslation(); await p.talk.downloaded(true) } catch { if !Task.isCancelled { await p.talk.downloaded(false) } }
         }
         .task(id: touched) {
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, p.playing, scrub == nil, !choosing, !voiceOver else { return }
+            guard !Task.isCancelled, p.playing, scrub == nil, !choosing, !voiceOver, !UIAccessibility.isSwitchControlRunning else { return }
             #if DEBUG
             if TestSupport.wantsBrowserFilm { return }
             #endif

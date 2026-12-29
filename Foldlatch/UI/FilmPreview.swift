@@ -6,7 +6,7 @@ struct Storyboard: Equatable, Sendable {
     let base: String, level: Int, width: Int, height: Int, count: Int, columns: Int, rows: Int, every: Double, name: String, key: String
     init?(_ spec: String) {
         let bits = spec.split(separator: "|").map(String.init)
-        guard bits.count > 1, let u = URL(string: bits[0]), u.scheme == "https", let h = u.host()?.lowercased(), h == "i.ytimg.com" || h.hasSuffix(".ytimg.com") else { return nil }
+        guard bits.count > 1, let u = URL(string: bits[0]), u.scheme == "https", let h = u.host()?.lowercased(), Self.owns(h) else { return nil }
         var best: (Int, [String])?
         for (i, b) in bits.dropFirst().enumerated() {
             let f = b.split(separator: "#", omittingEmptySubsequences: false).map(String.init)
@@ -17,6 +17,7 @@ struct Storyboard: Equatable, Sendable {
               (20...400).contains(ht), c > 0, (1...20).contains(co), (1...20).contains(r) else { return nil }
         base = bits[0]; level = i; width = w; height = ht; count = c; columns = co; rows = r; every = e / 1000; name = f[6]; key = f[7]
     }
+    static func owns(_ h: String?) -> Bool { h.map { $0 == "ytimg.com" || $0.hasSuffix(".ytimg.com") } ?? false }
     /// Which sheet and where on it a moment is.
     func place(_ t: Double) -> (sheet: Int, x: Int, y: Int) {
         let k = min(max(0, Int(t / every)), count - 1), per = columns * rows, o = k % per
@@ -38,6 +39,7 @@ struct Storyboard: Equatable, Sendable {
     private var session: URLSession?
     private var stills: [Int: UIImage] = [:]
     weak var page: PageVideo?
+    var agent = ""
 
     func use(_ a: AVAsset) {
         let g = AVAssetImageGenerator(asset: a); g.appliesPreferredTrackTransform = true; g.maximumSize = CGSize(width: 320, height: 320)
@@ -61,16 +63,22 @@ struct Storyboard: Equatable, Sendable {
         if let out { if stills.count > 80 { stills = [:] }; stills[slot] = out }
         return out
     }
+    /// A still comes straight from where the page said, or not at all.
+    private final class Still: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest n: URLRequest) async -> URLRequest? { nil }
+    }
     private func cut(_ b: Storyboard, _ t: Double) async -> UIImage? {
         let p = b.place(t)
         var sheet = sheets[p.sheet]
         if sheet == nil, let u = b.sheet(p.sheet) {
             if session == nil {
                 let c = URLSessionConfiguration.ephemeral; c.httpCookieStorage = nil; c.httpShouldSetCookies = false; c.urlCredentialStorage = nil; c.urlCache = nil; c.timeoutIntervalForRequest = 6
-                session = URLSession(configuration: c)
+                // Asks as the page itself does. Left alone, iOS would put this app's name in every request.
+                c.httpAdditionalHeaders = ["User-Agent": agent.isEmpty ? "Mozilla/5.0" : agent]
+                session = URLSession(configuration: c, delegate: Still(), delegateQueue: nil)
             }
             guard let session, let (d, r) = try? await session.data(from: u), (r as? HTTPURLResponse)?.statusCode == 200, d.count < 2_000_000,
-                  r.url?.host()?.hasSuffix("ytimg.com") == true, let img = UIImage(data: d)?.cgImage else { return nil }
+                  Storyboard.owns(r.url?.host()?.lowercased()), let img = UIImage(data: d)?.cgImage else { return nil }
             if sheets.count > 12 { sheets = [:] }
             sheets[p.sheet] = img; sheet = img
         }

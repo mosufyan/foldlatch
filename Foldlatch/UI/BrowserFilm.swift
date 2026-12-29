@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 /// The same pieces feed the picture and the sound read ahead of it for translation.
 final class BrowserFilm: NSObject, AVAssetResourceLoaderDelegate, URLSessionTaskDelegate, @unchecked Sendable {
     private static let piece: Int64 = 1 << 20
+    /// No honest video is larger, and sums on sizes up to this can't overflow.
+    static let most: Int64 = 1 << 40
     private let url: URL, headers: [String: String], cookies: [HTTPCookie]
     private let queue = DispatchQueue(label: "browser.film")
     private var session: URLSession!
@@ -96,7 +98,7 @@ final class BrowserFilm: NSObject, AVAssetResourceLoaderDelegate, URLSessionTask
         let parts = range.split(separator: " ")
         guard parts.count == 2, parts[0].lowercased() == "bytes" else { return nil }
         let halves = parts[1].split(separator: "/")
-        guard halves.count == 2, let all = Int64(halves[1]), all > 0, was == 0 || was == all else { return nil }
+        guard halves.count == 2, let all = Int64(halves[1]), all > 0, all <= most, was == 0 || was == all else { return nil }
         let span = halves[0].split(separator: "-").compactMap { Int64($0) }
         guard span.count == 2, span[0] == from, span[1] < all, span[1] - span[0] + 1 == Int64(got), span[1] == min(all, from + piece) - 1 else { return nil }
         return all
@@ -182,8 +184,9 @@ final class BrowserFilm: NSObject, AVAssetResourceLoaderDelegate, URLSessionTask
         if let i = r.contentInformationRequest { i.contentType = t; i.contentLength = n; i.isByteRangeAccessSupported = true }
         guard n > 0 else { r.finishLoading(with: URLError(.resourceUnavailable)); return true }
         guard let d = r.dataRequest else { r.finishLoading(); return true }
-        let start = d.requestedOffset, end = d.requestsAllDataToEndOfResource ? n : min(n, start + Int64(d.requestedLength))
-        guard start >= 0 else { r.finishLoading(with: URLError(.badURL)); return true }
+        let start = d.requestedOffset
+        guard start >= 0, start <= n else { r.finishLoading(with: URLError(.badURL)); return true }
+        let end = d.requestsAllDataToEndOfResource ? n : min(n, start + Int64(max(0, min(d.requestedLength, Int(Self.most)))))
         Task {
             var at = start
             do {

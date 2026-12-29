@@ -38,7 +38,7 @@ import XCTest
     func testGuideNew() { guide(["passkeys", "checkup", "activity"]) }
     func testGuideLibrary() { guide(["library", "map", "albums"]) }
     func testGuideSix() { guide(["breach", "expiring", "voice", "travel", "trusted"]) }
-    func testGuideTwo() { guide(["qr", "message", "people", "browser", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
+    func testGuideTwo() { guide(["qr", "message", "people", "browser", "player", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
 
     func testChat() {
         begin(["-seed", "-chat", "-chatchecked"]); tab("Chats"); let ana = app.buttons["talk-Ana"]; wait(ana, 40); wait(app.staticTexts["Sent you a video"], 50); tab("Library"); loaded(30); pause(1)
@@ -203,6 +203,16 @@ import XCTest
         film("browser") {
             pause(0.8); tool("Private browser"); wait(app.navigationBars["Browser"]); pause(1.2); let a = app.textFields["Search or enter an address"]; a.tap(); a.typeText("vault.mohammedsufyan.com\n"); step(); _ = app.webViews.firstMatch.waitForExistence(timeout: 30); pause(5)
             step(); app.buttons["browser-save-media"].tap(); let items = app.buttons.matching(identifier: "page-item"); if items.element(boundBy: 2).waitForExistence(timeout: 30) { pause(1.6); for k in 0..<2 { items.element(boundBy: k).tap(); pause(0.5) } }; pause(2.2)
+        }
+    }
+
+    /// Speech and translation don't exist in the simulator, so the words shown here are stand-ins; every screen is the real one.
+    func testRealPlayer() {
+        begin(["-browserfilm", "-filmpage"]); tools(); tool("Private browser"); wait(app.navigationBars["Browser"]); let go = wait(app.webViews.buttons["Play the film"], 60); pause(1)
+        film("player") {
+            pause(0.8); go.tap(); wait(app.buttons["browser-video"]); pause(1.2); app.buttons["browser-video"].tap(); wait(app.buttons["player-play"]); pause(1.4)
+            step(); app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); pause(1); app.buttons["subtitles-hi"].tap(); pause(1); app.buttons["talk-done"].tap(); _ = app.staticTexts["player-subtitle"].waitForExistence(timeout: 20); pause(1.8)
+            step(); let bar = any("player-position"); bar.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: bar.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5)), withVelocity: 60, thenHoldForDuration: 1.2); pause(1.2); app.buttons["player-close"].tap(); pause(1.6)
         }
     }
 

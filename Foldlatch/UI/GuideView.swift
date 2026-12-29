@@ -43,6 +43,7 @@ struct Feature: Identifiable, Hashable {
             .init(id: "message", title: "Check a message", icon: "text.bubble", tint: 4, why: "Scam messages share the same signs. Here they’re pointed out.", steps: ["Copy the message and paste it here.", "It’s read on your phone and goes nowhere.", "See which warning signs it has, and what to do."], go: .message),
             .init(id: "people", title: "Is it really you?", icon: "person.wave.2", tint: 0, why: "A scammer can copy a voice. They can’t copy words that change every minute.", steps: ["Pair your phones while you’re together, by scanning a code.", "If a call worries you, open their name and ask for their three words.", "No match? Hang up, and call the number you already have."], go: .people),
             .init(id: "browser", title: "Private browser", icon: "safari", tint: 3, why: "Look something up and leave nothing on your phone.", steps: ["Open it from Tools and type an address or a search.", "Trackers, look-alike addresses and unencrypted pages are stopped.", "Save photos and videos by picture, then tap the flame to forget the visit."], go: .browser, note: "Websites still see your internet address, and your network can see which sites you visit."),
+            .init(id: "player", title: "Watch in your language", icon: "captions.bubble", tint: 4, why: "Follow a video in Hindi or English without telling anyone what you’re watching.", steps: ["In the private browser, play a video and tap Video player.", "Tap Audio & Subtitles and choose a voice, subtitles or both.", "Drag along the video to look ahead. Close it, and nothing is kept."], go: .browser, note: "Your phone listens and translates by itself. The first time, it downloads the languages from Apple. Protected films and some sites can’t be translated, and a translation can get words wrong."),
             .init(id: "details", title: "Clean a photo", icon: "location.slash", tint: 2, why: "Photos can carry the place you live. Remove it before you share.", steps: ["Choose a photo.", "See the hidden place and date, and the signs in view that give a place away.", "Share a copy without them."], go: .details)]),
         ("When someone is close", [
             .init(id: "cover", title: "Turn the phone over", icon: "iphone.gen3.radiowaves.left.and.right", tint: 3, why: "One quick move, and it looks as if you were reading the news.", steps: ["In Settings, open Quick cover and turn it on.", "Choose what appears, such as a recipe or a page of yours.", "Turn the phone face down. The vault locks, and the page takes its place."], go: .cover),
@@ -335,6 +336,7 @@ struct DemoStage: View {
         case "qr": AnyView(qrDemo)
         case "message": AnyView(messageDemo)
         case "browser": AnyView(browserDemo)
+        case "player": AnyView(playerDemo)
         case "details": AnyView(detailsDemo)
         case "cover": AnyView(coverDemo)
         case "decoy": AnyView(decoyDemo)
@@ -552,6 +554,13 @@ struct DemoStage: View {
             case 0: browser(String("recipes.example".prefix(Int(15 * e(0.1, 0.6))))) { photo(1, 156, 90).position(x: w / 2, y: Y(110)).opacity(e(0.65, 0.85)); VStack(alignment: .leading, spacing: 9) { bar(140); bar(120); bar(134) }.position(x: w / 2, y: Y(190)).opacity(e(0.65, 0.85)) }
             case 1: browser("recipes.example") { Image(systemName: "shield.lefthalf.filled").font(.system(size: 60)).foregroundStyle(Color.tint(3).back).position(x: w / 2, y: Y(140)); ForEach(0..<3) { k in Image(systemName: "eye.fill").foregroundStyle(Color.coral).position(x: w / 2 + cos(Double(k) * 2.1) * (95 - 45 * hump(0, 1)), y: Y(140 + sin(Double(k) * 2.1) * (95 - 45 * hump(0, 1)))).opacity(1 - e(0.7, 1) * 0.8) } }
             default: if p < 0.7 { title("6 on this page"); grid([0, 2, 4], ticks: e(0.1, 0.35)); pill("Save 3 items").position(x: w / 2, y: Y(238)).opacity(e(0.35, 0.5)); finger(150, 230, w / 2, 238, 0.35, 0.5) } else { browser("recipes.example") { photo(1, 156, 90).position(x: w / 2, y: Y(110)) }.opacity(1 - e(0.75, 0.95)); Image(systemName: "flame.fill").font(.system(size: 24 + 40 * hump(0.7, 1))).foregroundStyle(.orange).position(x: w / 2, y: Y(232 - 70 * hump(0.7, 1))) } }
+    }
+    @ViewBuilder private var playerDemo: some View {
+        switch step {
+            case 0: browser("films.example") { photo(3, 156, 90).position(x: w / 2, y: Y(110)); VStack(alignment: .leading, spacing: 9) { bar(140); bar(120) }.position(x: w / 2, y: Y(184)); pill("Video player", "play.rectangle.fill").position(x: w / 2, y: Y(238)).opacity(e(0.2, 0.4)); finger(130, 150, w / 2, 238, 0.5, 0.7) }
+            case 1: Color.black; VStack(alignment: .leading, spacing: 12) { Text("Audio & Subtitles").font(.system(size: 14, weight: .bold)); ForEach(Array(["Off", "Hindi", "English"].enumerated()), id: \.offset) { k, t in HStack(spacing: 8) { Image(systemName: "checkmark").foregroundStyle(Color.coral).opacity((k == 1) == (p > 0.55) && k < 2 ? 1 : 0); Text(t) }.font(.system(size: 13, weight: .medium)) } }.foregroundStyle(.white).position(x: w / 2, y: Y(120)); finger(140, 220, w / 2, 122, 0.25, 0.5)
+            default: Color.black; photo(3, 170, 110).saturation(1).position(x: w / 2, y: Y(110)); Text("आपका स्वागत है").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 3).background(.black.opacity(0.7), in: .rect(cornerRadius: 5)).position(x: w / 2, y: Y(150)); ZStack(alignment: .leading) { Capsule().fill(.white.opacity(0.3)).frame(width: 150, height: 4); Capsule().fill(.white).frame(width: 30 + 80 * e(0.2, 0.7), height: 4) }.position(x: w / 2, y: Y(210)); finger(Double(w) / 2 - 45, 210, Double(w) / 2 + 35, 210, 0.2, 0.7)
+        }
     }
     @ViewBuilder private var detailsDemo: some View {
         photo(2, 150, 120).position(x: w / 2, y: Y(84)); switch step {

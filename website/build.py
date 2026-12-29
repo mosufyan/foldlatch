@@ -16,7 +16,7 @@ CHAPTERS = [
     ("keep", "night", "Keep", "Everything you’d hate to lose, or have found.", ["add", "camera", "voice", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "cards"]),
     ("talk", "dusk", "Talk", "Highly restricted, highly confidential, highly secure, end-to-end encrypted, and completely private.", ["chat", "seal", "link", "shared"]),
     ("make", "honey", "Make", "Professional tools that never upload a thing.", ["edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video"]),
-    ("check", "sage", "Check", "Look before you tap, scan, answer or pay.", ["qr", "message", "people", "browser", "details"]),
+    ("check", "sage", "Check", "Look before you tap, scan, answer or pay.", ["qr", "message", "people", "browser", "player", "details"]),
     ("hide", "coral", "Cover", "For the moment someone is standing right there.", ["cover", "decoy", "travel", "erase", "attempts", "disguise", "slow"]),
     ("recover", "paper", "Recover", "Lost phone, forgotten PIN, or a frightening message.", ["checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]),
 ]

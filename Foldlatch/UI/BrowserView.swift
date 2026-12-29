@@ -51,7 +51,7 @@ import WebKit
     func closePlayer() {
         guard let p = player else { return }
         p.close(); player = nil
-        if let i = inset { web.scrollView.contentInsetAdjustmentBehavior = i.0; web.scrollView.contentInset = i.1; web.underPageBackgroundColor = i.2; web.setMinimumViewportInset(i.3, maximumViewportInset: i.4) }
+        if let i = inset { web.scrollView.contentInsetAdjustmentBehavior = i.0; web.scrollView.contentInset = i.1; web.underPageBackgroundColor = nil; web.setMinimumViewportInset(i.3, maximumViewportInset: i.4) }
         inset = nil; web.scrollView.isScrollEnabled = true
         web.isOpaque = true; web.backgroundColor = nil; web.scrollView.backgroundColor = nil
         web.allowsBackForwardNavigationGestures = true
@@ -247,8 +247,9 @@ struct BrowserView: View {
         .onChange(of: b.video.wantsPlayer) { _, w in if w { b.openPlayer() } }
         .onChange(of: b.stopped != nil || b.unencrypted != nil) { _, halt in if halt { b.closePlayer() } }
         .onChange(of: b.video.state == nil) { _, gone in if gone, b.player?.inPage == true { b.closePlayer() } }
-        .onChange(of: scene) { _, s in if s == .background { b.player?.pause() } }
-        .onDisappear { b.closePlayer() }
+        .onChange(of: scene) { _, s in if s == .background { b.player?.pause(); b.video.silence() } }
+        .onChange(of: b.player?.loading) { _, l in if l == false, b.video.state == nil, b.player?.inPage == true { b.closePlayer() } }
+        .onDisappear { b.closePlayer(); b.video.silence() }
         .sheet(isPresented: $shield) { BrowserShield(b: b) }
         .onAppear {
             #if DEBUG

@@ -93,7 +93,7 @@ struct TalkParts {
     func jumped() {
         voice.stopSpeaking(at: .immediate); saying = nil
         guard choice.on, work != nil else { return }
-        if film != nil || page?.listeningToStream == true { start() } else { track.clear(); live = [] }
+        if film != nil { start() } else { track.clear(); live = [] }
     }
 
     func stop() {
@@ -102,8 +102,7 @@ struct TalkParts {
         sessions.values.forEach { $0.cancel() }; sessions = [:]; via.values.forEach { $0.cancel() }; via = [:]; live = []; loudest = 0
         waiting?.resume(returning: false); waiting = nil; asking = nil
         if film == nil, page?.heard != nil || page?.cue != nil || listening { page?.send("hush") }
-        page?.heard = nil; page?.cue = nil; listening = false; known = false
-        page?.listeningToStream = false; page?.stream.clear()
+        page?.heard = nil; page?.cue = nil; listening = false
         lower(false)
     }
     @ObservationIgnored private var listening = false
@@ -150,7 +149,9 @@ struct TalkParts {
             let rate = SoundAhead.rate, from = now(), sound = try await SoundAhead(film(), from: from)
             defer { sound.stop() }
             var held = try await read(sound, 5)
-            try still(); guard !held.isEmpty else { throw Listener.Problem.silent }
+            try still()
+            // Nothing left to hear at the very end isn't a video without sound. Going back starts it again.
+            guard !held.isEmpty else { if from > 1 { ready(); return }; throw Listener.Problem.silent }
             let s = try await language(held, rate: rate, fallback: fallback); try still()
             spoken = s; try await openTargets(from: s); try still()
             ready()
@@ -193,7 +194,6 @@ struct TalkParts {
         track.live = true
         await page.settled(); try still()
         listening = true
-        page.stream.clear(); page.listeningToStream = true
         page.heard = { [weak self] x, rate, _ in
             guard let self, r == self.round else { return }
             if rate != self.liveRate { self.live = [] }
@@ -203,23 +203,6 @@ struct TalkParts {
         }
         var kind = await page.call("hear") as? String ?? ""
         try still()
-        if kind == "stream" {
-            page.heard = nil; track.live = false
-            let sound = page.stream
-            let decoding = Task.detached(priority: .utility) { [weak self] in
-                while !Task.isCancelled {
-                    guard let t = await self?.now() else { return }
-                    await sound.decode(around: t)
-                    try? await Task.sleep(for: .milliseconds(200))
-                }
-            }
-            defer { decoding.cancel() }
-            let told = TalkLanguage.from(await page.call("tongue") as? String); try still()
-            known = told != nil
-            try await streamed(sound, fallback: told ?? fallback, r)
-            return
-        }
-        page.listeningToStream = false
         if kind == "pcm" {
             status = "Listening to the video"
             // Some sites hand out silence. Give it a moment while playing.
@@ -263,39 +246,6 @@ struct TalkParts {
         }
     }
 
-    /// A streamed video's sound, heard as far ahead as the page has loaded it.
-    private func streamed(_ sound: StreamSound, fallback: TalkLanguage, _ r: Int) async throws {
-        func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
-        let rate = SoundAhead.rate
-        var waited = 0
-        while sound.reach(from: now()) - now() < 2 {
-            try await Task.sleep(for: .milliseconds(100)); try still()
-            waited += 1; if waited > 80 { throw Listener.Problem.unheard }
-        }
-        let sample = sound.take(from: now(), seconds: min(8, sound.reach(from: now()) - now()))
-        let s = try await language(sample, rate: rate, fallback: fallback); try still()
-        spoken = s; try await openTargets(from: s); try still(); ready()
-        var at = now(), length = page?.state?.length ?? 0
-        while true {
-            try still()
-            // Another video on the same page, such as an advert ending.
-            if let l = page?.state?.length, length > 0, l > 0, abs(l - length) > 1 { track.clear(); at = now(); sound.forgetDecoded() }
-            length = page?.state?.length ?? length
-            if at < now() - 2 { at = now() }
-            let have = sound.reach(from: at) - at
-            let short = at < now() + 2 ? 2.5 : 6.0
-            guard have >= short, at - now() < 30 else { try await Task.sleep(for: .milliseconds(150)); continue }
-            let window = sound.take(from: at, seconds: min(have, at < now() + 2 ? 5 : 10))
-            guard window.count > Int(rate) else { try await Task.sleep(for: .milliseconds(150)); continue }
-            let c = TalkTrack.cut(window, rate: rate, after: Double(window.count) / rate * 0.55)
-            let piece = Array(window[..<max(1, c)])
-            if piece.contains(where: { abs($0) > 0.01 }) {
-                let heard = try await hear(piece, rate, s); try still(); add(heard.words, offset: at, s)
-            }
-            at += Double(piece.count) / rate
-        }
-    }
-
     private func ready() { status = nil; lower(choice.dubs(spoken)) }
 
     /// The chosen language, or the one it hears spoken.
@@ -306,7 +256,7 @@ struct TalkParts {
         guard !able.isEmpty else { throw Listener.Problem.unsupported(fallback) }
         let guess = able.contains(fallback) ? fallback : able.contains(.english) ? .english : able[0]
         try await prepare(guess)
-        guard able.count > 1, !known else { return guess }
+        guard able.count > 1 else { return guess }
         let first = try await hear(x, rate, guess)
         var heard: [TalkLanguage: (words: Int, sure: Double)] = [guess: (Self.size(first), first.sure)]
         // Other languages are only fetched when the first guess hears little.
@@ -314,7 +264,8 @@ struct TalkParts {
         var others: [TalkLanguage] = []
         for l in able where l != guess {
             let installed = await parts.installed(l)
-            guard weak || (installed && l == guess.other) else { continue }
+            // Chinese and Japanese aren't downloaded on a hunch: they are used when already here, or picked by hand.
+            guard weak ? installed || l == guess.other : installed && l == guess.other else { continue }
             if (try? await prepare(l)) != nil { others.append(l) }
         }
         try Task.checkCancellation()
@@ -326,7 +277,6 @@ struct TalkParts {
         }
         return TalkTrack.likelier(heard, fallback: guess)
     }
-    @ObservationIgnored private var known = false
     private static func size(_ h: Listener.Heard) -> Int {
         let t = h.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
         let wide = t.unicodeScalars.filter { $0.value >= 0x3000 && $0.value <= 0x9fff }.count

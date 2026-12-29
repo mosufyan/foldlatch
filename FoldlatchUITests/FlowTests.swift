@@ -677,7 +677,7 @@ import XCTest
     /// Try it, on every page of the Guide, leads somewhere real: from Tools, and from the Guide inside Settings.
     func testGuideTryItEverywhere() {
         start(["-reset", "-seed"]); onboard(); loaded(30); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
-        let ids = ["add", "camera", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "voice", "cards", "edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "details", "cover", "decoy", "travel", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]
+        let ids = ["add", "camera", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "voice", "cards", "edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "player", "details", "cover", "decoy", "travel", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]
         var dead: [String] = []
         for id in ids {
             let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1)
@@ -714,7 +714,7 @@ import XCTest
     /// Opens every page of the Guide, looks at every step and follows a few to the real thing.
     func testGuide() {
         start(["-reset"]); onboard(); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"]); shot("g00-guide")
-        for id in ["add", "camera", "albums", "search", "passwords", "codes", "cards", "edit", "hide", "collage", "clip", "pdf", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "details", "cover", "decoy", "attempts", "disguise", "slow", "recovery", "backup", "siri", "help"] {
+        for id in ["add", "camera", "albums", "search", "passwords", "codes", "cards", "edit", "hide", "collage", "clip", "pdf", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "player", "details", "cover", "decoy", "attempts", "disguise", "slow", "recovery", "backup", "siri", "help"] {
             let b = app.buttons["guide-\(id)"]; for _ in 0..<12 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.descendants(matching: .any)["demo"]); app.buttons["Pause"].tap()
             for n in 0..<3 { app.buttons["Play"].tap(); app.buttons["step-\(n)"].tap(); usleep(2_350_000); app.buttons["Pause"].tap(); shot("g-\(id)-\(n)") }
             back(); wait(app.navigationBars["Guide"])
