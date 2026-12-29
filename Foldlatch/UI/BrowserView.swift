@@ -10,6 +10,7 @@ import WebKit
     var strict = true { didSet { if started, strict != oldValue { web.reload() } } }
     var stopped: (url: URL, why: [Finding])?
     var unencrypted: URL?
+    /// The quick cover has to look like any browser, so it shows no warnings of ours.
     @ObservationIgnored let guarded: Bool
     @ObservationIgnored private var trusted: Set<String> = []
     @ObservationIgnored private var plain: Set<String> = []
@@ -28,21 +29,37 @@ import WebKit
     @ObservationIgnored private var waiting: [ObjectIdentifier: (limit: Int64, done: CheckedContinuation<(URL, String)?, Never>)] = [:]
     /// A page can leave the size out, or lie about it, so what actually arrives is counted too.
     @ObservationIgnored private var counting: [ObjectIdentifier: NSKeyValueObservation] = [:]
-    /// The quick cover has to look like any browser, so it shows no warnings of ours.
     let video = PageVideo()
     var player: BrowserPlayer?
     init(guarded: Bool = true) { self.guarded = guarded; web = Self.fresh(); super.init(); attach() }
     func openPlayer() {
         guard player == nil, guarded, let s = video.state else { return }
+        let p = BrowserPlayer(video, s); p.autoplay = video.wantsPlayer; player = p
         video.wantsPlayer = false
-        let p = BrowserPlayer(video, s); player = p
+        web.endEditing(true)
+        // Edge to edge while the page shows the video.
+        let sv = web.scrollView
+        inset = (sv.contentInsetAdjustmentBehavior, sv.contentInset, web.underPageBackgroundColor, web.minimumViewportInset, web.maximumViewportInset)
+        sv.contentInsetAdjustmentBehavior = .never; sv.contentInset = .zero; web.obscuredContentInsets = .zero
+        web.isOpaque = false; web.backgroundColor = .black; sv.backgroundColor = .black
+        web.setMinimumViewportInset(.zero, maximumViewportInset: .zero); web.underPageBackgroundColor = .black
+        sv.setZoomScale(sv.minimumZoomScale, animated: false); sv.isScrollEnabled = false
+        web.allowsBackForwardNavigationGestures = false
         let w = web; Task { await p.open(in: w) }
     }
-    func closePlayer() { player?.close(); player = nil }
+    @ObservationIgnored private var inset: (UIScrollView.ContentInsetAdjustmentBehavior, UIEdgeInsets, UIColor?, UIEdgeInsets, UIEdgeInsets)?
+    func closePlayer() {
+        guard let p = player else { return }
+        p.close(); player = nil
+        if let i = inset { web.scrollView.contentInsetAdjustmentBehavior = i.0; web.scrollView.contentInset = i.1; web.underPageBackgroundColor = i.2; web.setMinimumViewportInset(i.3, maximumViewportInset: i.4) }
+        inset = nil; web.scrollView.isScrollEnabled = true
+        web.isOpaque = true; web.backgroundColor = nil; web.scrollView.backgroundColor = nil
+        web.allowsBackForwardNavigationGestures = true
+    }
     private static func fresh() -> WKWebView {
         let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent(); c.writingToolsBehavior = .none; c.upgradeKnownHostsToHTTPS = true
         c.preferences.isFraudulentWebsiteWarningEnabled = true; c.preferences.javaScriptCanOpenWindowsAutomatically = false; c.allowsAirPlayForMediaPlayback = false; c.dataDetectorTypes = []
-        // Videos play in the page and go full screen (and sideways) from the site's own button. Nothing plays until it's tapped.
+        // Videos play in the page, and the site's full-screen button opens the player's own. Nothing plays until it's tapped.
         // No picture in picture: a floating video would stay on screen after the vault locks.
         c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = .all; c.allowsPictureInPictureMediaPlayback = false; c.preferences.isElementFullscreenEnabled = true
         return WKWebView(frame: .zero, configuration: c)
@@ -130,6 +147,7 @@ import WebKit
     func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { sync() }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) { closePlayer(); video.lost(); sync() }
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) { sync() }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { closePlayer(); video.lost(); sync() }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { sync() }
     func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
         sync(); let e = e as NSError; guard e.code != NSURLErrorCancelled, stopped == nil else { return }
@@ -208,6 +226,7 @@ struct BrowserView: View {
             if b.player == nil { HStack(spacing: 14) { if wide { back; forward }; address; if wide { forget; keep } }.labelStyle(.iconOnly).padding(.horizontal).padding(.vertical, 8) }
             if let s = b.stopped { BrowserStop(title: "Don’t open this", why: s.why.map(\.text), back: b.turnBack, on: b.openAnyway) } else if let u = b.unencrypted { BrowserStop(title: "This page isn’t encrypted", why: ["\(u.host() ?? "This site") only offers a page that others on the network could read or change.", "Foldlatch’s browser opens encrypted pages only, so what you see and type can’t be watched on the way."], back: b.turnBack, on: nil) } else if b.started {
                 Web(web: b.web).id(ObjectIdentifier(b.web)).allowsHitTesting(b.player == nil).accessibilityHidden(b.player != nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(edges: b.player == nil ? [] : .all)
             } else { ScrollView { EmptyFold(title: "Browse without a trace here", message: "Nothing is kept, trackers and scam pages are blocked, and downloads go straight into your vault. Websites and your network can still see your visit.").padding(.top, 50) } }
         }.background(b.player == nil ? Color.paper : Color.black).navigationTitle("Browser").navigationBarTitleDisplayMode(.inline)
@@ -224,14 +243,19 @@ struct BrowserView: View {
             }
         }
         .overlay { if let p = b.player { BrowserPlayerView(p: p) { b.closePlayer() } } }
+        .statusBarHidden(b.player != nil)
         .onChange(of: b.video.wantsPlayer) { _, w in if w { b.openPlayer() } }
+        .onChange(of: b.stopped != nil || b.unencrypted != nil) { _, halt in if halt { b.closePlayer() } }
         .onChange(of: b.video.state == nil) { _, gone in if gone, b.player?.inPage == true { b.closePlayer() } }
         .onChange(of: scene) { _, s in if s == .background { b.player?.pause() } }
         .onDisappear { b.closePlayer() }
         .sheet(isPresented: $shield) { BrowserShield(b: b) }
         .onAppear {
             #if DEBUG
-            if TestSupport.wantsBrowserFilm, !b.started { Task { if let html = await TestSupport.browserPage() { b.show(test: html) } } }
+            if TestSupport.wantsBrowserFilm, !b.started {
+                if let live = TestSupport.liveSite { b.address = live; b.go() }
+                else { Task { if let html = await TestSupport.browserPage() { b.show(test: html) } } }
+            }
             #endif
             if let start, !b.started { b.address = start.absoluteString; b.go() }; b.save = { u, n in Task { defer { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }; do { try await store.add(.init(file: u, name: n), to: try store.webAlbum()); saved += 1; Haptic.crease() } catch { b.message = error.localizedDescription } } } }
         .overlay(alignment: .bottom) { if saved > 0 { Label("\(saved) saved to your vault", systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(12).glassEffect().padding().task(id: saved) { try? await Task.sleep(for: .seconds(2.5)); if !Task.isCancelled { saved = 0 } } } }

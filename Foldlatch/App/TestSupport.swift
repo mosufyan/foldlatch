@@ -11,11 +11,24 @@ import UIKit
     nonisolated static let filmDemo = ProcessInfo.processInfo.arguments.contains("-filmdemo")
     static let wantsBrowserFilm = ProcessInfo.processInfo.arguments.contains("-browserfilm")
     static var browserFilm: URL?
+    /// Keeps the test video in the page, as streams are.
+    static var browserInPage: Bool { args.contains("-browserpage") }
+    static var liveSite: String? { args.first { $0.hasPrefix("-livesite=") }.map { String($0.dropFirst(10)) } }
+    /// Stands in for speech and translation, which the simulator doesn't have. "-talkfails" makes it fail.
+    static var browserTalk: TalkParts {
+        var t = TalkParts()
+        t.can = { _ in true }; t.installed = { _ in true }; t.prepare = { _ in }; t.hasVoice = { _ in true }
+        t.hear = { x, r, l in Listener.Heard(words: l == .english ? [(text: "Welcome to Foldlatch.", at: 0.2, length: min(3, Double(x.count) / r))] : [], sure: 0.9) }
+        let fails = args.contains("-talkfails")
+        t.translate = { _, l in if fails { throw URLError(.notConnectedToInternet) }; return l == .hindi ? "फोल्डलैच में आपका स्वागत है।" : "Welcome to Foldlatch." }
+        if fails { t.prepare = { _ in throw URLError(.notConnectedToInternet) } }
+        return t
+    }
     /// A page with one video on it, for the player's walkthrough.
     static func browserPage() async -> String? {
-        guard let u = try? await film(320, 180, seconds: 12), let d = try? Data(contentsOf: u) else { return nil }
+        guard let u = try? await film(320, 180, seconds: 40), let d = try? Data(contentsOf: u) else { return nil }
         browserFilm = u
-        return "<meta name=viewport content='width=device-width'><title>Film</title><video id=v playsinline controls style='width:100%' src='data:video/quicktime;base64,\(d.base64EncodedString())'></video><button id=go style='font-size:28px' onclick='v.play()'>Start film</button>"
+        return "<meta name=viewport content='width=device-width'><title>Film</title><body style='background:#eee'><header style='position:fixed;top:0;left:0;right:0;height:40px;background:red;z-index:9999'>Site header</header><main style='margin-top:60px;transform:translateZ(0);overflow:hidden'><video id=v playsinline controls style='width:100%' src='data:video/quicktime;base64,\(d.base64EncodedString())'></video></main><button id=go style='font-size:28px' onclick='v.play()'>Start film</button></body>"
     }
     static func model() -> AppModel? {
         guard args.contains("-uitest") else { return nil }

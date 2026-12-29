@@ -6,14 +6,17 @@ enum Listener {
     typealias Words = [(text: String, at: Double, length: Double)]
     struct Heard: Sendable { var words: [(text: String, at: Double, length: Double)]; var sure: Double }
     enum Problem: LocalizedError {
-        case unsupported(TalkLanguage), silent, unheard, noTranslation(TalkLanguage), noVoice(TalkLanguage)
+        case unsupported(TalkLanguage), silent, unheard, noTranslation(TalkLanguage), noVoice(TalkLanguage), broken
+        /// Whether trying again could help.
+        var passes: Bool { switch self { case .noTranslation, .broken: true; default: false } }
         var errorDescription: String? {
             switch self {
             case .unsupported(let l): "This iPhone can’t recognise \(l.plain) speech on its own, so this video can’t be translated."
             case .silent: "This video has no sound to translate."
-            case .unheard: "This site doesn’t let Foldlatch hear the video’s sound, so it can’t be translated."
+            case .unheard: "Foldlatch couldn’t reach this video’s sound. Protected videos and some players keep it to themselves."
             case .noTranslation(let l): "\(l.plain) translation isn’t ready on this iPhone. Allow its download when asked, or check that iOS is up to date."
             case .noVoice(let l): "The \(l.plain) voice isn’t on this iPhone. You can add it in Settings, Accessibility, Read & Speak."
+            case .broken: "Translation stopped working. Try again."
             }
         }
     }
@@ -37,7 +40,11 @@ enum Listener {
 
     /// Everything said in one stretch of sound, timed from its beginning.
     static func hear(_ s: [Float], rate: Double, in l: TalkLanguage) async throws -> Heard {
-        guard let m = await module(l), let f = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [m]) else { throw Problem.unsupported(l) }
+        guard rate.isFinite, rate >= 4_000, rate <= 192_000 else { throw Problem.broken }
+        if s.isEmpty { return Heard(words: [], sure: 0) }
+        guard let m = await module(l) else { throw Problem.unsupported(l) }
+        let best = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [m])
+        guard let f = best ?? AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true) else { throw Problem.broken }
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         let analyzer = SpeechAnalyzer(modules: [m])
         let gather = Task { () -> Heard in
@@ -55,6 +62,7 @@ enum Listener {
             return Heard(words: words, sure: sure.isEmpty ? (words.isEmpty ? 0 : 0.5) : sure.reduce(0, +) / Double(sure.count))
         }
         return try await withTaskCancellationHandler {
+          do {
             try await analyzer.start(inputSequence: stream)
             let chunk = Int(rate)
             var k = 0, frames: Int64 = 0
@@ -67,6 +75,7 @@ enum Listener {
             input.finish()
             try await analyzer.finalizeAndFinishThroughEndOfInput()
             return try await gather.value
+          } catch { input.finish(); gather.cancel(); await analyzer.cancelAndFinishNow(); throw error }
         } onCancel: { input.finish(); gather.cancel(); Task { await analyzer.cancelAndFinishNow() } }
     }
 
@@ -127,7 +136,7 @@ final class SoundAhead: @unchecked Sendable {
     func next(_ seconds: Double) -> [Float] {
         let want = Int(seconds * Self.rate)
         var got = rest; rest = []
-        while got.count < want, let b = out.copyNextSampleBuffer() {
+        while got.count < want, reader.status == .reading, let b = out.copyNextSampleBuffer() {
             guard let d = CMSampleBufferGetDataBuffer(b) else { continue }
             let n = CMBlockBufferGetDataLength(d) / 4; guard n > 0 else { continue }
             var part = [Float](repeating: 0, count: n)
@@ -138,5 +147,8 @@ final class SoundAhead: @unchecked Sendable {
         at += Double(got.count) / Self.rate
         return got
     }
-    func stop() { reader.cancelReading() }
+    /// Only once no read is under way.
+    func stop() { if reader.status == .reading { reader.cancelReading() } }
+    var broke: Bool { reader.status == .failed }
+    deinit { if reader.status == .reading { reader.cancelReading() } }
 }

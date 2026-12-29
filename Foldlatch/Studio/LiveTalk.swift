@@ -2,15 +2,17 @@ import Foundation
 
 /// A language the browser's player can speak or subtitle. Both work on this phone.
 enum TalkLanguage: String, CaseIterable, Identifiable, Sendable {
-    case hindi = "hi", english = "en"
+    case hindi = "hi", english = "en", chinese = "zh", japanese = "ja"
     var id: String { rawValue }
-    var name: String { self == .hindi ? "हिन्दी · Hindi" : "English" }
-    var short: String { self == .hindi ? "हिन्दी" : "English" }
-    var plain: String { self == .hindi ? "Hindi" : "English" }
-    var locale: Locale { Locale(identifier: self == .hindi ? "hi-IN" : "en-US") }
-    var voice: String { self == .hindi ? "hi-IN" : "en-US" }
-    var language: Locale.Language { Locale.Language(identifier: rawValue) }
-    var other: TalkLanguage { self == .hindi ? .english : .hindi }
+    /// Languages the player speaks and subtitles. All of them can be listened to.
+    static let outputs: [TalkLanguage] = [.hindi, .english]
+    var name: String { switch self { case .hindi: "हिन्दी · Hindi"; case .english: "English"; case .chinese: "中文 · Chinese"; case .japanese: "日本語 · Japanese" } }
+    var short: String { switch self { case .hindi: "हिन्दी"; case .english: "English"; case .chinese: "中文"; case .japanese: "日本語" } }
+    var plain: String { switch self { case .hindi: "Hindi"; case .english: "English"; case .chinese: "Chinese"; case .japanese: "Japanese" } }
+    var locale: Locale { Locale(identifier: voice) }
+    var voice: String { switch self { case .hindi: "hi-IN"; case .english: "en-US"; case .chinese: "zh-CN"; case .japanese: "ja-JP" } }
+    var language: Locale.Language { Locale.Language(identifier: self == .chinese ? "zh-Hans" : rawValue) }
+    var other: TalkLanguage { self == .english ? .hindi : .english }
     /// "en-GB" or "hi" as a page writes it.
     static func from(_ tag: String?) -> TalkLanguage? { tag?.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.flatMap { TalkLanguage(rawValue: String($0)) } }
 }
@@ -48,9 +50,11 @@ struct TalkTrack: Sendable {
     mutating func add(_ l: TalkLine, now: Double) {
         var l = l
         if live { let span = min(max(l.end - l.start, 1.5), 6); l.start = max(now, lines.last.map { min($0.end, now + 2) } ?? now); l.end = l.start + span }
+        for gone in lines where gone.end < now - 30 { said.remove(gone.id) }
         lines.removeAll { $0.end < now - 30 }
         lines.append(l); lines.sort { $0.start < $1.start }
     }
+    mutating func forget(before t: Double) { lines.removeAll { $0.end < t } }
     mutating func update(_ id: UUID, _ l: TalkLanguage, _ text: String) { if let k = lines.firstIndex(where: { $0.id == id }) { lines[k].into[l] = text } }
     func subtitle(at now: Double, in l: TalkLanguage) -> String? {
         lines.last { $0.start <= now && now < $0.end + (live ? 0.8 : 0.4) && $0.text(in: l) != nil }?.text(in: l)
@@ -77,9 +81,14 @@ struct TalkTrack: Sendable {
             if !now.isEmpty, now.count >= 14 || w.at + w.length - from > 5 || w.at - last > 0.9 { close() }
             if now.isEmpty { from = w.at }
             now.append(w.text); last = w.at + w.length
-            if let e = w.text.trimmingCharacters(in: .whitespaces).last, ".?!।".contains(e) { close() }
+            if let e = w.text.trimmingCharacters(in: .whitespaces).last, ".?!।。？！…".contains(e) { close() }
         }
         close(); return out
+    }
+    /// A page's caption as plain words on one line.
+    static func plainCaption(_ s: String) -> String {
+        s.replacingOccurrences(of: "<[^>]*>", with: "", options: .regularExpression)
+            .components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
     }
     /// How fast to speak so a phrase fits its stretch of the video.
     static func pace(_ text: String, within seconds: Double, base: Float) -> Float {

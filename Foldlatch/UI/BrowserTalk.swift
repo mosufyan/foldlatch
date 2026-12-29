@@ -2,13 +2,29 @@ import AVFoundation
 import Foundation
 import Translation
 
+/// What the player listens, translates and speaks with. The phone's own, unless a test stands in.
+struct TalkParts {
+    var can: (TalkLanguage) async -> Bool = Listener.can
+    var installed: (TalkLanguage) async -> Bool = Listener.installed
+    var prepare: (TalkLanguage) async throws -> Void = Listener.prepare
+    var hear: @Sendable ([Float], Double, TalkLanguage) async throws -> Listener.Heard = { try await Listener.hear($0, rate: $1, in: $2) }
+    var hasVoice: (TalkLanguage) -> Bool = { AVSpeechSynthesisVoice(language: $0.voice) != nil }
+    /// A fixed translator in place of Apple's.
+    var translate: ((String, TalkLanguage) async throws -> String)?
+}
+
 /// Spoken audio and subtitles in another language, for the browser's player.
 /// Everything is worked out on this phone and forgotten when the player closes.
 @MainActor @Observable final class BrowserTalk {
-    var choice = TalkChoice() { didSet { if choice != oldValue { changed(from: oldValue) } } }
+    var choice = TalkChoice() { didSet { if choice != oldValue, !quiet { changed(from: oldValue) } } }
     private(set) var spoken: TalkLanguage?
     private(set) var subtitle: String?
     private(set) var status: String?
+    /// Set when translation stopped and the original sound is back.
+    private(set) var problem: String?
+    private(set) var canRetry = false
+    /// Languages this iPhone can recognise. Nil until looked up.
+    private(set) var hearable: Set<TalkLanguage>?
     /// Asks iOS for a translation language that isn't on the phone yet.
     var asking: TranslationSession.Configuration?
 
@@ -18,27 +34,45 @@ import Translation
     @ObservationIgnored weak var page: PageVideo?
     @ObservationIgnored var hint = ""
     @ObservationIgnored var hush = false { didSet { if hush { voice.stopSpeaking(at: .immediate) } } }
+    @ObservationIgnored let parts: TalkParts
 
     @ObservationIgnored private var track = TalkTrack()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var round = 0
+    @ObservationIgnored private var quiet = false
+    @ObservationIgnored private var last = TalkChoice()
+    @ObservationIgnored private var missed = 0
     @ObservationIgnored private let voice = AVSpeechSynthesizer()
+    @ObservationIgnored private var voices: [TalkLanguage: AVSpeechSynthesisVoice] = [:]
+    @ObservationIgnored private var saying: TalkLine?
     @ObservationIgnored private var sessions: [TalkLanguage: TranslationSession] = [:]
+    @ObservationIgnored private var via: [TalkLanguage: TranslationSession] = [:]
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var waiting: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var live: [Float] = []
-    @ObservationIgnored private var liveAt = 0.0
     @ObservationIgnored private var liveRate = 16_000.0
     @ObservationIgnored private var loudest: Float = 0
+    @ObservationIgnored private var fade: Task<Void, Never>?
+
+    init(_ parts: TalkParts = TalkParts()) { self.parts = parts }
+
+    /// Looks up which languages this iPhone can recognise on its own.
+    func lookUp() async {
+        guard hearable == nil else { return }
+        var able: Set<TalkLanguage> = []
+        for l in TalkLanguage.allCases where await parts.can(l) { able.insert(l) }
+        hearable = able
+    }
 
     private func changed(from old: TalkChoice) {
-        if old.audio != choice.audio { voice.stopSpeaking(at: .immediate) }
+        problem = nil; canRetry = false; fade?.cancel()
+        if old.audio != choice.audio { voice.stopSpeaking(at: .immediate); saying = nil }
         if choice.subtitles == nil { subtitle = nil }
         guard choice.on else { stop(); return }
         if !old.on || old.spoken != choice.spoken || work == nil { start(again: old.spoken == choice.spoken); return }
         // Same speech, perhaps another language to put it in.
         let r = round
-        lower(choice.dubs(spoken))
+        if !choice.dubs(spoken) { lower(false) }
         enqueue { [weak self] in
             guard let self, r == self.round, let s = self.spoken else { return }
             do { try await self.openTargets(from: s) } catch { if r == self.round { self.fail(error) }; return }
@@ -49,22 +83,30 @@ import Translation
         }
     }
 
+    func retry() {
+        guard canRetry else { return }
+        problem = nil; canRetry = false; choice = last
+    }
+    func dismiss() { fade?.cancel(); problem = nil; canRetry = false }
+
     /// The video jumped to another moment.
     func jumped() {
-        voice.stopSpeaking(at: .immediate)
-        guard choice.on else { return }
-        if track.live { track.clear(); live = []; return }
-        if film != nil { start() }
+        voice.stopSpeaking(at: .immediate); saying = nil
+        guard choice.on, work != nil else { return }
+        if film != nil || page?.listeningToStream == true { start() } else { track.clear(); live = [] }
     }
 
     func stop() {
         round += 1; work?.cancel(); work = nil; queue?.cancel(); queue = nil
-        voice.stopSpeaking(at: .immediate); track.clear(); subtitle = nil; status = nil; spoken = nil
-        sessions.values.forEach { $0.cancel() }; sessions = [:]; live = []; loudest = 0
+        voice.stopSpeaking(at: .immediate); saying = nil; track.clear(); subtitle = nil; status = nil; spoken = nil; missed = 0
+        sessions.values.forEach { $0.cancel() }; sessions = [:]; via.values.forEach { $0.cancel() }; via = [:]; live = []; loudest = 0
         waiting?.resume(returning: false); waiting = nil; asking = nil
-        page?.heard = nil; page?.cue = nil; if film == nil { page?.send("hush") }
+        if film == nil, page?.heard != nil || page?.cue != nil || listening { page?.send("hush") }
+        page?.heard = nil; page?.cue = nil; listening = false; known = false
+        page?.listeningToStream = false; page?.stream.clear()
         lower(false)
     }
+    @ObservationIgnored private var listening = false
 
     private func start(again: Bool = true) {
         let keep = again ? spoken : nil
@@ -75,76 +117,132 @@ import Translation
             do { try await self?.run(r) } catch is CancellationError {} catch { if self?.round == r { self?.fail(error) } }
         }
     }
+    /// Back to the original sound, with the reason shown.
     private func fail(_ e: Error) {
-        let why = e is Listener.Problem ? e.localizedDescription : "Translation couldn’t start. Check your connection for the one-time language download and try again."
-        stop(); status = why
+        let known = e as? Listener.Problem
+        let why = known?.localizedDescription ?? "Translation couldn’t start. Check your connection for the one-time language download, then try again."
+        last = choice
+        stop()
+        quiet = true; choice.audio = nil; choice.subtitles = nil; quiet = false
+        problem = why; canRetry = known?.passes ?? true
+        fade?.cancel()
+        if !canRetry { fade = Task { [weak self] in try? await Task.sleep(for: .seconds(12)); if !Task.isCancelled { self?.problem = nil } } }
     }
+
+    private func hear(_ x: [Float], _ rate: Double, _ l: TalkLanguage) async throws -> Listener.Heard {
+        let f = parts.hear
+        let job = Task.detached(priority: .userInitiated) { try await f(x, rate, l) }
+        return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+    }
+    private func read(_ sound: SoundAhead, _ seconds: Double) async throws -> [Float] {
+        // Waiting on a network read gets a queue of its own, so it never holds up Swift's threads.
+        let x: [Float] = await withCheckedContinuation { c in Self.reading.async { c.resume(returning: sound.next(seconds)) } }
+        if x.isEmpty, sound.broke { throw Listener.Problem.broken }
+        return x
+    }
+    private static let reading = DispatchQueue(label: "browser.talk.sound", qos: .userInitiated)
 
     private func run(_ r: Int) async throws {
         func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
         let fallback = TalkLanguage.from(hint) ?? choice.targets.first?.other ?? .english
         if let film {
             track.live = false
-            let from = now(), sound = try await SoundAhead(film(), from: from)
+            let rate = SoundAhead.rate, from = now(), sound = try await SoundAhead(film(), from: from)
             defer { sound.stop() }
-            var held = await Task.detached { sound.next(6) }.value
+            var held = try await read(sound, 5)
             try still(); guard !held.isEmpty else { throw Listener.Problem.silent }
-            let s = try await language(held, rate: SoundAhead.rate, fallback: fallback); try still()
+            let s = try await language(held, rate: rate, fallback: fallback); try still()
             spoken = s; try await openTargets(from: s); try still()
             ready()
-            var at = from
+            var at = from, window = 6.0
             while !held.isEmpty {
                 try still()
-                while at - now() > 25 { try await Task.sleep(for: .milliseconds(300)) }
-                let c = held.count >= Int(4 * SoundAhead.rate) ? TalkTrack.cut(held, rate: SoundAhead.rate, after: Double(held.count) / SoundAhead.rate * 0.6) : held.count
+                while at - now() > 30 { try await Task.sleep(for: .milliseconds(300)); try still() }
+                let c = held.count >= Int(3 * rate) ? TalkTrack.cut(held, rate: rate, after: Double(held.count) / rate * 0.55) : held.count
                 let piece = Array(held[..<c]), left = Array(held[c...])
-                let heard = try await Task.detached { try await Listener.hear(piece, rate: SoundAhead.rate, in: s) }.value
+                let heard = try await hear(piece, rate, s)
                 try still(); add(heard.words, offset: at, s)
-                at += Double(c) / SoundAhead.rate
-                held = left + (await Task.detached { sound.next(7) }.value)
-                if held.count == left.count, !left.isEmpty {
-                    let tail = try await Task.detached { try await Listener.hear(left, rate: SoundAhead.rate, in: s) }.value
-                    try still(); add(tail.words, offset: at, s); return
+                at += Double(c) / rate
+                // Once ahead, longer stretches hear whole sentences.
+                window = min(12, window + 2)
+                let more = try await read(sound, window)
+                try still()
+                held = left + more
+                if more.isEmpty {
+                    if !left.isEmpty { let tail = try await hear(left, rate, s); try still(); add(tail.words, offset: at, s) }
+                    return
                 }
-                // Fallen behind: catch up with the picture.
-                if at < now() - 3, work != nil { start(); return }
+                // Fallen behind: skip on to just after the picture.
+                let behind = now() + 1 - at
+                if behind > 3 {
+                    track.forget(before: now())
+                    var skip = behind
+                    let take = min(held.count, Int(skip * rate)); held.removeFirst(take); at += Double(take) / rate; skip -= Double(take) / rate
+                    while skip > 0 {
+                        let x = try await read(sound, min(skip, 10)); try still()
+                        guard !x.isEmpty else { return }
+                        at += Double(x.count) / rate; skip -= Double(x.count) / rate
+                    }
+                    held += try await read(sound, 5); try still()
+                    window = 5
+                }
             }
             return
         }
         guard let page else { throw Listener.Problem.unheard }
         track.live = true
+        await page.settled(); try still()
+        listening = true
+        page.stream.clear(); page.listeningToStream = true
+        page.heard = { [weak self] x, rate, _ in
+            guard let self, r == self.round else { return }
+            if rate != self.liveRate { self.live = [] }
+            self.liveRate = rate; self.live.append(contentsOf: x)
+            self.loudest = max(self.loudest, x.reduce(0) { max($0, abs($1)) })
+            if self.live.count > Int(rate * 10) { self.live.removeFirst(self.live.count - Int(rate * 5)) }
+        }
         var kind = await page.call("hear") as? String ?? ""
         try still()
-        if kind == "pcm" {
-            track.live = true
-            page.heard = { [weak self] x, rate, t in
-                guard let self, r == self.round else { return }
-                if self.live.isEmpty { self.liveAt = t }
-                self.liveRate = rate; self.live.append(contentsOf: x)
-                self.loudest = max(self.loudest, x.reduce(0) { max($0, abs($1)) })
-                if self.live.count > Int(rate * 12) { self.live.removeFirst(self.live.count - Int(rate * 6)) }
+        if kind == "stream" {
+            page.heard = nil; track.live = false
+            let sound = page.stream
+            let decoding = Task.detached(priority: .utility) { [weak self] in
+                while !Task.isCancelled {
+                    guard let t = await self?.now() else { return }
+                    await sound.decode(around: t)
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
             }
+            defer { decoding.cancel() }
+            let told = TalkLanguage.from(await page.call("tongue") as? String); try still()
+            known = told != nil
+            try await streamed(sound, fallback: told ?? fallback, r)
+            return
+        }
+        page.listeningToStream = false
+        if kind == "pcm" {
+            status = "Listening to the video"
             // Some sites hand out silence. Give it a moment while playing.
             var waited = 0
             while waited < 60, Double(live.count) < liveRate * 2.5 || loudest == 0 {
                 try await Task.sleep(for: .milliseconds(100)); try still()
                 if page.state?.playing == true { waited += 1 }
             }
-            try still()
             if loudest == 0 { page.heard = nil; live = []; kind = await page.call("words") as? String ?? "" }
-        }
+        } else { page.heard = nil }
         try still()
         if kind == "cues" {
             track.live = false
-            let s = choice.spoken ?? fallback
+            let tag = await page.call("tongue") as? String; try still()
+            let s = choice.spoken ?? TalkLanguage.from(tag) ?? fallback
             spoken = s; try await openTargets(from: s); try still(); ready()
-            page.cue = { [weak self] a, b, text, tag in
+            page.cue = { [weak self] a, b, text, _ in
                 guard let self, r == self.round else { return }
-                let clean = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression).replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-                guard !clean.isEmpty else { return }
-                if let t = TalkLanguage.from(tag), t != s, self.choice.spoken == nil { self.hint = tag; self.spoken = t; self.start(); return }
+                let clean = TalkTrack.plainCaption(text)
+                guard !clean.isEmpty, b > self.now() else { return }
                 self.line(TalkLine(start: a, end: max(b, a + 1), spoken: s, text: clean), s)
             }
+            page.send("listen")
             while true { try await Task.sleep(for: .seconds(3600)) }
         }
         guard kind == "pcm" else { throw Listener.Problem.unheard }
@@ -152,15 +250,49 @@ import Translation
         let s = try await language(sample, rate: rate, fallback: fallback); try still()
         spoken = s; try await openTargets(from: s); try still(); ready()
         while true {
-            try await Task.sleep(for: .milliseconds(150)); try still()
+            try await Task.sleep(for: .milliseconds(100)); try still()
             let span = Double(live.count) / rate
             // Speak on a pause, or at about three seconds, whichever comes first.
-            let tail = live.suffix(Int(rate * 0.3)), quiet = !tail.isEmpty && tail.reduce(0) { max($0, abs($1)) } < 0.03
-            guard span >= 3.2 || (span >= 1.2 && quiet) else { continue }
-            let c = quiet ? live.count : TalkTrack.cut(live, rate: rate, after: 1.8)
+            let tail = live.suffix(Int(rate * 0.3)), calm = !tail.isEmpty && tail.reduce(0) { max($0, abs($1)) } < max(0.02, loudest * 0.08)
+            guard span >= 3.2 || (span >= 1.2 && calm) else { continue }
+            let c = calm ? live.count : TalkTrack.cut(live, rate: rate, after: 1.8)
             let piece = Array(live[..<c]); live.removeFirst(c)
-            let heard = try await Task.detached { try await Listener.hear(piece, rate: rate, in: s) }.value
+            if piece.allSatisfy({ abs($0) < 0.01 }) { continue }
+            let heard = try await hear(piece, rate, s)
             try still(); add(heard.words, offset: 0, s)
+        }
+    }
+
+    /// A streamed video's sound, heard as far ahead as the page has loaded it.
+    private func streamed(_ sound: StreamSound, fallback: TalkLanguage, _ r: Int) async throws {
+        func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
+        let rate = SoundAhead.rate
+        var waited = 0
+        while sound.reach(from: now()) - now() < 2 {
+            try await Task.sleep(for: .milliseconds(100)); try still()
+            waited += 1; if waited > 80 { throw Listener.Problem.unheard }
+        }
+        let sample = sound.take(from: now(), seconds: min(8, sound.reach(from: now()) - now()))
+        let s = try await language(sample, rate: rate, fallback: fallback); try still()
+        spoken = s; try await openTargets(from: s); try still(); ready()
+        var at = now(), length = page?.state?.length ?? 0
+        while true {
+            try still()
+            // Another video on the same page, such as an advert ending.
+            if let l = page?.state?.length, length > 0, l > 0, abs(l - length) > 1 { track.clear(); at = now(); sound.forgetDecoded() }
+            length = page?.state?.length ?? length
+            if at < now() - 2 { at = now() }
+            let have = sound.reach(from: at) - at
+            let short = at < now() + 2 ? 2.5 : 6.0
+            guard have >= short, at - now() < 30 else { try await Task.sleep(for: .milliseconds(150)); continue }
+            let window = sound.take(from: at, seconds: min(have, at < now() + 2 ? 5 : 10))
+            guard window.count > Int(rate) else { try await Task.sleep(for: .milliseconds(150)); continue }
+            let c = TalkTrack.cut(window, rate: rate, after: Double(window.count) / rate * 0.55)
+            let piece = Array(window[..<max(1, c)])
+            if piece.contains(where: { abs($0) > 0.01 }) {
+                let heard = try await hear(piece, rate, s); try still(); add(heard.words, offset: at, s)
+            }
+            at += Double(piece.count) / rate
         }
     }
 
@@ -169,44 +301,78 @@ import Translation
     /// The chosen language, or the one it hears spoken.
     private func language(_ x: [Float], rate: Double, fallback: TalkLanguage) async throws -> TalkLanguage {
         if let s = spoken { try await prepare(s); return s }
-        var able: [TalkLanguage] = []
-        for l in TalkLanguage.allCases where await Listener.can(l) { able.append(l) }
+        await lookUp()
+        let able = TalkLanguage.allCases.filter { hearable?.contains($0) == true }
         guard !able.isEmpty else { throw Listener.Problem.unsupported(fallback) }
-        var guess = able.contains(fallback) ? fallback : able[0]
+        let guess = able.contains(fallback) ? fallback : able.contains(.english) ? .english : able[0]
         try await prepare(guess)
-        // The other language is only downloaded when the first guess hears little.
-        if able.count > 1 {
-            let other = guess.other
-            let first = try await Task.detached { [guess] in try await Listener.hear(x, rate: rate, in: guess) }.value
-            let count = first.words.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.count
-            let installed = await Listener.installed(other)
-            if installed || first.sure < 0.6 || count < 3 {
-                if (try? await prepare(other)) != nil { guess = await Listener.guess(x, rate: rate, among: able, fallback: guess) }
-            }
+        guard able.count > 1, !known else { return guess }
+        let first = try await hear(x, rate, guess)
+        var heard: [TalkLanguage: (words: Int, sure: Double)] = [guess: (Self.size(first), first.sure)]
+        // Other languages are only fetched when the first guess hears little.
+        let weak = first.sure < 0.7 || Self.size(first) < 4
+        var others: [TalkLanguage] = []
+        for l in able where l != guess {
+            let installed = await parts.installed(l)
+            guard weak || (installed && l == guess.other) else { continue }
+            if (try? await prepare(l)) != nil { others.append(l) }
         }
-        return guess
+        try Task.checkCancellation()
+        status = "Finding the language spoken"
+        let f = parts.hear
+        await withTaskGroup(of: (TalkLanguage, Listener.Heard?).self) { g in
+            for l in others { g.addTask { (l, try? await f(x, rate, l)) } }
+            for await (l, h) in g { if let h { heard[l] = (Self.size(h), h.sure) } }
+        }
+        return TalkTrack.likelier(heard, fallback: guess)
+    }
+    @ObservationIgnored private var known = false
+    private static func size(_ h: Listener.Heard) -> Int {
+        let t = h.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        let wide = t.unicodeScalars.filter { $0.value >= 0x3000 && $0.value <= 0x9fff }.count
+        return t.split(separator: " ").count + wide / 2
     }
     private func prepare(_ l: TalkLanguage) async throws {
-        if await !Listener.installed(l) { status = "Downloading \(l.plain) speech, once" }
-        try await Listener.prepare(l)
+        guard await parts.can(l) else { throw Listener.Problem.unsupported(l) }
+        if await !parts.installed(l) { status = "Downloading \(l.plain) speech, once" }
+        try await parts.prepare(l)
     }
 
     private func openTargets(from s: TalkLanguage) async throws {
-        for l in choice.targets where l != s {
-            if l == choice.audio, AVSpeechSynthesisVoice(language: l.voice) == nil { throw Listener.Problem.noVoice(l) }
-            if sessions[l] != nil { continue }
-            let a: LanguageAvailability = if #available(iOS 26.4, *) { LanguageAvailability(preferredStrategy: .lowLatency) } else { LanguageAvailability() }
-            switch await a.status(from: s.language, to: l.language) {
-            case .installed: break
-            case .supported:
-                status = "Getting \(l.plain) translation"
-                guard await download(s, l) else { throw Listener.Problem.noTranslation(l) }
-            default: throw Listener.Problem.noTranslation(l)
+        let r = round
+        for l in TalkLanguage.allCases where choice.targets.contains(l) && l != s {
+            if l == choice.audio, !parts.hasVoice(l) { throw Listener.Problem.noVoice(l) }
+            if sessions[l] != nil || parts.translate != nil { continue }
+            // Where a pair isn't offered directly, the way goes through English.
+            if await Self.state(s, l) == .unsupported, s != .english, l != .english {
+                let one = try await session(s, .english, r), two = try await session(.english, l, r)
+                sessions[l] = one; via[l] = two
+            } else {
+                sessions[l] = try await session(s, l, r)
             }
-            let t: TranslationSession = if #available(iOS 26.4, *) { TranslationSession(installedSource: s.language, target: l.language, preferredStrategy: .lowLatency) } else { TranslationSession(installedSource: s.language, target: l.language) }
-            try? await t.prepareTranslation()
-            sessions[l] = t; status = nil
+            status = nil
         }
+    }
+    private static func state(_ s: TalkLanguage, _ l: TalkLanguage) async -> LanguageAvailability.Status {
+        let a: LanguageAvailability = if #available(iOS 26.4, *) { LanguageAvailability(preferredStrategy: .lowLatency) } else { LanguageAvailability() }
+        return await a.status(from: s.language, to: l.language)
+    }
+    private func session(_ s: TalkLanguage, _ l: TalkLanguage, _ r: Int) async throws -> TranslationSession {
+        let state = await Self.state(s, l)
+        guard r == round else { throw CancellationError() }
+        switch state {
+        case .installed: break
+        case .supported:
+            status = "Getting \(l.plain) translation"
+            let ok = await download(s, l)
+            guard r == round else { throw CancellationError() }
+            guard ok else { throw Listener.Problem.noTranslation(l) }
+        default: throw Listener.Problem.noTranslation(l)
+        }
+        let t: TranslationSession = if #available(iOS 26.4, *) { TranslationSession(installedSource: s.language, target: l.language, preferredStrategy: .lowLatency) } else { TranslationSession(installedSource: s.language, target: l.language) }
+        try? await t.prepareTranslation()
+        guard r == round else { t.cancel(); throw CancellationError() }
+        return t
     }
     private func download(_ s: TalkLanguage, _ l: TalkLanguage) async -> Bool {
         waiting?.resume(returning: false); waiting = nil
@@ -217,6 +383,12 @@ import Translation
     }
     func downloaded(_ ok: Bool) { waiting?.resume(returning: ok); waiting = nil; asking = nil }
 
+    private func translate(_ text: String, into l: TalkLanguage) async -> String? {
+        if let f = parts.translate { return try? await f(text, l) }
+        guard let one = try? await sessions[l]?.translate(text).targetText else { return nil }
+        guard let two = via[l] else { return one }
+        return try? await two.translate(one).targetText
+    }
     private func add(_ words: Listener.Words, offset: Double, _ s: TalkLanguage) {
         for p in TalkTrack.phrases(words) { line(TalkLine(start: p.start + offset, end: p.end + offset, spoken: s, text: p.text), s) }
     }
@@ -224,16 +396,21 @@ import Translation
         let r = round
         enqueue { [weak self] in
             guard let self, r == self.round else { return }
+            // Already past by the time its turn comes.
+            if !self.track.live, l.end < self.now() { return }
             var l = l
-            for t in self.choice.targets where t != s { if let x = try? await self.sessions[t]?.translate(l.text).targetText { l.into[t] = x } }
+            for t in self.choice.targets where t != s {
+                if let x = await self.translate(l.text, into: t) { l.into[t] = x; self.missed = 0 } else { self.missed += 1 }
+            }
             guard r == self.round else { return }
+            if self.missed >= 5 { self.fail(Listener.Problem.broken); return }
             self.track.add(l, now: self.now())
         }
     }
     private func fill(_ l: TalkLine, _ s: TalkLanguage) async {
         let r = round
         for t in choice.targets where t != s && l.into[t] == nil {
-            if let x = try? await sessions[t]?.translate(l.text).targetText, r == round { track.update(l.id, t, x) }
+            if let x = await translate(l.text, into: t), r == round { track.update(l.id, t, x) }
         }
     }
     /// One translation at a time, in the order spoken.
@@ -244,17 +421,27 @@ import Translation
 
     /// Ten times a second from the player.
     func tick(_ t: Double, playing: Bool, rate: Double) {
-        guard choice.on else { return }
+        guard choice.on, work != nil else { return }
         let sub = choice.subtitles.flatMap { track.subtitle(at: t, in: $0) }
         if sub != subtitle { subtitle = sub }
-        guard playing else { if voice.isSpeaking { voice.stopSpeaking(at: .immediate) }; return }
-        guard choice.dubs(spoken), let a = choice.audio, let l = track.due(at: t, in: a), let text = l.text(in: a), !hush else { return }
-        // A late line gives way to the one being said now.
+        guard playing else { if voice.isSpeaking { voice.stopSpeaking(at: .immediate); saying = nil }; return }
+        guard choice.dubs(spoken), let a = choice.audio, !hush else { return }
+        // The line before is given its own time to finish; past that the voice moves on.
+        if voice.isSpeaking, let p = saying, t < p.end + 0.4 { return }
+        guard let l = track.due(at: t, in: a), let text = l.text(in: a) else { return }
         if voice.isSpeaking { voice.stopSpeaking(at: .word) }
         let u = AVSpeechUtterance(string: text)
-        u.voice = AVSpeechSynthesisVoice(language: a.voice)
-        u.rate = min(AVSpeechUtteranceMaximumSpeechRate, TalkTrack.pace(text, within: (l.end - l.start) / max(rate, 0.5), base: AVSpeechUtteranceDefaultSpeechRate))
+        if voices[a] == nil { voices[a] = Self.bestVoice(a) }
+        u.voice = voices[a]
+        u.rate = min(AVSpeechUtteranceMaximumSpeechRate, TalkTrack.pace(text, within: (l.end - max(l.start, t)) / max(rate, 0.5), base: AVSpeechUtteranceDefaultSpeechRate))
         u.preUtteranceDelay = 0; u.postUtteranceDelay = 0
-        voice.speak(u)
+        saying = l; voice.speak(u)
+    }
+
+    /// The best sounding voice the person has on this iPhone for a language.
+    static func bestVoice(_ l: TalkLanguage) -> AVSpeechSynthesisVoice? {
+        let all = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(l.rawValue) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice) }
+        let near = all.filter { $0.language == l.voice }
+        return (near.isEmpty ? all : near).max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: l.voice)
     }
 }
