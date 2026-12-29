@@ -26,7 +26,10 @@ import Translation
     @ObservationIgnored private var sessions: [TalkLanguage: TranslationSession] = [:]
     @ObservationIgnored private var queue: Task<Void, Never>?
     @ObservationIgnored private var waiting: CheckedContinuation<Bool, Never>?
-    @ObservationIgnored private var live: [Float] = [], liveAt = 0.0, liveRate = 16_000.0, loudest: Float = 0
+    @ObservationIgnored private var live: [Float] = []
+    @ObservationIgnored private var liveAt = 0.0
+    @ObservationIgnored private var liveRate = 16_000.0
+    @ObservationIgnored private var loudest: Float = 0
 
     private func changed(from old: TalkChoice) {
         if old.audio != choice.audio { voice.stopSpeaking(at: .immediate) }
