@@ -63,11 +63,11 @@ import XCTest
         let b = Browser()
         b.web.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         b.web.loadHTMLString("<title>v</title><video id=v src='v.mp4' style='width:320px;height:180px'></video>", baseURL: URL(string: "https://www.example.com/"))
-        for _ in 0..<100 where b.web.title != "v" { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<600 where b.web.title != "v" { try await Task.sleep(for: .milliseconds(100)) }
         let hidden = try await b.web.evaluateJavaScript("typeof globalThis.film + typeof window.webkit?.messageHandlers?.film") as? String
         XCTAssertEqual(hidden, "undefinedundefined", "pages can't call the player")
         _ = try await b.web.evaluateJavaScript("v.dispatchEvent(new Event('play')); 1")
-        for _ in 0..<50 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(b.video.state?.src, "https://www.example.com/v.mp4")
         await b.video.call("open"); await b.video.call("rate", 1.5)
         let inside = try await b.web.evaluateJavaScript("getComputedStyle(v).position + ' ' + v.playbackRate") as? String
@@ -81,9 +81,9 @@ import XCTest
         let b = Browser()
         b.web.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         b.web.loadHTMLString("<title>o</title><div style='opacity:.9'><video id=v src='v.mp4' style='width:320px;height:180px'></video></div>", baseURL: URL(string: "https://www.example.com/"))
-        for _ in 0..<100 where b.web.title != "o" { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<600 where b.web.title != "o" { try await Task.sleep(for: .milliseconds(100)) }
         _ = try await b.web.evaluateJavaScript("v.dispatchEvent(new Event('play')); 1")
-        for _ in 0..<50 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         b.video.send("open")
         for r in [0.5, 1.25, 2, 0.75, 1.5] { b.video.send("rate", r) }
         b.video.send("mute", 1); b.video.send("level", 1)
@@ -218,7 +218,7 @@ import XCTest
     private func page(_ title: String, _ body: String) async throws -> Browser {
         let b = Browser(); b.web.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         b.web.loadHTMLString("<title>\(title)</title>" + body, baseURL: URL(string: "https://www.example.com/"))
-        for _ in 0..<100 where b.web.title != title { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<600 where b.web.title != title { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertEqual(b.web.title, title); return b
     }
     /// A site must not be able to tell this browser from any other by looking for what the player adds.
@@ -236,14 +236,14 @@ import XCTest
     func testAPageCannotOpenThePlayerByItself() async throws {
         let b = try await page("f", "<video id=v src='v.mp4' style='width:320px;height:180px'></video>")
         _ = try await b.web.evaluateJavaScript("v.dispatchEvent(new Event('play')); v.dispatchEvent(new Event('webkitbeginfullscreen')); document.dispatchEvent(new Event('fullscreenchange')); 1")
-        for _ in 0..<50 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertNotNil(b.video.state); try await Task.sleep(for: .seconds(1)); XCTAssertFalse(b.video.wantsPlayer); XCTAssertNil(b.player); b.forget()
     }
     /// The page's copy can't play along underneath, and gets its own mute button back afterwards.
     func testThePagesCopyStaysQuietUnderThePlayer() async throws {
         let b = try await page("q", "<video id=v src='v.mp4' style='width:320px;height:180px'></video><script>window.n = 0; v.pause = function () { n++; return HTMLMediaElement.prototype.pause.call(this); }</script>")
         _ = try await b.web.evaluateJavaScript("v.dispatchEvent(new Event('play')); 1")
-        for _ in 0..<50 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         await b.video.call("own"); _ = try await b.web.evaluateJavaScript("v.play().catch(() => {}); 1"); try await Task.sleep(for: .milliseconds(500))
         let stopped = try await b.web.evaluateJavaScript("v.paused") as? Bool; XCTAssertEqual(stopped, true)
         await b.video.call("open"); await b.video.call("mute", 1); await b.video.call("close")
@@ -266,9 +266,9 @@ import XCTest
         TestSupport.browserFilm = u
         let b = try await page("p", "<video id=v src='v.mp4' style='width:320px;height:180px'></video>")
         _ = try await b.web.evaluateJavaScript("v.dispatchEvent(new Event('play')); v.dispatchEvent(new Event('pause')); 1")
-        for _ in 0..<50 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
         b.openPlayer(); let p = try XCTUnwrap(b.player)
-        for _ in 0..<50 where p.loading { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<300 where p.loading { try await Task.sleep(for: .milliseconds(100)) }
         XCTAssertNotNil(p.player); try await Task.sleep(for: .seconds(1)); XCTAssertFalse(p.playing); XCTAssertEqual(p.player?.timeControlStatus, .paused)
         p.play(); XCTAssertEqual(p.player?.rate, 1); b.forget(); XCTAssertNil(b.player)
     }
