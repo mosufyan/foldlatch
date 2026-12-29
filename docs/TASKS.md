@@ -171,5 +171,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] The spoken translation replaces only the voice: music and other sounds stay, for video files and for streams
 - [x] Picking a voice turns a muted video's sound on, and the original stays until something replaces it
 - [x] A language picked after the video has ended waits for a replay instead of showing an error
+- [x] Whole sentences are translated, with Apple's better translator, and the Hindi voice is paced from measured speeds so it isn't cut off
+- [x] Long subtitles are shown in pieces of about two lines
 - [ ] Speech and translation tried on a real iPhone (the simulator has neither)
 - [ ] Kannada and Urdu: Apple offers neither for translation. Waiting on a choice of how to add them

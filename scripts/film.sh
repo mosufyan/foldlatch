@@ -7,7 +7,7 @@ xcrun simctl status_bar "$U" override --time 9:41 --batteryState charged --batte
 rm -rf "$W/r.xcresult" "$W/raw.mov"
 xcrun simctl io "$U" recordVideo --codec h264 --force "$W/raw.mov" 2> "$W/rec.log" & R=$!
 for i in {1..60}; do grep -q "Recording started" "$W/rec.log" && break; sleep 0.1; done; python3 -c 'import time;print(time.time())' > "$W/start"
-RUN="$(/bin/ls -t build/app/Build/Products/*.xctestrun | head -1)"
+RUN="$(/bin/ls -t build/${APP:-app}/Build/Products/*.xctestrun | head -1)"
 # Pictures are enough. Xcode otherwise records the whole screen, which once filled the disk.
 sed -i "" "s/<string>screenRecording<\/string>/<string>screenshots<\/string>/" "$RUN"
 xcodebuild test-without-building -xctestrun "$RUN" -destination "platform=iOS Simulator,id=$U" -parallel-testing-enabled NO -collect-test-diagnostics never -only-testing:"FoldlatchUITests/FilmTests/$T" -resultBundlePath "$W/r.xcresult" > "$W/test.log" 2>&1

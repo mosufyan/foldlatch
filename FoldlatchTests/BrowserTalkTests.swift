@@ -23,7 +23,7 @@ import XCTest
         XCTAssertEqual(t.subtitle(at: 10.5, in: .hindi), "नमस्ते"); XCTAssertEqual(t.subtitle(at: 10.5, in: .english), "Hello")
         XCTAssertEqual(t.due(at: 10, in: .hindi)?.id, a.id); XCTAssertNil(t.due(at: 10.2, in: .hindi), "said once")
         var b = TalkLine(start: 20, end: 22, spoken: .english, text: "Bye"); b.into[.hindi] = "अलविदा"
-        t.add(b, now: 12); XCTAssertNil(t.due(at: 25, in: .hindi), "too late to say")
+        t.add(b, now: 12); XCTAssertNil(t.due(at: 25, in: .hindi), "too late to say"); XCTAssertEqual(t.room(for: a, at: 10), 3.5, accuracy: 0.01)
         t.clear(); XCTAssertTrue(t.lines.isEmpty)
     }
     func testLiveLinesAppearWhenTheyArrive() {
@@ -33,8 +33,19 @@ import XCTest
     }
     func testSpeechIsGatheredIntoPhrases() {
         let w = ["I", " will", " come", " tomorrow.", " Maybe", " later"].enumerated().map { (text: $0.element, at: Double($0.offset) * 0.4, length: 0.35) }
-        XCTAssertEqual(TalkTrack.phrases(w).map(\.text), ["I will come tomorrow.", "Maybe later"])
-        XCTAssertGreaterThan(TalkTrack.pace(String(repeating: "a", count: 80), within: 2, base: 0.5), 0.5)
+        XCTAssertEqual(TalkTrack.sentences(w, upTo: 2.6, last: true).lines.map(\.text), ["I will come tomorrow.", "Maybe later"])
+        // Half a sentence waits for its other half, and is heard again from its own beginning.
+        let part = TalkTrack.sentences(w, upTo: 2.4, last: false); XCTAssertEqual(part.lines.map(\.text), ["I will come tomorrow."]); XCTAssertEqual(part.used, 1.55, accuracy: 0.16)
+        XCTAssertEqual(TalkTrack.sentences(Array(w[..<3]), upTo: 1.2, last: false).used, 0); XCTAssertEqual(TalkTrack.sentences(Array(w[..<3]), upTo: 1.2, last: false, force: true).lines.count, 1)
+        // A full stop where the sound breaks off proves nothing.
+        XCTAssertEqual(TalkTrack.sentences(Array(w[..<4]), upTo: 1.6, last: false).used, 0); XCTAssertEqual(TalkTrack.sentences(Array(w[..<4]), upTo: 2.4, last: false).lines.count, 1)
+        XCTAssertTrue(TalkTrack.sentences([], upTo: 6, last: false).lines.isEmpty); XCTAssertEqual(TalkTrack.sentences([], upTo: 6, last: false).used, 5.5)
+        let endless = (0..<70).map { (text: $0 == 30 ? " word," : " word", at: Double($0) * 0.3, length: 0.28) }; XCTAssertEqual(TalkTrack.sentences(endless, upTo: 21, last: true).lines.count, 2, "split at the comma")
+        // Hindi takes longer to say than English, so it is spoken faster for the same time, but never too fast to follow.
+        let hi = "मुझे नहीं लगा था कि हम तूफ़ान आने से पहले शीर्ष तक पहुँच पाएँगे, लेकिन किसी तरह हम पहुँच गए।"
+        XCTAssertEqual(TalkTrack.pace(hi, in: .hindi, within: 7, base: 0.5), 0.5); XCTAssertEqual(TalkTrack.pace(hi, in: .hindi, within: 4.8, base: 0.5), 0.575, accuracy: 0.015); XCTAssertLessThan(TalkTrack.pace(hi, in: .hindi, within: 0.1, base: 0.5), 0.61)
+        // Long subtitles come in pieces, and nothing goes missing.
+        let two = TalkTrack.pieces(hi + " " + hi); XCTAssertGreaterThan(two.count, 1); XCTAssertEqual(two.joined(separator: " "), hi + " " + hi); XCTAssertTrue(two.allSatisfy { $0.count <= 82 }); XCTAssertEqual(TalkTrack.pieces("Hi"), ["Hi"])
         XCTAssertEqual(TalkTrack.likelier([.hindi: (8, 0.9), .english: (2, 0.3)], fallback: .english), .hindi)
         XCTAssertEqual(TalkTrack.likelier([:], fallback: .english), .english)
         // Never by chance: a tie goes to the first guess, and the language asked for has to win clearly.
@@ -217,7 +228,7 @@ import XCTest
     func testChineseAndJapaneseCanBeHeard() {
         XCTAssertEqual(TalkLanguage.from("zh-CN"), .chinese); XCTAssertEqual(TalkLanguage.from("ja"), .japanese)
         XCTAssertEqual(TalkLanguage.outputs, [.hindi, .english])
-        XCTAssertEqual(TalkTrack.phrases([("こんにちは。", 0, 1), ("元気ですか", 1, 1)]).map(\.text), ["こんにちは。", "元気ですか"])
+        XCTAssertEqual(TalkTrack.sentences([("こんにちは。", 0, 1), ("元気ですか", 1, 1)], upTo: 2, last: true).lines.map(\.text), ["こんにちは。", "元気ですか"])
     }
     func testStoryboardStillsAreFound() throws {
         let b = try XCTUnwrap(Storyboard("https://i.ytimg.com/sb/abc/storyboard3_L$L/$N.jpg?sqp=x|48#27#100#10#10#0#default#k0|160#90#50#5#5#5000#M$M#k1"))

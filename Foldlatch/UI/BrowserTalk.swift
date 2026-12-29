@@ -160,45 +160,23 @@ struct TalkParts {
             track.live = false
             let rate = SoundAhead.rate, from = now(), sound = try await SoundAhead(film(), from: from)
             defer { sound.stop() }
-            var held = try await read(sound, 5)
+            var held = try await read(sound, 6), begin = from, over = held.isEmpty
             try still()
             // Nothing left to hear at the very end isn't a video without sound. Going back starts it again.
             guard !held.isEmpty else { if from > 1 { ready(); return }; throw Listener.Problem.silent }
             let s = try await language(held, rate: rate, fallback: fallback); try still()
             spoken = s; try await openTargets(from: s); try still()
             ready()
-            var at = from, window = 6.0
-            while !held.isEmpty {
-                try still()
-                while at - now() > 30 { try await Task.sleep(for: .milliseconds(300)); try still() }
-                let c = held.count >= Int(3 * rate) ? TalkTrack.cut(held, rate: rate, after: Double(held.count) / rate * 0.55) : held.count
-                let piece = Array(held[..<c]), left = Array(held[c...])
-                let heard = try await hear(piece, rate, s)
-                try still(); add(heard.words, offset: at, s)
-                at += Double(c) / rate
-                // Once ahead, longer stretches hear whole sentences.
-                window = min(12, window + 2)
-                let more = try await read(sound, window)
-                try still()
-                held = left + more
-                if more.isEmpty {
-                    if !left.isEmpty { let tail = try await hear(left, rate, s); try still(); add(tail.words, offset: at, s) }
-                    return
+            try await follow(s, rate: rate, from: from, r) { [weak self] at, seconds in
+                guard let self else { throw CancellationError() }
+                // Everything before `at` is done with. Skipping on reads past what nobody will hear.
+                while !over || !held.isEmpty {
+                    let drop = min(held.count, max(0, Int((at - begin) * rate))); held.removeFirst(drop); begin += Double(drop) / rate
+                    if over || (at - begin < 0.001 && Double(held.count) / rate >= seconds) || (!held.isEmpty && Double(held.count) / rate >= seconds) { break }
+                    let x = try await self.read(sound, min(10, max(1, at - begin + seconds - Double(held.count) / rate))); try still()
+                    if x.isEmpty { over = true } else { held += x }
                 }
-                // Fallen behind: skip on to just after the picture.
-                let behind = now() + 1 - at
-                if behind > 3 {
-                    track.forget(before: now())
-                    var skip = behind
-                    let take = min(held.count, Int(skip * rate)); held.removeFirst(take); at += Double(take) / rate; skip -= Double(take) / rate
-                    while skip > 0 {
-                        let x = try await read(sound, min(skip, 10)); try still()
-                        guard !x.isEmpty else { return }
-                        at += Double(x.count) / rate; skip -= Double(x.count) / rate
-                    }
-                    held += try await read(sound, 5); try still()
-                    window = 5
-                }
+                let n = min(held.count, Int(seconds * rate)); return (Array(held[..<n]), over && n == held.count)
             }
             return
         }
@@ -270,8 +248,8 @@ struct TalkParts {
             let span = Double(live.count) / rate
             // Speak on a pause, or at about three seconds, whichever comes first.
             let tail = live.suffix(Int(rate * 0.3)), calm = !tail.isEmpty && tail.reduce(0) { max($0, abs($1)) } < max(0.02, loudest * 0.08)
-            guard span >= 3.2 || (span >= 1.2 && calm) else { continue }
-            let c = calm ? live.count : TalkTrack.cut(live, rate: rate, after: 1.8)
+            guard span >= 5 || (span >= 1.5 && calm) else { continue }
+            let c = calm ? live.count : TalkTrack.cut(live, rate: rate, after: 3)
             let piece = Array(live[..<c]); live.removeFirst(c)
             if piece.allSatisfy({ abs($0) < 0.01 }) { continue }
             let heard = try await hear(piece, rate, s)
@@ -291,24 +269,41 @@ struct TalkParts {
         let sample = sound.take(from: now(), seconds: min(8, sound.reach(from: now()) - now()))
         let s = try await language(sample, rate: rate, fallback: fallback); try still()
         spoken = s; try await openTargets(from: s); try still(); ready()
-        var at = now(), length = page?.state?.length ?? 0
+        var length = page?.state?.length ?? 0
+        try await follow(s, rate: rate, from: now(), r, endless: true) { [weak self] at, seconds in
+            guard let self else { throw CancellationError() }
+            // Another video on the same page, such as an advert ending.
+            if let l = self.page?.state?.length {
+                if length > 0, l > 0, abs(l - length) > 1 { length = l; self.track.clear(); sound.forgetDecoded(); return nil }
+                length = l
+            }
+            let have = max(0, sound.reach(from: at) - at)
+            return (have > 0.1 ? sound.take(from: at, seconds: min(have, seconds)) : [], length > 0 && at + have > length - 0.4 && have <= seconds)
+        }
+    }
+
+    /// Listens ahead of the picture, one whole sentence after another. `sound` gives what there is from a moment on and whether that is the last of it, or nil when the video changed.
+    private func follow(_ s: TalkLanguage, rate: Double, from: Double, _ r: Int, endless: Bool = false, _ sound: (Double, Double) async throws -> (x: [Float], over: Bool)?) async throws {
+        func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
+        var at = from, want = 6.0, tried = 0.0
         while true {
             try still()
-            // Another video on the same page, such as an advert ending.
-            if let l = page?.state?.length, length > 0, l > 0, abs(l - length) > 1 { track.clear(); at = now(); sound.forgetDecoded() }
-            length = page?.state?.length ?? length
-            if at < now() - 2 { at = now() }
-            let have = sound.reach(from: at) - at
-            let short = at < now() + 2 ? 2.5 : 6.0
-            guard have >= short, at - now() < 30 else { try await Task.sleep(for: .milliseconds(150)); continue }
-            let window = sound.take(from: at, seconds: min(have, at < now() + 2 ? 5 : 10))
-            guard window.count > Int(rate) else { try await Task.sleep(for: .milliseconds(150)); continue }
-            let c = TalkTrack.cut(window, rate: rate, after: Double(window.count) / rate * 0.55)
-            let piece = Array(window[..<max(1, c)])
-            if piece.contains(where: { abs($0) > 0.01 }) {
-                let heard = try await hear(piece, rate, s); try still(); add(heard.words, offset: at, s)
-            }
-            at += Double(piece.count) / rate
+            if at - now() > 40 { try await Task.sleep(for: .milliseconds(300)); continue }
+            // Fallen behind: on to just after the picture.
+            if now() + 1 - at > 4 { at = now() + 0.5; want = 6; tried = 0 }
+            guard let (x, over) = try await sound(at, want) else { at = now(); want = 6; tried = 0; continue }
+            try still()
+            let long = Double(x.count) / rate
+            if over, long < 0.3 { if endless { try await Task.sleep(for: .milliseconds(300)); continue }; return }
+            // Wait for more unless the picture has nearly caught up.
+            let pressed = at < now() + 1.5
+            if !over, long < want - 0.2, long < (pressed ? 2.5 : 6) || long - tried < 1.5 { try await Task.sleep(for: .milliseconds(150)); continue }
+            if !x.contains(where: { abs($0) > 0.01 }) { at += over ? long : max(0.1, long - 0.3); tried = 0; continue }
+            let heard = try await hear(x, rate, s); try still()
+            let (lines, used) = TalkTrack.sentences(heard.words, upTo: long, last: over, force: long >= 18 || (pressed && long >= 9))
+            guard used > 0 else { tried = long; want = min(20, long + 4); continue }
+            for l in lines { line(TalkLine(start: l.start + at, end: l.end + at, spoken: s, text: l.text), s) }
+            at += used; tried = 0; want = at < now() + 3 ? 6 : 14
         }
     }
 
@@ -390,32 +385,39 @@ struct TalkParts {
             status = nil
         }
     }
-    private static func state(_ s: TalkLanguage, _ l: TalkLanguage) async -> LanguageAvailability.Status {
-        let a: LanguageAvailability = if #available(iOS 26.4, *) { LanguageAvailability(preferredStrategy: .lowLatency) } else { LanguageAvailability() }
+    /// The better translator where this iPhone has it. What is heard live can't wait for that, and takes the quick one.
+    private enum Kind { case plain, quick, good }
+    private func best(_ s: TalkLanguage, _ l: TalkLanguage) async -> Kind {
+        guard #available(iOS 26.4, *) else { return .plain }
+        for k in track.live ? [Kind.quick, .good] : [.good, .quick] where await Self.state(s, l, k) != .unsupported { return k }
+        return .plain
+    }
+    private static func state(_ s: TalkLanguage, _ l: TalkLanguage, _ k: Kind = .plain) async -> LanguageAvailability.Status {
+        let a: LanguageAvailability = if #available(iOS 26.4, *), k != .plain { LanguageAvailability(preferredStrategy: k == .good ? .highFidelity : .lowLatency) } else { LanguageAvailability() }
         return await a.status(from: s.language, to: l.language)
     }
     private func session(_ s: TalkLanguage, _ l: TalkLanguage, _ r: Int) async throws -> TranslationSession {
-        let state = await Self.state(s, l)
+        let kind = await best(s, l), state = await Self.state(s, l, kind)
         guard r == round else { throw CancellationError() }
         switch state {
         case .installed: break
         case .supported:
             status = "Getting \(l.plain) translation"
-            let ok = await download(s, l)
+            let ok = await download(s, l, kind)
             guard r == round else { throw CancellationError() }
             guard ok else { throw Listener.Problem.noTranslation(l) }
         default: throw Listener.Problem.noTranslation(l)
         }
-        let t: TranslationSession = if #available(iOS 26.4, *) { TranslationSession(installedSource: s.language, target: l.language, preferredStrategy: .lowLatency) } else { TranslationSession(installedSource: s.language, target: l.language) }
+        let t: TranslationSession = if #available(iOS 26.4, *), kind != .plain { TranslationSession(installedSource: s.language, target: l.language, preferredStrategy: kind == .good ? .highFidelity : .lowLatency) } else { TranslationSession(installedSource: s.language, target: l.language) }
         try? await t.prepareTranslation()
         guard r == round else { t.cancel(); throw CancellationError() }
         return t
     }
-    private func download(_ s: TalkLanguage, _ l: TalkLanguage) async -> Bool {
+    private func download(_ s: TalkLanguage, _ l: TalkLanguage, _ k: Kind) async -> Bool {
         waiting?.resume(returning: false); waiting = nil
         return await withCheckedContinuation { c in
             waiting = c
-            asking = if #available(iOS 26.4, *) { TranslationSession.Configuration(source: s.language, target: l.language, preferredStrategy: .lowLatency) } else { TranslationSession.Configuration(source: s.language, target: l.language) }
+            asking = if #available(iOS 26.4, *), k != .plain { TranslationSession.Configuration(source: s.language, target: l.language, preferredStrategy: k == .good ? .highFidelity : .lowLatency) } else { TranslationSession.Configuration(source: s.language, target: l.language) }
         }
     }
     func downloaded(_ ok: Bool) { waiting?.resume(returning: ok); waiting = nil; asking = nil }
@@ -427,7 +429,7 @@ struct TalkParts {
         return try? await two.translate(one).targetText
     }
     private func add(_ words: Listener.Words, offset: Double, _ s: TalkLanguage) {
-        for p in TalkTrack.phrases(words) { line(TalkLine(start: p.start + offset, end: p.end + offset, spoken: s, text: p.text), s) }
+        for p in TalkTrack.sentences(words, upTo: words.last.map { $0.at + $0.length } ?? 0, last: true).lines { line(TalkLine(start: p.start + offset, end: p.end + offset, spoken: s, text: p.text), s) }
     }
     private func line(_ l: TalkLine, _ s: TalkLanguage) {
         let r = round
@@ -465,14 +467,14 @@ struct TalkParts {
         if playing, allOrNothing { settle() }
         guard playing else { if voice.isSpeaking { voice.stopSpeaking(at: .immediate); saying = nil }; return }
         guard choice.dubs(spoken), let a = choice.audio, !hush else { return }
-        // The line before is given its own time to finish; past that the voice moves on.
-        if voice.isSpeaking, let p = saying, t < p.end + 0.4 { return }
+        // A sentence is let finish. Only when it has run far over does the voice move on.
+        if voice.isSpeaking, let p = saying, t < p.end + 3 { return }
         guard let l = track.due(at: t, in: a), let text = l.text(in: a) else { return }
         if voice.isSpeaking { voice.stopSpeaking(at: .word) }
         let u = AVSpeechUtterance(string: text)
         if voices[a] == nil { voices[a] = Self.bestVoice(a) }
         u.voice = voices[a]
-        u.rate = min(AVSpeechUtteranceMaximumSpeechRate, TalkTrack.pace(text, within: (l.end - max(l.start, t)) / max(rate, 0.5), base: AVSpeechUtteranceDefaultSpeechRate))
+        u.rate = min(AVSpeechUtteranceMaximumSpeechRate, TalkTrack.pace(text, in: a, within: track.room(for: l, at: t) / max(rate, 0.5), base: AVSpeechUtteranceDefaultSpeechRate))
         u.preUtteranceDelay = 0; u.postUtteranceDelay = 0
         saying = l; voice.speak(u)
     }

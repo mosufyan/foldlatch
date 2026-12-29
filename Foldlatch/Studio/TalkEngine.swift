@@ -98,18 +98,6 @@ enum Listener {
         }
         return b
     }
-
-    /// Which language a few seconds of sound is in, heard both ways at once.
-    static func guess(_ s: [Float], rate: Double, among: [TalkLanguage], fallback: TalkLanguage) async -> TalkLanguage {
-        guard among.count > 1 else { return among.first ?? fallback }
-        let heard = await withTaskGroup(of: (TalkLanguage, Heard)?.self) { g in
-            for l in among { g.addTask { (try? await hear(s, rate: rate, in: l)).map { (l, $0) } } }
-            var out: [TalkLanguage: (words: Int, sure: Double)] = [:]
-            for await r in g { if let r { out[r.0] = (TalkTrack.phrases(r.1.words).map { $0.text.split(separator: " ").count }.reduce(0, +), r.1.sure) } }
-            return out
-        }
-        return TalkTrack.likelier(heard, fallback: fallback)
-    }
 }
 
 /// Reads a video's sound ahead of the picture, so its translation is ready when it is said.

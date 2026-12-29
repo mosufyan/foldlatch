@@ -123,7 +123,7 @@ import XCTest
         app.buttons["album-gate-menu"].tap(); wait(app.buttons["album-erase"]).tap(); wait(app.alerts["Delete this album forever?"]).buttons["Delete forever"].tap()
         // The phone's passcode comes first, which a walkthrough can't type. Backing out of it leaves the album as it was. AlbumSealTests covers the deleting.
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), asks = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Passcode for'")).firstMatch
-        wait(asks, 20); whole("lk5-passcode-first"); system.buttons.firstMatch.tap(); sleep(2)
+        wait(asks, 20); whole("lk5-passcode-first"); system.coordinate(withNormalizedOffset: .init(dx: 0.095, dy: 0.1)).tap(); sleep(2)
         if !app.staticTexts["This album has its own PIN"].exists { app.activate() }; if app.staticTexts["Enter your PIN"].waitForExistence(timeout: 3) { type(Self.pin); loaded(40); albums(); wait(app.buttons["album-Lisbon"], 20).tap() }
         wait(app.staticTexts["This album has its own PIN"], 20); type("482160"); wait(inside, 30)
     }
@@ -384,6 +384,20 @@ import XCTest
         for _ in 0..<20 { let f = app.windows.firstMatch.frame; if (f.width > f.height) == wide { break }; usleep(250_000) }
         usleep(800_000)
         let f = app.windows.firstMatch.frame; XCTAssertEqual(f.width > f.height, wide, "the app turned")
+    }
+    /// The newest screens at the largest text size, light and dark: everything can still be read and reached.
+    func testNewScreensInHugeText() {
+        let huge = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]; defer { XCUIDevice.shared.appearance = .dark }
+        XCUIDevice.shared.appearance = .light; start(["-reset", "-browserfilm"] + huge); onboard(); tab("Tools"); let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private browser'")).firstMatch
+        // The page is several times as long at this size.
+        for _ in 0..<25 where !row.exists || !row.isHittable || row.frame.maxY > app.tabBars.firstMatch.frame.minY - 8 { app.swipeUp(velocity: 700) }; row.tap(); wait(app.webViews.buttons["Start film"], 60).tap(); wait(app.buttons["browser-video"], 20).tap(); wait(app.buttons["player-play"], 20); whole("h1-player")
+        app.buttons["player-talk"].tap(); wait(app.buttons["audio-hi"]); whole("h2-languages"); app.buttons["audio-hi"].tap(); for _ in 0..<8 where !app.buttons["subtitles-hi"].isHittable { app.swipeUp() }; app.buttons["subtitles-hi"].tap(); whole("h3-subtitles")
+        for _ in 0..<6 { app.swipeUp() }; XCTAssertTrue(app.buttons["spoken-ja"].isHittable, "the last language can be reached"); whole("h4-end"); app.buttons["talk-done"].tap()
+        if app.buttons["Play"].waitForExistence(timeout: 2) { app.buttons["player-play"].tap() }; wait(app.staticTexts["player-subtitle"], 20); whole("h5-subtitle"); app.terminate()
+        start(["-reset", "-seed"] + huge); let key = onboard().replacingOccurrences(of: " ", with: ""); loaded(30); sleep(6); albums(); let a = app.buttons["album-Lisbon"]; for _ in 0..<8 where !a.exists || !a.isHittable { app.swipeUp() }; a.tap()
+        wait(app.buttons["Album options"]).tap(); let set = wait(app.buttons["Set a PIN"]); for _ in 0..<4 where !set.isHittable { app.swipeUp() }; set.tap(); let box = wait(app.textFields["album-key"]); whole("h6-key-light")
+        for _ in 0..<5 where !box.isHittable { app.swipeUp() }; box.tap(); box.typeText(key); let go = app.buttons["album-key-go"]; for _ in 0..<5 where !go.isHittable { app.swipeUp() }; XCUIDevice.shared.appearance = .dark; sleep(1); whole("h7-key-dark"); go.tap()
+        let f = wait(app.alerts.secureTextFields.firstMatch, 30); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 40); whole("h8-gate")
     }
     func testBrowserVideoPlayerAndLanguages() {
         defer { XCUIDevice.shared.orientation = .portrait }

@@ -213,7 +213,7 @@ import XCTest
         begin(["-browserfilm", "-filmpage"]); tools(); tool("Private browser"); wait(app.navigationBars["Browser"]); let go = wait(app.webViews.buttons["Play the film"], 60); pause(1)
         film("player") {
             pause(0.8); go.tap(); wait(app.buttons["browser-video"]); pause(1.2); app.buttons["browser-video"].tap(); wait(app.buttons["player-play"]); pause(1.4)
-            step(); app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); pause(1); app.buttons["subtitles-hi"].tap(); pause(1); app.buttons["talk-done"].tap(); _ = app.staticTexts["player-subtitle"].waitForExistence(timeout: 20); pause(1.8)
+            step(); app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); pause(1); app.buttons["audio-hi"].tap(); pause(0.9); app.buttons["subtitles-hi"].tap(); pause(1); app.buttons["talk-done"].tap(); _ = app.staticTexts["player-subtitle"].waitForExistence(timeout: 20); pause(1.8)
             step(); let bar = any("player-position"); bar.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: bar.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5)), withVelocity: 60, thenHoldForDuration: 1.2); pause(1.2); app.buttons["player-close"].tap(); pause(1.6)
         }
     }
