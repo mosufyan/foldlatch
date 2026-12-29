@@ -39,7 +39,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in store.note(.screenshot) }
         .onChange(of: model.pendingInvite, initial: true) { if model.pendingInvite != nil { tab = "chats" } }
         .environment(importer).modifier(ImportSheets(importer: importer))
-        .overlay(alignment: .top) { if let p = store.progress { ProgressSheet(progress: p).transition(.move(edge: .top).combined(with: .opacity)) } }
+        .overlay(alignment: .top) { if let p = store.progress { ProgressSheet(progress: p).transition(.move(edge: .top).combined(with: .opacity)) } else if let p = store.rekeyProgress { ProgressSheet(progress: p, doing: "Moving file").transition(.move(edge: .top).combined(with: .opacity)) } }
         .animation(.spring(duration: 0.4), value: store.progress == nil)
         .onChange(of: model.pendingAction, initial: true) { _, a in act(a) }
     }
@@ -125,11 +125,12 @@ struct MainView: View {
 
 struct ProgressSheet: View {
     let progress: ImportProgress
+    var doing = "Folding away"
     var body: some View {
         let f = progress.total == 0 ? 0 : Double(progress.done) / Double(progress.total)
         HStack(spacing: 14) {
             FoldMark(size: 34)
-            VStack(alignment: .leading, spacing: 5) { Text("Folding away \(progress.done) of \(progress.total)").font(.subheadline.weight(.semibold)); ProgressView(value: f).tint(.coral) }
+            VStack(alignment: .leading, spacing: 5) { Text("\(doing) \(progress.done) of \(progress.total)").font(.subheadline.weight(.semibold)); ProgressView(value: f).tint(.coral) }
         }.padding(14).frame(maxWidth: 420).glassEffect(in: .rect(cornerRadius: 22)).padding().accessibilityElement(children: .combine)
     }
 }

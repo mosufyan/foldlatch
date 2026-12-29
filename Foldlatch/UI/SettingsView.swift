@@ -123,7 +123,7 @@ struct DecoyView: View {
                 Section { Label("Your decoy vault is ready", systemImage: "checkmark.seal") } footer: { Text("Lock Foldlatch, then enter the decoy PIN to open it. What’s in it can’t be brought back from a backup.") }
                 Button("Delete decoy vault", role: .destructive) { removing = true }
             }
-            Section("Good to know") { Text("A decoy helps when someone is looking over your shoulder or insists you open the app. An expert examining the phone’s storage could still tell that a second vault exists. \(Biometrics.name) always opens this vault, so turn it off if someone might use your face or finger.").font(.subheadline) }
+            Section("Good to know") { Text("A decoy helps when someone is looking over your shoulder or insists you open the app. An expert examining the phone’s storage could still tell that a second vault exists. \(Biometrics.name) always opens this vault, so turn it off if someone might use your face or finger. To give an album in the decoy its own PIN, make a recovery key inside the decoy first. This vault’s key stays as it is.").font(.subheadline) }
         }.keyboardType(.numberPad).paperBackground().navigationTitle("Decoy vault").failureAlert($failure)
         .confirmationDialog("Delete the decoy vault and everything in it?", isPresented: $removing, titleVisibility: .visible) { Button("Delete forever", role: .destructive) { remove() } } message: { Text("This can’t be undone.") }
     }

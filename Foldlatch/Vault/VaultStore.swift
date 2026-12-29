@@ -33,6 +33,19 @@ final class VaultStore {
     @ObservationIgnored var held: [AlbumSeal.Shift]?
     /// Above zero while files are being moved under or out of an album's key. A backup taken meanwhile doesn't count them as done.
     @ObservationIgnored var rekeyingNow = 0
+    /// Goes up whenever files begin to change key, so work prepared before then isn't trusted afterwards.
+    @ObservationIgnored var rekeyStamp = 0
+    /// Set only while a change prepared off the main thread is being saved.
+    @ObservationIgnored var ready: AlbumSeal.Ready?
+    @ObservationIgnored var rekeyMark: UUID?
+    /// A long move into or out of a PIN album, shown at the top of the screen.
+    var rekeyProgress: ImportProgress?
+    #if DEBUG
+    /// Lets a test act in the middle of a move: once files have left an album's key but that isn't saved, or once it is saved but no
+    /// file has gone under the next key.
+    enum Midway { case left, saved }
+    @ObservationIgnored var midway: ((Midway) -> Void)?
+    #endif
     /// Records whose passwords were found in a leak. Kept only while the vault is open.
     var leaked: Set<UUID> = []
     @ObservationIgnored let thumbnails = NSCache<NSUUID, CGImageBox>()
@@ -408,15 +421,19 @@ final class VaultStore {
         guard !locked || files.ring[id] != nil else { throw VaultError.albumShut }
         let old = locked ? try retire(id) : nil
         var done = false; defer { if locked, done { keepRetired(id) } }
-        try update { x in
-            if let old { x.retired = (x.retired ?? []) + [old] }
-            // Deleting the album here only stops following a shared vault. Nobody else loses anything.
-            for s in x.shared ?? [] where s.album == id { for i in x.records.indices where x.records[i].vault == s.id { x.records[i].vault = nil } }
-            x.shared?.removeAll { $0.album == id }
-            for i in x.items.indices where x.items[i].albumID == id { x.items[i].albumID = nil; if x.items[i].trashedAt == nil { x.items[i].trashedAt = .now } }
-            x.albums.removeAll { $0.id == id }
-        }
+        try update { Self.trashAlbum(id, retiring: old, in: &$0) }
         done = true
+    }
+    static func trashAlbum(_ id: UUID, retiring old: RetiredKey?, in x: inout VaultIndex) {
+        if let old { x.retired = (x.retired ?? []) + [old] }
+        unfollow(id, in: &x)
+        for i in x.items.indices where x.items[i].albumID == id { x.items[i].albumID = nil; if x.items[i].trashedAt == nil { x.items[i].trashedAt = .now } }
+        x.albums.removeAll { $0.id == id }
+    }
+    /// Deleting the album here only stops following a shared vault. Nobody else loses anything.
+    static func unfollow(_ id: UUID, in x: inout VaultIndex) {
+        for s in x.shared ?? [] where s.album == id { for i in x.records.indices where x.records[i].vault == s.id { x.records[i].vault = nil } }
+        x.shared?.removeAll { $0.album == id }
     }
 
     // MARK: Export and sharing

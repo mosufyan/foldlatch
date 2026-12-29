@@ -170,6 +170,7 @@ struct SelectionBar: View {
     @State private var erase = false
     @State private var making = false
     @State private var clipping = false
+    @State private var busy = false
     private var canClip: Bool { (2...20).contains(chosen.count) && chosen.allSatisfy { $0.kind != .document && !$0.isRestricted } }
     private var canMake: Bool { (2...10).contains(chosen.count) && chosen.allSatisfy { $0.kind == .photo && !$0.isRestricted } }
     private var chosen: [VaultItem] { items.filter { selection.contains($0.id) } }
@@ -185,8 +186,8 @@ struct SelectionBar: View {
                 Button("Trash", systemImage: "trash", role: .destructive) { run { try store.moveToTrash(selection) } }
             }
         }
-        .labelStyle(.iconOnly).font(.title3).buttonStyle(.borderless).disabled(selection.isEmpty).padding(.horizontal, 24).frame(maxWidth: 520, minHeight: 58).glassEffect(in: .capsule).padding(.horizontal).padding(.bottom, 6)
-        .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) { ForEach(store.index.albums) { a in Button(a.name) { run { try store.move(selection, to: a.id) } } }; Button("No album") { run { try store.move(selection, to: nil) } } }
+        .labelStyle(.iconOnly).font(.title3).buttonStyle(.borderless).disabled(selection.isEmpty || busy).padding(.horizontal, 24).frame(maxWidth: 520, minHeight: 58).glassEffect(in: .capsule).padding(.horizontal).padding(.bottom, 6)
+        .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) { ForEach(store.index.albums) { a in Button(a.name) { move(to: a.id) } }; Button("No album") { move(to: nil) } }
         .confirmationDialog(String.inflect("Delete ^[\(selection.count) item](inflect: true) forever?"), isPresented: $erase, titleVisibility: .visible) { Button("Delete forever", role: .destructive) { run { try store.deleteForever(selection) } } } message: { Text("This can’t be undone.") }
         .fullScreenCover(isPresented: $making, onDismiss: finish) { CollageView(items: chosen) }
         .fullScreenCover(isPresented: $clipping, onDismiss: finish) { ClipView(items: chosen) }
@@ -196,6 +197,12 @@ struct SelectionBar: View {
         .sheet(isPresented: $expiring) { ExpiryView(ids: selection, done: finish) }
     }
     private func run(_ a: () throws -> Void) { do { try withAnimation { try a() }; Haptic.crease(); finish() } catch { failure = .init(error) } }
+    /// Into or out of a PIN album, every file changes key, which can take a while, so that is done off the main thread.
+    private func move(to album: UUID?) {
+        let ids = selection
+        guard store.changesKeys(ids, to: album) else { run { try store.move(ids, to: album) }; return }
+        busy = true; Task { defer { busy = false }; do { try await store.relocate(ids, to: album); Haptic.crease(); finish() } catch { failure = .init(error) } }
+    }
 }
 
 struct ExpiryView: View {
@@ -265,6 +272,7 @@ struct AlbumView: View {
     @State private var proving: Proving?
     @State private var proved: Proving?
     @State private var notice: String?
+    @State private var removing = false
     private static let prove = "This album’s photos and files will be locked with its PIN. If the PIN is ever forgotten, your recovery key is the only other way in. Type it once now, so we know you have it."
     var body: some View {
         if let a = store.album(id) {
@@ -274,12 +282,12 @@ struct AlbumView: View {
                     ScrollView { if items.isEmpty { EmptyFold(title: "An empty sheet", message: "Add something, or move things here from your library.").padding(.top, 60) } else { ItemGrid(items: items.reversed(), selecting: selecting, selection: $selection) } }.defaultScrollAnchor(items.count < 40 ? .top : .bottom, for: .initialOffset).defaultScrollAnchor(.top, for: .alignment)
                         .modifier(Selecting(items: items, more: AnyView(Group { CameraButton(album: id); AddMenu(album: id); menu(a, items) }), selecting: $selecting, selection: $selection, failure: $failure))
                 }
-            }.paperBackground().navigationTitle(a.name).navigationBarTitleDisplayMode(.inline)
+            }.disabled(removing).paperBackground().navigationTitle(a.name).navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editing) { AlbumEditor(album: a) }.fullScreenCover(isPresented: $show) { SlideshowView(items: items) }
             .alert("Album PIN", isPresented: $pinning) { SecureField("6 to 12 digits", text: $pin).keyboardType(.numberPad); Button("Set") { let p = pin; pin = ""; guard (6...12).contains(p.count), p.allSatisfy(\.isNumber) else { failure = .init("Use 6 to 12 digits."); return }; Task { do { try await store.lockAlbum(id, pin: p); Haptic.crease() } catch VaultError.needsRecoveryKey { proving = .pin } catch { failure = .init(error) } } }; Button("Cancel", role: .cancel) { pin = "" } } message: { Text("Use 6 to 12 digits, different from your vault PIN. This album’s photos and files are locked with this PIN, even while your vault is open. If you forget it, only your recovery key can undo it.") }
-            .sheet(item: $proving, onDismiss: { guard let p = proved else { return }; proved = nil; if p == .pin { pinning = true } else { finishUpgrade() } }) { why in RecoveryKeySheet(title: "Recovery key first", explanation: Self.prove, button: "Continue") { r in try store.setUpTravel(r, manager: model.manager); proved = why; Haptic.unfold() } }
+            .sheet(item: $proving, onDismiss: { guard let p = proved else { return }; proved = nil; if p == .pin { pinning = true } else { finishUpgrade() } }) { why in RecoveryKeySheet(title: "Recovery key first", explanation: Self.prove, button: "Continue", made: { proved = why }) { r in try store.setUpTravel(r, manager: model.manager); proved = why; Haptic.unfold() } }
             .alert("One more step", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
-            .confirmationDialog("Delete this album?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete album", role: .destructive) { do { try store.deleteAlbum(id); dismiss() } catch { failure = .init(error) } } } message: { Text("What’s inside goes to the trash for 30 days.") }
+            .confirmationDialog("Delete this album?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete album", role: .destructive) { remove() } } message: { Text("What’s inside goes to the trash for 30 days.") }
         }
     }
     private func menu(_ a: Album, _ items: [VaultItem]) -> some View {
@@ -294,23 +302,38 @@ struct AlbumView: View {
             Button("Delete album", systemImage: "trash", role: .destructive) { deleting = true }
         }
     }
+    private func remove() { removing = true; Task { defer { removing = false }; do { try await store.removeAlbum(id); dismiss() } catch { failure = .init(error) } } }
     /// An album from an older version locks its contents the next time its PIN is entered, so it is closed and the PIN asked for again.
     private func finishUpgrade() { store.closeAlbum(id); notice = "Enter the album PIN once more to finish." }
 }
 
 struct AlbumGate: View {
     @Environment(VaultStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
     let album: Album
     @State private var pin = ""
     @State private var busy = false
     @State private var wrong = false
     @State private var said = "That PIN didn’t match."
     @State private var forgot = false
+    @State private var erasing = false
+    @State private var failure: Failure?
+    private var warning: String {
+        "This deletes “\(album.name)” and everything in it without opening it. Nothing goes to the trash, and nobody can bring it back, not even with the PIN or your recovery key." + (store.index.backupBookmark == nil ? "" : " Copies in your backup folder are deleted the next time you back up.")
+    }
     var body: some View {
         ZStack { Color.night.ignoresSafeArea(); VStack(spacing: 24) { AlbumPaper(tint: album.tint, size: 84, locked: true); Text(wrong ? said : "This album has its own PIN").multilineTextAlignment(.center).font(.display(.title3)).foregroundStyle(.white); PINPad(pin: $pin, busy: busy) { go() }
             Button("Forgot the PIN?") { forgot = true }.font(.subheadline).foregroundStyle(.white).frame(minHeight: 44).contentShape(.rect).disabled(busy).accessibilityIdentifier("album-forgot")
         }.padding() }
+        // Kept in a menu, away from the PIN pad: it's only for an album nobody can open any more, and it never opens one.
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu("Locked album options", systemImage: "ellipsis") { Button("Delete without opening", systemImage: "trash", role: .destructive) { erasing = true }.accessibilityIdentifier("album-erase") }.disabled(busy).accessibilityIdentifier("album-gate-menu") } }
+        .alert("Delete this album forever?", isPresented: $erasing) { Button("Delete forever", role: .destructive) { erase() }; Button("Cancel", role: .cancel) {} } message: { Text(warning) }
+        .failureAlert($failure)
         .sheet(isPresented: $forgot) { RecoveryKeySheet(title: "Open with your recovery key", explanation: "This removes the album’s PIN and opens it. You can set a new PIN afterwards.", button: "Remove PIN and open") { r in try await store.rescueAlbum(album.id, with: r); Haptic.unfold() } }
+    }
+    private func erase() {
+        busy = true
+        Task { defer { busy = false }; guard await Reauth.ask("Delete a locked album forever") else { return }; do { try await store.destroyAlbum(album.id); Haptic.crease(); dismiss() } catch { failure = .init(error) } }
     }
     private func go() {
         busy = true; let p = pin

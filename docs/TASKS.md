@@ -156,10 +156,10 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Guide and website wording
 - [x] Independent security review and code review of the change; fixed: a restore now brings back things put into a shut album; a restore with a newer recovery key keeps a shut album for its PIN (it used to drop it); a removed album's key is kept while anything is still under it; a backup taken while files are changing key doesn't count them as done; setting a PIN twice at once can't leave two keys; an album counts as open only after an interrupted move is repaired; checking a backup no longer puts album keys where the app reads; shared copies don't carry the album's id; making a new recovery key warns about shut PIN albums; the PIN pad says when tries have run out
 - [ ] Album PIN tied to this phone's security chip, so it can't be guessed off the phone by someone who already has the vault's key and files (today: limited tries on the phone only; said plainly on the security page)
-- [ ] Moving or deleting several thousand items in a PIN album changes their keys on the main thread; move it off
-- [ ] A shut album whose PIN and recovery key are both lost can't be deleted
-- [ ] Decoy vault: an album PIN needs a recovery key made inside the decoy
-- [ ] Space saver originals already in the backup folder stay under the vault's key when a PIN is set later
+- [x] Moving or deleting many items in a PIN album no longer holds up the screen, and shows its progress
+- [x] A locked album whose PIN and recovery key are both lost can be deleted for good, without opening it
+- [x] Decoy vault: a recovery key can be made on the spot when setting an album PIN, with the same words in every vault
+- [x] Space saver originals in the backup folder are locked with their album at the next finished backup
 - [ ] Full walkthrough run
 - [ ] Install on iPhone
 

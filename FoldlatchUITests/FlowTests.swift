@@ -107,6 +107,22 @@ import XCTest
         tab("Settings"); shot("23-settings")
         for (row, title) in [("Change PIN", "Change PIN"), ("Break-in log", "Break-in log"), ("Private sharing", "Private sharing"), ("Backup and space", "Backup and space"), ("Recovery key", "Recovery key"), ("How Foldlatch protects you", "Protection"), ("Crash reports", "Crash reports")] { settings(row); wait(app.navigationBars[title]); shot("24-\(title)"); app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.navigationBars["Settings"]) }
     }
+    /// Photos go into a PIN album from the Library and come out again, and a locked album can only be deleted, for good, from its own menu.
+    func testPINAlbumMovesAndDeletingALockedAlbum() {
+        start(["-reset", "-seed"]); let key = onboard().replacingOccurrences(of: " ", with: ""); loaded(30); sleep(6); albums(); wait(app.buttons["album-Lisbon"], 20).tap()
+        wait(app.buttons["Album options"]).tap(); wait(app.buttons["Set a PIN"]).tap(); let box = wait(app.textFields["album-key"]); wait(app.buttons["album-key-new"]); shot("lk0-key-or-new")
+        box.tap(); box.typeText(key); app.buttons["album-key-go"].tap(); let f = wait(app.alerts.secureTextFields.firstMatch, 30); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 40); shot("lk1-locked")
+        // Cancelled first: nothing is lost, and the album is still shut.
+        wait(app.buttons["album-gate-menu"]).tap(); wait(app.buttons["album-erase"]); shot("lk2-menu"); app.buttons["album-erase"].tap(); wait(app.alerts["Delete this album forever?"]); shot("lk3-warning"); app.alerts.buttons["Cancel"].tap(); wait(app.staticTexts["This album has its own PIN"])
+        type("482160"); let inside = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch; wait(inside, 30); shot("lk4-open")
+        // One photo comes out of it from the viewer.
+        let before = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).count; inside.tap(); wait(app.buttons["More"].firstMatch); tapFront("More"); wait(app.buttons["Move to album"]).tap(); wait(app.buttons["No album"]).tap(); sleep(3)
+        app.terminate(); start([]); wait(app.staticTexts["Enter your PIN"], 30); type(Self.pin); loaded(40); albums(); wait(app.buttons["album-Lisbon"], 20).tap(); wait(app.staticTexts["This album has its own PIN"], 20); type("482160"); wait(inside, 30)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).count, before - 1, "one photo left the album, the others are still readable")
+        app.buttons["Album options"].tap(); wait(app.buttons["Close album"]).tap(); wait(app.staticTexts["This album has its own PIN"])
+        app.buttons["album-gate-menu"].tap(); wait(app.buttons["album-erase"]).tap(); wait(app.alerts["Delete this album forever?"]).buttons["Delete forever"].tap()
+        gone(app.staticTexts["This album has its own PIN"], 30); wait(app.buttons["Collections"], 20); sleep(1); XCTAssertFalse(app.buttons["album-Lisbon"].exists); shot("lk5-gone")
+    }
     func testLocksWhenLeavingAndLockout() {
         start(); onboard(); XCUIDevice.shared.press(.home); sleep(1); app.activate(); wait(app.staticTexts["Enter your PIN"])
         for _ in 0..<5 { type("975310"); sleep(1) }
@@ -134,7 +150,7 @@ import XCTest
         start(["-reset"]); onboard(); tab("Records"); wait(app.staticTexts["Passwords, keys and notes"]); shot("60-records-empty")
         app.buttons["Add"].tap(); shot("61-kinds"); wait(app.buttons["Login"]).tap(); let t = wait(app.textFields["Title"]); t.tap(); t.typeText("GitHub"); fill("Website", "https://github.com"); fill("Username", "ana")
         app.buttons["Make a strong one"].firstMatch.tap(); let made = wait(app.staticTexts["generated"]).label; XCTAssertGreaterThanOrEqual(made.count, 20); shot("62-generator"); app.buttons["Use"].tap()
-        fill("One-time code", "GEZDGNBVGY3TQOJQ"); shot("63-editor"); app.buttons["Save"].tap(); wait(app.staticTexts["GitHub"]).tap()
+        fill("One-time code", "GEZDGNBVGY3TQOJQ"); shot("63-editor"); app.buttons["Save"].tap(); let row = wait(app.staticTexts["GitHub"]); sleep(1); row.tap(); if !app.navigationBars["GitHub"].waitForExistence(timeout: 8) { row.tap() }; wait(app.navigationBars["GitHub"], 20)
         XCTAssertFalse(app.staticTexts[made].exists); shot("64-hidden"); app.buttons["Show"].firstMatch.tap(); wait(app.staticTexts[made]); shot("65-shown"); XCUIDevice.shared.press(.home); app.activate()
         if app.staticTexts["Enter your PIN"].waitForExistence(timeout: 5) { type(Self.pin) }; tab("Records"); XCTAssertFalse(app.staticTexts[made].exists)
         if app.navigationBars["GitHub"].exists { app.navigationBars.buttons.element(boundBy: 0).tap() }

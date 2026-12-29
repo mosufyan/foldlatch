@@ -12,6 +12,7 @@ final class AlbumSealTests: XCTestCase {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true); Keychain.delete(Lockout.albums)
     }
     override func tearDown() { try? FileManager.default.removeItem(at: root); Keychain.delete(Lockout.albums) }
+    func startOver() throws { tearDown(); try setUpWithError() }
     func manager(_ name: String = "a") -> KeyManager { KeyManager(root: root.appending(path: name), iterations: 1000) }
     func file(_ data: Data, _ name: String = "f.bin") throws -> URL { let u = root.appending(path: UUID().uuidString + name); try data.write(to: u); return u }
     func png(_ seed: CGFloat = 0, size: Int = 600) -> Data {
@@ -523,5 +524,271 @@ final class AlbumSealTests: XCTestCase {
         async let a: Void = v.lockAlbum(s.album, pin: pin); async let b: Void = v.lockAlbum(s.album, pin: pin)
         let first = (try? await a) != nil, second = (try? await b) != nil; XCTAssertTrue(first != second, "exactly one of them sets the PIN")
         v.closeAlbum(s.album); await assertShut(v, s.inside); try await v.openAlbum(s.album, pin: pin); try await assertReads(v, s.inside, secret)
+    }
+
+    // MARK: Moving a lot at once, off the main thread
+
+    /// What a phone would find if the app were killed right now: a copy of everything on disk, opened afresh.
+    @MainActor func killed(_ v: VaultStore, _ name: String) throws -> URL {
+        let to = root.appending(path: name); try? FileManager.default.removeItem(at: to)
+        try FileManager.default.copyItem(at: v.files.directory.deletingLastPathComponent().deletingLastPathComponent(), to: to); return to
+    }
+    @MainActor func many(_ v: VaultStore, _ n: Int, in album: UUID?) async throws -> [(VaultItem, Data)] {
+        var out: [(VaultItem, Data)] = []; for k in 0..<n { let d = Data("number \(k)".utf8); out.append((try await put(v, d, "n\(k).bin", in: album), d)) }; return out
+    }
+    @MainActor func testMovingManyOutPutsEveryFileBackUnderTheVault() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin); let all = try await many(v, 60, in: s.album)
+        XCTAssertTrue(v.changesKeys(Set(all.map(\.0.id)), to: nil)); try await v.relocate(Set(all.map(\.0.id)), to: nil)
+        v.closeAlbum(s.album); for (i, d) in all { XCTAssertNil(try now(v, i).sealed); XCTAssertNil(try now(v, i).albumID); try await assertReads(v, i, d) }
+        await assertShut(v, s.inside); XCTAssertEqual(v.rekeyingNow, 0); XCTAssertNil(v.rekeyProgress)
+    }
+    @MainActor func testMovingManyIntoAShutOrOpenAlbumSealsThem() async throws {
+        for open in [false, true] {
+            let s = try await scene(), v = s.v, all = try await many(v, 20, in: nil); if open { try await v.openAlbum(s.album, pin: pin) }
+            try await v.relocate(Set(all.map(\.0.id)), to: s.album); for (i, _) in all { XCTAssertEqual(try now(v, i).sealed, s.album); XCTAssertEqual(try now(v, i).box == nil, open) }
+            v.closeAlbum(s.album); for (i, _) in all { await assertShut(v, i) }
+            try await v.openAlbum(s.album, pin: pin); for (i, d) in all { try await assertReads(v, i, d) }
+            try startOver()
+        }
+    }
+    @MainActor func testMovingBetweenPINAlbumsAtOnceFollowsTheDestination() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("Second"); try await v.lockAlbum(b.id, pin: "135791"); try await v.openAlbum(s.album, pin: pin)
+        try await v.relocate([s.inside.id], to: b.id); XCTAssertEqual(try now(v, s.inside).sealed, b.id); await assertShut(v, s.inside)
+        try await v.openAlbum(b.id, pin: "135791"); try await assertReads(v, s.inside, secret)
+    }
+    @MainActor func testMovingWithNoPINInvolvedNeedsNoKeys() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("Plain"); XCTAssertFalse(v.changesKeys([s.outside.id], to: b.id))
+        try await v.relocate([s.outside.id], to: b.id); XCTAssertEqual(try now(v, s.outside).albumID, b.id); try await assertReads(v, s.outside, plain)
+    }
+    /// Files leave the key while the list on disk still has it, and go under the next one only once that is on disk in both copies.
+    @MainActor func testEveryMomentOfAMoveCanBeRecoveredFrom() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("Second"); try await v.lockAlbum(b.id, pin: "135791"); try await v.openAlbum(s.album, pin: pin)
+        var found: [VaultStore.Midway: URL] = [:], busy = false
+        v.midway = { m in busy = v.rekeyingNow > 0
+            let saved = try? v.files.load()?.0.items.first { $0.id == s.inside.id }
+            XCTAssertEqual(saved?.sealed, m == .left ? s.album : b.id); XCTAssertTrue(s.inside.files.allSatisfy { v.files.under($0, nil) })
+            found[m] = try? self.killed(v, "killed-\(m)")
+        }
+        try await v.relocate([s.inside.id], to: b.id); v.midway = nil; XCTAssertTrue(busy, "a backup must know files are on the move")
+        let left = try VaultStore(root: XCTUnwrap(found[.left]), session: v.session); try await left.openAlbum(s.album, pin: pin); try await assertReads(left, s.inside, secret)
+        left.closeAlbum(s.album); await assertShut(left, s.inside)
+        let saved = try VaultStore(root: XCTUnwrap(found[.saved]), session: v.session); try await saved.openAlbum(b.id, pin: "135791"); try await assertReads(saved, s.inside, secret)
+        saved.closeAlbum(b.id); await assertShut(saved, s.inside)
+        // The newest list is damaged as well: the one before it still opens everything.
+        try Data([1]).write(to: v.files.directory.appending(path: "index.bin"))
+        let old = try VaultStore(root: s.m.root, session: v.session); XCTAssertTrue(old.openedFromPrevious); try await old.openAlbum(b.id, pin: "135791"); try await assertReads(old, s.inside, secret)
+    }
+    @MainActor func testLockingTheVaultMidwayStillFinishesTheMove() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin)
+        v.midway = { if $0 == .left { v.finishAndClose(); XCTAssertFalse(v.isClosed, "it waits for the move") } }
+        try await v.relocate([s.inside.id], to: nil); XCTAssertTrue(v.isClosed)
+        let again = try VaultStore(root: s.m.root, session: v.session); XCTAssertNil(try now(again, s.inside).sealed); XCTAssertNil(try now(again, s.inside).albumID); try await assertReads(again, s.inside, secret)
+    }
+    /// iOS runs out of patience: nothing more can be saved, so what had left the album goes back under its key.
+    @MainActor func testAMoveThatCannotBeSavedLeavesTheAlbumSealed() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin)
+        v.midway = { if $0 == .left { v.close() } }
+        await expect(.closed) { try await v.relocate([s.inside.id], to: nil) }
+        let again = try VaultStore(root: s.m.root, session: v.session); XCTAssertEqual(try now(again, s.inside).sealed, s.album); await assertShut(again, s.inside)
+        try await again.openAlbum(s.album, pin: pin); try await assertReads(again, s.inside, secret)
+    }
+    @MainActor func testTheDestinationGoingAwayMidwayChangesNothing() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("Second"); try await v.openAlbum(s.album, pin: pin)
+        v.midway = { if $0 == .left { try? v.deleteAlbum(b.id) } }
+        await expect(.notFound) { try await v.relocate([s.inside.id], to: b.id) }
+        XCTAssertEqual(try now(v, s.inside).albumID, s.album); v.closeAlbum(s.album); await assertShut(v, s.inside)
+        try await v.openAlbum(s.album, pin: pin); try await assertReads(v, s.inside, secret)
+    }
+    @MainActor func testChangesMadeDuringAMoveAreKept() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin); let all = try await many(v, 3, in: s.album)
+        v.midway = { m in guard m == .left else { return }
+            try? v.deleteForever([all[0].0.id]); try? v.moveToTrash([all[1].0.id]); try? v.move([all[2].0.id], to: nil); try? v.move([all[2].0.id], to: s.album); v.closeAlbum(s.album)
+        }
+        try await v.relocate(Set(all.map(\.0.id)), to: nil); v.midway = nil
+        XCTAssertNil(v.item(all[0].0.id)); XCTAssertNotNil(try now(v, all[1].0).trashedAt)
+        for (i, d) in all.dropFirst() { XCTAssertNil(try now(v, i).sealed); try await assertReads(v, i, d) }; await assertShut(v, s.inside)
+    }
+    /// The album is shut and opened again during the wait, which puts files back under its key. They are looked at again before saving.
+    @MainActor func testTakenOutAgainWhileGoingUnderAKeyStaysReadable() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin)
+        v.midway = { if $0 == .saved { v.midway = nil; try? v.move([s.outside.id], to: nil) } }
+        try await v.relocate([s.outside.id], to: s.album); v.closeAlbum(s.album); XCTAssertNil(try now(v, s.outside).sealed); try await assertReads(v, s.outside, plain)
+    }
+    @MainActor func testDeletingABigPINAlbumLeavesItsItemsReadable() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin); let all = try await many(v, 40, in: s.album)
+        try await v.removeAlbum(s.album); XCTAssertNil(v.album(s.album)); v.closeAllAlbums()
+        for (i, d) in all { XCTAssertNotNil(try now(v, i).trashedAt); XCTAssertNil(try now(v, i).sealed); try await assertReads(v, i, d) }
+    }
+    @MainActor func testDeletingAShutPINAlbumOffTheMainThreadIsRefusedToo() async throws {
+        let s = try await scene(); await expect(.albumShut) { try await s.v.removeAlbum(s.album) }; XCTAssertNotNil(s.v.album(s.album)); await assertShut(s.v, s.inside)
+    }
+    @MainActor func testDeletingAnAlbumWhileItOrTheVaultIsShutKeepsItsKeyOnRecord() async throws {
+        let s = try await scene(), v = s.v; try await v.openAlbum(s.album, pin: pin); var cut: URL?
+        v.midway = { if $0 == .left { cut = try? self.killed(v, "cut"); v.finishAndClose() } }
+        try await v.removeAlbum(s.album); XCTAssertTrue(v.isClosed)
+        let again = try VaultStore(root: s.m.root, session: v.session); XCTAssertNil(again.album(s.album)); XCTAssertEqual(again.index.retired?.map(\.album), [s.album]); try await assertReads(again, s.inside, secret)
+        let k = try VaultStore(root: XCTUnwrap(cut), session: v.session); XCTAssertNotNil(k.album(s.album)); try await k.openAlbum(s.album, pin: pin); try await assertReads(k, s.inside, secret)
+    }
+
+    // MARK: Deleting an album nobody can open
+
+    @MainActor func testAShutAlbumCanBeDeletedForGoodWithItsFiles() async throws {
+        let s = try await scene(), v = s.v, late = try await put(v, Data("late".utf8), in: s.album), folder = try cloud()
+        try await BackupService.choose(folder, for: v); try await BackupService.run(v, envelope: s.m.header().recovery)
+        let owned = try now(v, s.inside).files + now(v, late).files; try v.moveToTrash([late.id])
+        try await v.destroyAlbum(s.album)
+        XCTAssertNil(v.album(s.album)); XCTAssertEqual(v.index.items.map(\.id), [s.outside.id]); XCTAssertTrue(v.trash.isEmpty, "nothing goes to the trash"); try await assertReads(v, s.outside, plain)
+        for f in owned { XCTAssertFalse(FileManager.default.fileExists(atPath: v.files.url(f).path)) }
+        for n in ["index.bin", "index.previous"] { let x = try v.files.openIndex(Data(contentsOf: v.files.directory.appending(path: n))); XCTAssertTrue(x.albums.isEmpty, n); XCTAssertEqual(x.items.count, 1, n) }
+        XCTAssertEqual(v.index.activity?.last?.kind, .deleted)
+        try await BackupService.run(v, envelope: s.m.header().recovery); let left = try FileManager.default.contentsOfDirectory(atPath: blobs(folder, v).path); for f in owned { XCTAssertFalse(left.contains(f.uuidString)) }
+        let again = try VaultStore(root: s.m.root, session: v.session); XCTAssertEqual(again.index.items.count, 1); XCTAssertNil(again.album(s.album))
+    }
+    @MainActor func testOnlyAShutPINAlbumCanBeDeletedThatWay() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("No PIN"); try await v.relocate([s.outside.id], to: b.id)
+        await expect(.notFound) { try await v.destroyAlbum(b.id) }; await expect(.notFound) { try await v.destroyAlbum(UUID()) }
+        try await v.openAlbum(s.album, pin: pin); await expect(.stillMoving) { try await v.destroyAlbum(s.album) }
+        XCTAssertEqual(v.index.items.count, 2); XCTAssertEqual(v.index.albums.count, 2); try await assertReads(v, s.inside, secret); try await assertReads(v, s.outside, plain)
+    }
+    @MainActor func testDeletingAShutAlbumNeverOpensIt() async throws {
+        let s = try await scene(locked: false), v = s.v; try oldLock(v, s.album); let owned = s.inside.files
+        try await v.destroyAlbum(s.album) // an older PIN left the files under the vault's key, so the trash would have shown them
+        XCTAssertTrue(v.trash.isEmpty); XCTAssertNil(v.item(s.inside.id)); XCTAssertFalse(v.openedAlbums.contains(s.album)); for f in owned { XCTAssertThrowsError(try v.files.reader(f)) }
+    }
+    @MainActor func testDeletingOneShutAlbumLeavesAnotherAlone() async throws {
+        let s = try await scene(), v = s.v, b = try v.createAlbum("Second"), other = try await put(v, Data("second".utf8), in: b.id); try await v.lockAlbum(b.id, pin: "135791")
+        try await v.destroyAlbum(s.album); await assertShut(v, other); try await v.openAlbum(b.id, pin: "135791"); try await assertReads(v, other, Data("second".utf8))
+    }
+
+    // MARK: A second vault has a recovery key of its own
+
+    @MainActor func testASecondVaultTakesOnlyAKeyMadeInItAndThenAlbumPINsWork() async throws {
+        let m = manager(), (_, real) = try vault(m), d = try VaultStore(root: m.root, session: m.createDecoy(pin: "975310")), a = try d.createAlbum("Holiday"), i = try await put(d, secret, in: a.id)
+        await expect(.needsRecoveryKey) { try await d.lockAlbum(a.id, pin: self.pin) }
+        XCTAssertThrowsError(try d.setUpTravel(real, manager: m)) { XCTAssertEqual($0 as? VaultError, .wrongRecoveryKey) }; XCTAssertNil(d.index.travelKey)
+        // What Make a new recovery key does, from the same screen.
+        let own = RecoveryKey(); try m.setRecoveryKey(own, for: d.session); try d.update { $0.keyMade = own.digest }; try d.adoptRecovery(own)
+        try await d.lockAlbum(a.id, pin: pin); await assertShut(d, i); await expect(.wrongRecoveryKey) { try await d.rescueAlbum(a.id, with: real) }
+        try await d.rescueAlbum(a.id, with: own); try await assertReads(d, i, secret)
+        XCTAssertNoThrow(try m.unlock(recovery: real), "the main vault's key is untouched")
+    }
+    @MainActor func testARefusedKeySaysTheSameEverywhere() async throws {
+        let m = manager(), (v, real) = try vault(m, travel: false), d = try VaultStore(root: m.root, session: m.createDecoy(pin: "975310"))
+        XCTAssertThrowsError(try v.setUpTravel(RecoveryKey(), manager: m)) { XCTAssertEqual($0 as? VaultError, .wrongRecoveryKey) }
+        XCTAssertThrowsError(try d.setUpTravel(real, manager: m)) { XCTAssertEqual($0 as? VaultError, .wrongRecoveryKey) }
+        for word in ["decoy", "other vault", "main"] { XCTAssertFalse(RecoveryKeySheet.refused.lowercased().contains(word)) }
+    }
+
+    // MARK: Originals that space saver keeps only in the backup folder
+
+    @MainActor func blobs(_ folder: URL, _ v: VaultStore) -> URL { folder.appending(path: "\(BackupService.folderName(v.index.backupID))/blobs") }
+    struct Far { let s: Scene, folder: URL, photo: VaultItem, big: Data, copy: URL; let file: UUID }
+    /// A big photo in the album, slimmed before the PIN was set, so its original is only in the folder, under the vault's key.
+    @MainActor func far() async throws -> Far {
+        let s = try await scene(locked: false), v = s.v, folder = try cloud(), big = png(0.3, size: 3000) + Data(count: 900_000)
+        let i = try await v.add(.init(url: file(big, "big.png"), name: "big.png", type: .png), to: s.album)
+        try await BackupService.choose(folder, for: v); try await backUp(s); let freed = try await BackupService.slim(i, in: v); XCTAssertGreaterThan(freed, 0); try await backUp(s)
+        let o = try XCTUnwrap(try now(v, i).originalBlobID), copy = blobs(folder, v).appending(path: o.uuidString)
+        try await v.lockAlbum(s.album, pin: pin); XCTAssertTrue(own(v, o, copy)); return Far(s: s, folder: folder, photo: i, big: big, copy: copy, file: o)
+    }
+    @MainActor func backUp(_ s: Scene) async throws { try await BackupService.run(s.v, envelope: s.m.header().recovery) }
+    /// Whether the vault's key alone opens it.
+    @MainActor func own(_ v: VaultStore, _ id: UUID, _ u: URL) -> Bool { (try? v.files.ownReader(id, at: u)) != nil }
+    /// Restores the folder as it is now, and reads the original with the album's PIN, or without it if it has none.
+    @MainActor func assertRestores(_ f: Far, key: RecoveryKey? = nil, _ why: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let n = manager("r-\(UUID().uuidString)"), r = try BackupService.restore(from: f.folder, key: key ?? f.s.key, pin: "111222", manager: n); XCTAssertEqual(r.skipped, 0, why, file: file, line: line)
+        let back = try VaultStore(root: n.root, session: r.session)
+        if let a = try now(back, f.photo).sealed { await assertShut(back, f.photo, file: file, line: line); try await back.openAlbum(a, pin: pin) }
+        try await assertReads(back, f.photo, f.big, file: file, line: line); XCTAssertNil(try now(back, f.photo).originalBox, why, file: file, line: line)
+        back.closeAllAlbums(); if try now(back, f.photo).sealed != nil { await assertShut(back, f.photo, file: file, line: line) }
+    }
+    @MainActor func testTheNextBackupLocksAnOriginalWithItsAlbumWhileItIsShut() async throws {
+        let f = try await far(), v = f.s.v; try await backUp(f.s)
+        XCTAssertFalse(own(v, f.file, f.copy), "the vault's key alone must not open it any more"); XCTAssertTrue(VaultFiles.intact(f.file, at: f.copy)); XCTAssertNotNil(try now(v, f.photo).originalBox); XCTAssertNil(v.index.rekeyed)
+        let check = try await BackupService.rehearse(v, key: f.s.key); XCTAssertEqual(check.lost, 0); XCTAssertEqual(check.repaired, 0); try await assertRestores(f, "after a whole backup")
+        let kept = try Data(contentsOf: f.copy); try await backUp(f.s); XCTAssertEqual(try Data(contentsOf: f.copy), kept, "once is enough")
+    }
+    @MainActor func testALockedOriginalOpensOnlyWithItsAlbum() async throws {
+        let f = try await far(), v = f.s.v; try await backUp(f.s); let out = root.appending(path: "out.png")
+        do { try await BackupService.exportOriginal(try now(v, f.photo), in: v, to: out); XCTFail("read while its album is shut") } catch {}
+        await expect(.albumShut) { try await BackupService.bringBack(f.photo, in: v) }
+        try await v.openAlbum(f.s.album, pin: pin); try? FileManager.default.removeItem(at: out); try await BackupService.exportOriginal(try now(v, f.photo), in: v, to: out); XCTAssertEqual(try Data(contentsOf: out), f.big)
+        try await BackupService.bringBack(f.photo, in: v); try await assertReads(v, f.photo, f.big); XCTAssertNil(try now(v, f.photo).originalBlobID); XCTAssertNil(try now(v, f.photo).originalBox)
+        v.closeAlbum(f.s.album); await assertShut(v, f.photo)
+        let before = try Data(contentsOf: f.copy); try await backUp(f.s); XCTAssertNil(v.index.spent); try await assertRestores(f, "brought back")
+        try before.write(to: f.copy); try await assertRestores(f, "stopped before the copy was brought in line")
+    }
+    /// The index in the folder always opens the copy beside it, whichever of the two was written last.
+    @MainActor func testABackupCutShortWhileLockingAnOriginalStillRestores() async throws {
+        let f = try await far(), v = f.s.v, before = try Data(contentsOf: f.copy)
+        // The copy can't be written: the backup finishes, and the original waits for the next one.
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: f.copy.path); try await backUp(f.s)
+        XCTAssertTrue(own(v, f.file, f.copy)); XCTAssertTrue(v.index.rekeyed?.contains(f.file) ?? false); try await assertRestores(f, "new index, old copy")
+        // Killed there, and tried again by the next run of the app.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: f.copy.path); v.close()
+        let again = try VaultStore(root: f.s.m.root, session: v.session); try await BackupService.run(again, envelope: f.s.m.header().recovery)
+        XCTAssertFalse(own(again, f.file, f.copy)); XCTAssertFalse(again.index.rekeyed?.contains(f.file) ?? false); try await assertRestores(f, "finished the second time")
+        try before.write(to: f.copy); try await assertRestores(f, "index written, copy not yet")
+        // The spare copy of the index on the phone knows the key too.
+        try await BackupService.run(again, envelope: f.s.m.header().recovery); let spare = try again.files.openIndex(Data(contentsOf: again.files.directory.appending(path: "index.previous"))); XCTAssertNotNil(spare.items.first { $0.id == f.photo.id }?.originalBox)
+    }
+    @MainActor func testAnOriginalComesBackUnderTheVaultOnceItsItemLeaves() async throws {
+        let f = try await far(), v = f.s.v; try await backUp(f.s); let index = f.copy.deletingLastPathComponent().deletingLastPathComponent().appending(path: "index.bin"), old = try Data(contentsOf: index), locked = try Data(contentsOf: f.copy)
+        try await v.openAlbum(f.s.album, pin: pin); try await v.relocate([f.photo.id], to: nil); v.closeAlbum(f.s.album)
+        XCTAssertNotNil(try now(v, f.photo).originalKey); XCTAssertNil(try now(v, f.photo).originalBox)
+        // Readable at once, before any backup.
+        let out = root.appending(path: "out.png"); try await BackupService.exportOriginal(try now(v, f.photo), in: v, to: out); XCTAssertEqual(try Data(contentsOf: out), f.big)
+        try await assertRestores(f, "nothing in the folder has changed yet")
+        try await backUp(f.s); XCTAssertTrue(own(v, f.file, f.copy)); XCTAssertNil(try now(v, f.photo).originalKey); let new = try Data(contentsOf: index); try await assertRestores(f, "after a whole backup")
+        try old.write(to: index); try await assertRestores(f, "copy done, index not yet")
+        try new.write(to: index); try locked.write(to: f.copy); try await assertRestores(f, "the copy couldn't be reached, so the index kept its key")
+    }
+    @MainActor func testRemovingThePINOrDeletingTheAlbumKeepsTheOriginal() async throws {
+        for way in 0..<3 {
+            let f = try await far(), v = f.s.v; try await backUp(f.s)
+            switch way { case 0: try await v.openAlbum(f.s.album, pin: pin); try await v.unlockAlbum(f.s.album); case 1: try await v.rescueAlbum(f.s.album, with: f.s.key); default: try await v.openAlbum(f.s.album, pin: pin); try await v.removeAlbum(f.s.album) }
+            XCTAssertNil(try now(v, f.photo).sealed); XCTAssertNotNil(try now(v, f.photo).originalKey); try await backUp(f.s); try await backUp(f.s); XCTAssertTrue(own(v, f.file, f.copy)); XCTAssertNil(v.index.retired)
+            try await BackupService.bringBack(f.photo, in: v); try await assertReads(v, f.photo, f.big); try await assertRestores(f, "way \(way)")
+            try startOver()
+        }
+    }
+    @MainActor func testAnOriginalFollowsItsItemToAnotherPINAlbum() async throws {
+        let f = try await far(), v = f.s.v, b = try v.createAlbum("Second"); try await v.lockAlbum(b.id, pin: pin); try await backUp(f.s)
+        try await v.openAlbum(f.s.album, pin: pin); try await v.relocate([f.photo.id], to: b.id); v.closeAllAlbums(); XCTAssertEqual(try now(v, f.photo).sealed, b.id); XCTAssertNil(try now(v, f.photo).originalKey)
+        try await assertRestores(f, "before a backup"); try await backUp(f.s); XCTAssertFalse(own(v, f.file, f.copy)); try await assertRestores(f, "after one")
+        try await v.destroyAlbum(f.s.album); try await v.openAlbum(b.id, pin: pin); try await BackupService.bringBack(f.photo, in: v); try await assertReads(v, f.photo, f.big)
+    }
+    @MainActor func testAnOriginalUnderAnOlderRecoveryKeyWaitsForItsPIN() async throws {
+        let f = try await far(), v = f.s.v, next = try renew(f.s); try await backUp(f.s); XCTAssertFalse(own(v, f.file, f.copy))
+        try await assertRestores(f, key: next, "its album's PIN still opens it")
+    }
+    @MainActor func testAnotherFolderTakesALockedOriginalAlong() async throws {
+        let f = try await far(), v = f.s.v, next = root.appending(path: "next"); try FileManager.default.createDirectory(at: next, withIntermediateDirectories: true); try await backUp(f.s)
+        try await BackupService.choose(next, for: v); try await backUp(f.s); let copy = blobs(next, v).appending(path: f.file.uuidString); XCTAssertFalse(own(v, f.file, copy))
+        try await assertRestores(Far(s: f.s, folder: next, photo: f.photo, big: f.big, copy: copy, file: f.file), "from the new folder")
+        // Missing everywhere, and the album is shut: say so, and never give the original up unseen.
+        try FileManager.default.removeItem(at: f.copy); try FileManager.default.removeItem(at: copy); let empty = root.appending(path: "empty"); try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        await expect(.originalsMissing(1)) { try await BackupService.choose(empty, for: v) }; await expect(.albumShut) { try await BackupService.choose(empty, for: v, givingUp: true) }; XCTAssertNotNil(try now(v, f.photo).originalBlobID)
+    }
+    /// Space saver never leaves an original in the folder under the key of an album its item has left.
+    @MainActor func testSpaceSaverWaitsForTheCopyToLeaveTheAlbumsKey() async throws {
+        let s = try await scene(), v = s.v, folder = try cloud(); try await v.openAlbum(s.album, pin: pin); let big = png(0.3, size: 3000) + Data(count: 900_000), i = try await v.add(.init(url: file(big, "big.png"), name: "big.png", type: .png), to: s.album)
+        try await BackupService.choose(folder, for: v); try await backUp(s); try await v.relocate([i.id], to: nil)
+        await expect(.backupUnavailable) { _ = try await BackupService.slim(try self.now(v, i), in: v) }; try await assertReads(v, i, big)
+        try await backUp(s); let freed = try await BackupService.slim(try now(v, i), in: v); XCTAssertGreaterThan(freed, 0); XCTAssertTrue(own(v, i.blobID, blobs(folder, v).appending(path: i.blobID.uuidString)))
+    }
+    /// Entering the PIN moves something put in while the album was shut from its one-off key to the album's. A backup stopped before its
+    /// copy followed must still restore.
+    @MainActor func testABackupCutShortAfterThePINStillRestoresWhatWasPutInWhileShut() async throws {
+        let s = try await scene(), v = s.v, folder = try cloud(), late = Data("late".utf8), i = try await put(v, late, in: s.album); try await BackupService.choose(folder, for: v); try await backUp(s)
+        let copy = blobs(folder, v).appending(path: i.blobID.uuidString), before = try Data(contentsOf: copy)
+        try await v.openAlbum(s.album, pin: pin); v.closeAlbum(s.album); XCTAssertNotNil(v.index.spent); try await backUp(s); XCTAssertNil(v.index.spent); XCTAssertNotEqual(try Data(contentsOf: copy), before)
+        try before.write(to: copy) // the index is written before the copy, so this is what an interruption leaves
+        let n = manager("n"), r = try BackupService.restore(from: folder, key: s.key, pin: "111222", manager: n); XCTAssertEqual(r.skipped, 0)
+        let back = try VaultStore(root: n.root, session: r.session); await assertShut(back, i); try await back.openAlbum(s.album, pin: pin); try await assertReads(back, i, late)
+    }
+    @MainActor func testASharedCopyCarriesNoKeyOfItsOriginal() async throws {
+        var i = VaultItem(kind: .photo, filename: "a", type: "public.heic", byteCount: 1, createdAt: .now, blobID: UUID(), digest: Data()); i.originalBox = Data([1]); i.originalKey = Data([2])
+        XCTAssertNil(i.forSharing().originalBox); XCTAssertNil(i.forSharing().originalKey)
     }
 }
