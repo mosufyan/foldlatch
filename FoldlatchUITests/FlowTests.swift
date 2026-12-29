@@ -442,7 +442,7 @@ import XCTest
     }
     /// A Live Photo plays, shows what it holds, and can be turned into a still.
     func testLivePhoto() {
-        start(); onboard(); loaded(30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeUp() }; shot("l0-grid"); wait(p).tap()
+        start(); onboard(); loaded(30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeDown() } // the library opens at the newest, and this one is older; shot("l0-grid"); wait(p).tap()
         let live = app.buttons["live"]; wait(live); sleep(1); shot("l1-viewer"); live.tap(); usleep(900_000); shot("l2-playing"); wait(app.buttons["Live"], 10); app.images["photo-photo13.jpg"].press(forDuration: 1.5); wait(app.buttons["Live"], 5)
         tapFront("More"); wait(app.buttons["Details"]).tap(); let drop = app.buttons["Keep only the still"]; for _ in 0..<4 where !drop.exists || !drop.isHittable { app.swipeUp() }; shot("l3-details"); drop.tap(); sleep(1); XCTAssertFalse(live.exists)
     }
