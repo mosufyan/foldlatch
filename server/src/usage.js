@@ -25,11 +25,12 @@ export class Usage {
   }
 }
 /** When uploads start again. The upload and download counts start over each month; a full store doesn't empty by itself. */
-const resume = stopped => {
+export const resume = stopped => {
   const full = stopped.includes("stored"), counts = stopped.some(k => k !== "stored"), room = "stored files have expired or been deleted and a daily check finds less than 95% in use";
   return full && counts ? `Uploads start again next month, once ${room}.` : full ? `Uploads start again once ${room}. A new month alone doesn’t free any space.` : "Uploads start again next month, when the counts start over.";
 };
+/** The same facts in plain words, for mail apps that show no design. */
 export const report = (u, stopped) => [
   `Foldlatch’s file storage this month: ${(u.stored / 1e9).toFixed(2)} GB of ${FREE.stored / 1e9} GB stored, ${u.writes.toLocaleString("en")} of ${FREE.writes.toLocaleString("en")} uploads, ${u.reads.toLocaleString("en")} of ${FREE.reads.toLocaleString("en")} downloads.`,
-  ...(stopped.length ? [`${resume(stopped)} Files already stored still open.`, "Nothing beyond the free allowance is charged. To pay for more instead, raise the limits in server/src/usage.js."] : ["Uploads stop on their own at 95%, before anything is charged."]),
+  ...(stopped.length ? [resume(stopped), "Nothing beyond the free allowance is charged. To pay for more instead, raise the limits in server/src/usage.js."] : []),
 ].join("\n\n");

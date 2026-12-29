@@ -2,7 +2,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Share, mac } from "./share.js"; import { DAILY, Meter, network } from "./meter.js";
 import { alertMessage, handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS, trustMessage } from "./http.js";
-import { Refused } from "./share.js"; import { Usage, report } from "./usage.js"; import { CHAT, Invite, Mailbox, Media, Trust } from "./chat.js"; import { handleChat } from "./chat-http.js";
+import { Refused } from "./share.js"; import { Usage } from "./usage.js"; import { CHAT, Invite, Mailbox, Media, Trust } from "./chat.js"; import { handleChat } from "./chat-http.js";
 
 /** Counts for one day, then forgets. Named by a keyed hash, so it holds no address of any kind. */
 export class MeterObject extends DurableObject {
@@ -29,7 +29,7 @@ async function watch(env) {
   const { fresh, halted, stopped, usage: u } = await usage(env).review(stored, listed);
   console.log("storage", JSON.stringify(u));
   if (!fresh.length && !halted.length || !env.ALERT_TO || !env.MAIL_KEY) return;
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(alertMessage(env.MAIL_FROM, env.ALERT_TO, report(u, stopped), stopped.length > 0)) });
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(alertMessage(env.MAIL_FROM, env.ALERT_TO, u, stopped)) });
   if (r.ok) await usage(env).told({ fresh, halted }); else console.error("alert mail failed", r.status);
 }
 const take = async (env, what, max, n = 1) => env.METERS.get(env.METERS.idFromName(await mac(env.SECRET, `meter|${what}`))).take(max, n);

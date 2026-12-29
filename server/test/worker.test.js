@@ -70,5 +70,5 @@ test("jumping straight past both marks sends one email, the one that says upload
 test("the report says truly when uploads start again", async () => {
   const { report } = await import("../src/usage.js"), u = { stored: 9.6e9, writes: 960000, reads: 5 };
   const full = report(u, ["stored"]), counts = report(u, ["writes"]), both = report(u, ["stored", "writes"]), near = report(u, []);
-  assert.ok(full.includes("expired or been deleted") && full.includes("A new month alone doesn’t free any space")); assert.ok(counts.includes("next month, when the counts start over") && !counts.includes("deleted")); assert.ok(both.includes("next month, once stored files have expired")); assert.ok(near.includes("stop on their own at 95%") && !near.includes("start again"));
+  assert.ok(full.includes("expired or been deleted") && full.includes("A new month alone doesn’t free any space")); assert.ok(counts.includes("next month, when the counts start over") && !counts.includes("deleted")); assert.ok(both.includes("next month, once stored files have expired")); assert.ok(near.includes("9.60 GB of 10 GB") && !near.includes("start again"));
 });
