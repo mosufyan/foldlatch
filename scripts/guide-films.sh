@@ -5,13 +5,11 @@ cd "$(dirname "$0")/.." || exit 1
 python3 - <<'P'
 import json, os, re, shutil
 ids = re.findall(r'\.init\(id: "([a-z]+)", title:', open("Foldlatch/UI/GuideView.swift").read())
-drawn = {"camera"}  # the simulator has no camera to film, so this page keeps its drawn demo
 out = "Foldlatch/Films"; shutil.rmtree(out, ignore_errors=True); os.makedirs(out)
 steps, missing = {}, []
 for folder, tail in (("website/media", ""), ("website/media/dark", "-dark")):
     noted = json.load(open(folder + "/steps.json")) if os.path.exists(folder + "/steps.json") else {}
     for i in ids:
-        if i in drawn: continue
         f = f"{folder}/{i}{tail}.mp4"
         if not os.path.exists(f): missing.append(f); continue
         shutil.copy(f, f"{out}/guide-{i}{tail}.mp4")

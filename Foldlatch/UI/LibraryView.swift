@@ -310,6 +310,7 @@ struct AlbumView: View {
 struct AlbumGate: View {
     @Environment(VaultStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var type
     let album: Album
     @State private var pin = ""
     @State private var busy = false
@@ -322,9 +323,9 @@ struct AlbumGate: View {
         "This deletes “\(album.name)” and everything in it without opening it. Nothing goes to the trash, and nobody can bring it back, not even with the PIN or your recovery key." + (store.index.backupBookmark == nil ? "" : " Copies in your backup folder are deleted the next time you back up.")
     }
     var body: some View {
-        ZStack { Color.night.ignoresSafeArea(); VStack(spacing: 24) { AlbumPaper(tint: album.tint, size: 84, locked: true); Text(wrong ? said : "This album has its own PIN").multilineTextAlignment(.center).font(.display(.title3)).foregroundStyle(.white); PINPad(pin: $pin, busy: busy) { go() }
+        ZStack { Color.night.ignoresSafeArea(); GeometryReader { g in ScrollView { VStack(spacing: 24) { if !type.isAccessibilitySize { AlbumPaper(tint: album.tint, size: 84, locked: true) }; Text(wrong ? said : "This album has its own PIN").multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).font(.display(.title3)).foregroundStyle(.white); PINPad(pin: $pin, busy: busy) { go() }
             Button("Forgot the PIN?") { forgot = true }.font(.subheadline).foregroundStyle(.white).frame(minHeight: 44).contentShape(.rect).disabled(busy).accessibilityIdentifier("album-forgot")
-        }.padding() }
+        }.padding().frame(maxWidth: .infinity, minHeight: g.size.height) }.scrollBounceBehavior(.basedOnSize) } }
         // Kept in a menu, away from the PIN pad: it's only for an album nobody can open any more, and it never opens one.
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Menu("Locked album options", systemImage: "ellipsis") { Button("Delete without opening", systemImage: "trash", role: .destructive) { erasing = true }.accessibilityIdentifier("album-erase") }.disabled(busy).accessibilityIdentifier("album-gate-menu") } }
         .alert("Delete this album forever?", isPresented: $erasing) { Button("Delete forever", role: .destructive) { erase() }; Button("Cancel", role: .cancel) {} } message: { Text(warning) }

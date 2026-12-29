@@ -427,8 +427,10 @@ struct TalkPicker: View {
                     }
                     Text("A voice speaks the translation in place of the original one, and the music stays. On sites that stream, the page opens again first. Nothing is sent anywhere, and nothing is kept once the player closes.")
                         .font(.footnote).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
-                }.padding(.horizontal, wide ? 40 : 24).padding(.top, wide ? 16 : 28).padding(.bottom, 90)
+                }.padding(.horizontal, wide ? 40 : 24).padding(.top, wide ? 16 : 28).padding(.bottom, wide ? 90 : 150)
             }
+            // Words fade out before they reach the button.
+            if !wide { VStack(spacing: 0) { Spacer(minLength: 0); LinearGradient(stops: [.init(color: .black.opacity(0), location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom).frame(height: 170) }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true) }
             Button(action: done) { Image(systemName: "xmark").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).frame(width: 48, height: 48) }
                 .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).padding(20).accessibilityLabel("Done").accessibilityIdentifier("talk-done")
         }

@@ -84,6 +84,41 @@ import UIKit
         b.frameLength = b.frameCapacity; for k in 0..<Int(b.frameLength) { let t = Double(k) / rate; out[k] = Float(0.15 * sin(2 * .pi * 220 * t) * abs(sin(t * 3))) }
         try file.write(from: b); return u
     }
+    /// The simulator opens the real camera but has no lens, so its viewfinder is grey and its shutter does nothing. With "-lens" one of the
+    /// simulator's own sample photos is put behind the camera's real controls, and the shutter hands that photo on just as the camera would.
+    static func aim(_ c: UIImagePickerController) {
+        guard args.contains("-lens"), let media = ProcessInfo.processInfo.environment["SIMULATOR_SHARED_RESOURCES_DIRECTORY"], let all = UIImage(contentsOfFile: media + "/Media/DCIM/100APPLE/IMG_0005.JPG") else { return }
+        let size = CGSize(width: 1500, height: 2000), k = max(size.width / all.size.width, size.height / all.size.height), f = UIGraphicsImageRendererFormat(); f.scale = 1
+        let scene = UIGraphicsImageRenderer(size: size, format: f).image { _ in all.draw(in: .init(x: (size.width - all.size.width * k) * 0.62, y: (size.height - all.size.height * k) / 2, width: all.size.width * k, height: all.size.height * k)) }
+        Task { [weak c] in
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(100)); guard let c else { return }
+                guard let finder = Self.finder(in: c.view), let home = finder.superview else { continue }
+                let box = UIView(frame: finder.frame), view = UIImageView(image: scene); box.clipsToBounds = true; box.isUserInteractionEnabled = false; box.backgroundColor = .black; view.frame = box.bounds.insetBy(dx: -14, dy: -18); view.contentMode = .scaleAspectFill; box.addSubview(view); home.addSubview(box)
+                let press = Shutter(c, box, scene), tap = UITapGestureRecognizer(target: press, action: #selector(Shutter.tapped)); tap.cancelsTouchesInView = false; tap.delegate = press; c.view.addGestureRecognizer(tap); objc_setAssociatedObject(c, Unmanaged.passUnretained(c).toOpaque(), press, .OBJC_ASSOCIATION_RETAIN)
+                // A hand is never quite still. Moved by hand too, since a test waits for animations to end.
+                var t = 0.0; while !press.used, home.window != nil || t < 1 { t += 1 / 60; view.transform = .init(translationX: 7 * sin(t * 1.1), y: 8 * sin(t * 0.8 + 1)); try? await Task.sleep(for: .milliseconds(16)) }
+                return
+            }
+        }
+    }
+    /// The camera's picture area: as wide as the screen and four thirds as high.
+    private static func finder(in v: UIView) -> UIView? {
+        if v.frame.minY > 40, v.frame.width > 300, abs(v.frame.height - v.frame.width * 4 / 3) < 3 { return v }
+        for x in v.subviews { if let f = finder(in: x) { return f } }
+        return nil
+    }
+    private final class Shutter: NSObject, UIGestureRecognizerDelegate {
+        weak var camera: UIImagePickerController?; let box: UIView, scene: UIImage; var used = false
+        init(_ c: UIImagePickerController, _ b: UIView, _ s: UIImage) { camera = c; box = b; scene = s }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith o: UIGestureRecognizer) -> Bool { true }
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            guard let c = camera, !used else { return }
+            let p = g.location(in: c.view), low = box.convert(box.bounds, to: c.view).maxY; guard abs(p.x - c.view.bounds.midX) < 45, p.y > low + 10, p.y < low + 105 else { return }
+            used = true; box.alpha = 0; UIView.animate(withDuration: 0.25, delay: 0.08) { self.box.alpha = 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { c.delegate?.imagePickerController?(c, didFinishPickingMediaWithInfo: [.originalImage: self.scene]) }
+        }
+    }
     static func seed(_ store: VaultStore) {
         guard args.contains("-seed"), store.session.isPrimary, store.index.items.isEmpty else { return }
         Task {
@@ -99,6 +134,11 @@ import UIKit
                 for (site, user) in [("shop.example", "ana@example.org"), ("bank.example", "ana.silva")] {
                     var r = PrivateRecord.blank(.login); r.title = site; r.set("Website", "https://" + site); r.set("Username", user); r.passkeys = [Passkey(site: site, user: user, handle: Data(user.utf8))]; try? store.save(r)
                 }
+            }
+            if args.contains("-lived") { // a vault that has been in use for a while, for the films
+                var log: [VaultEvent] = []; let day = 86_400.0
+                for (ago, kind, detail) in [(6.1, .shared, "1 item"), (5.2, .exported, "2 files"), (3.4, .stopped, ""), (2.3, .deleted, "3 items"), (1.2, .shared, "2 items"), (1.1, .pinChanged, ""), (0.02, .screenshot, "")] as [(Double, VaultEvent.Kind, String)] { log = VaultEvent.adding(kind, detail, to: log, at: .now.addingTimeInterval(-ago * day)) }
+                try? store.update { $0.activity = log; $0.people = [KnownPerson(name: "Mum", secret: .random(32), showed: true), KnownPerson(name: "Ben", secret: .random(32), showed: false)] }
             }
             let a = try? store.createAlbum("Lisbon", tint: 3); _ = try? store.createAlbum("Papers", tint: 1)
             let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
@@ -119,6 +159,7 @@ import UIKit
                 var v = VaultStore.Incoming(url: u, name: "Voice note 21 Dec 2026 at 9.41.m4a", type: .mpeg4Audio); v.deleteAfter = true
                 if let i = try? await store.add(v) { try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == i.id }) { x.items[k].wave = (0..<72).map { UInt8(40 + 200 * abs(sin(Double($0) * 0.37) * cos(Double($0) * 0.11))) }; x.items[k].duration = 6; x.items[k].text = "Call the landlord about the deposit on Friday, and ask for the receipt." } } }
             }
+            if args.contains("-lived") { let u = URL.cachesDirectory.appending(path: "Vault backup"); try? FileManager.default.removeItem(at: u); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); try? await BackupService.choose(u, for: store) }
             if args.contains("-expiry") { // a passport due soon, and a licence scan whose date can be found
                 var r = PrivateRecord.blank(.identity); r.title = "Passport"; r.expires = Calendar.current.date(byAdding: .day, value: 21, to: .now); try? store.save(r)
                 if let u = try? TemporaryCopy.write(Data("Licence".utf8), "licence.txt"), let i = try? await store.add(.init(file: u, name: "licence.txt")) {

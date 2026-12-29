@@ -6,7 +6,11 @@ struct CameraView: UIViewControllerRepresentable {
     let done: (Result<URL, Error>) -> Void
     @Environment(\.dismiss) private var dismiss
     func makeUIViewController(context: Context) -> UIImagePickerController {
-        let c = UIImagePickerController(); c.sourceType = .camera; c.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]; c.videoQuality = .typeHigh; c.delegate = context.coordinator; return c
+        let c = UIImagePickerController(); c.sourceType = .camera; c.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]; c.videoQuality = .typeHigh; c.delegate = context.coordinator
+        #if DEBUG
+        TestSupport.aim(c)
+        #endif
+        return c
     }
     func updateUIViewController(_ c: UIImagePickerController, context: Context) {}
     func makeCoordinator() -> C { C(self) }

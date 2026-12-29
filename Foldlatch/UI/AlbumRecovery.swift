@@ -29,7 +29,7 @@ struct RecoveryKeySheet: View {
                     Section { NavigationLink { Slowed { NewRecoveryView().modifier(CallNotice()) } } label: { Label("Make a new recovery key", systemImage: "key") }.accessibilityIdentifier("album-key-new") } footer: { Text("If you don’t have one for this vault, or yours isn’t accepted, make a new one and carry on. It takes the place of this vault’s old key.") }
                 }
             }
-            .paperBackground().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.immediately).paperBackground().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
             .disabled(busy).overlay { if busy { ProgressView("Checking…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: 16)) } }
             .failureAlert($failure)

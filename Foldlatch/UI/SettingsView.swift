@@ -304,6 +304,7 @@ struct BackupView: View {
     var body: some View {
         PaperList {
             Section { LabeledContent("In this vault", value: String.inflect("^[\(store.index.items.count) item](inflect: true), \(store.storedBytes.formatted(.byteCount(style: .file)))")) } footer: { Text("Everything is stored encrypted on this phone. A backup keeps a second copy somewhere else.") }
+            if let status { Section { HStack { if busy { ProgressView() }; Text(status) } } }
             Section { Button(store.index.backupBookmark == nil ? "Choose a backup folder" : "Change backup folder", systemImage: "folder.badge.plus") { picking = true }
                 if store.index.backupBookmark != nil {
                     Button("Back up now", systemImage: "arrow.triangle.2.circlepath") { backup() }
@@ -315,7 +316,6 @@ struct BackupView: View {
                 Section { Button("Test my backup", systemImage: "checkmark.shield") { rehearse = true } } footer: { Text("Opens the backup with your recovery key and checks every file, without changing anything.") }
                 if Plus.shared.has(.spaceSaver) { Section { Button("Free up space", systemImage: "arrow.down.right.and.arrow.up.left") { slim() } } footer: { Text("Keeps smaller copies of large photos here and leaves the originals in your backup. Don’t delete that folder.") } }
             }
-            if let status { Section { HStack { if busy { ProgressView() }; Text(status) } } }
         }.disabled(busy).paperBackground().navigationTitle("Backup and space").failureAlert($failure)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { if case .success(let u) = $0 { setUp(u) } }
         .alert("Full-size originals are missing", isPresented: .init(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost?.folder) { u in Button("Keep the smaller copies", role: .destructive) { setUp(u, givingUp: true) }; Button("Cancel", role: .cancel) {} } message: { _ in Text((lost?.why ?? "") + " If you still have the folder they’re in, cancel and choose that one. Otherwise the smaller copies become the only ones.") }
