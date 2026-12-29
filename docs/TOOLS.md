@@ -37,8 +37,8 @@ $0.60 + $4.50 + $3.60 = **about $8.70**.
 
 **How Foldlatch stops surprise bills** (`server/src/usage.js`):
 - Every upload and download is counted for the month. Once a day at 06:17 UTC the server also adds up what is really stored.
-- At **80%** of any free allowance it emails `ALERT_TO` once that month.
-- At **95%** it refuses new uploads until the next month. Files already stored still open. The app says the service is busy.
+- At **80%** of any free allowance it emails `ALERT_TO` once that month. If the email can't be sent, it tries again the next day.
+- At **95%** it refuses new uploads and the next daily check emails `ALERT_TO` again. Upload and download counts start over each month; a full store reopens once files expire or are deleted. Files already stored still open. The app says the service is busy.
 - Everything sealed is deleted after 31 days at most (an R2 rule), so storage can't keep growing.
 - To pay for more instead, raise the numbers in `FREE` in `server/src/usage.js` and publish again.
 

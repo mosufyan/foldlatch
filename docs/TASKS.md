@@ -175,3 +175,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Long subtitles are shown in pieces of about two lines
 - [ ] Speech and translation tried on a real iPhone (the simulator has neither)
 - [ ] Kannada and Urdu: Apple offers neither for translation. Waiting on a choice of how to add them
+
+## Storage emails (29 December 2026)
+- [x] When uploads stop at 95% the owner gets a separate email that says so in its subject, heading and preview, even if already warned at 80%
+- [x] It says truly when uploads start again: next month for the counts, once files expire or are deleted for a full store
+- [x] An email that fails to send is tried again at the next daily check

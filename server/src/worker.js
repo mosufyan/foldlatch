@@ -14,6 +14,7 @@ export class UsageObject extends DurableObject {
   usage() { const s = this.ctx.storage; return new Usage({ get: () => s.get("u"), put: u => s.put("u", u) }); }
   async use(kind, n) { return this.ctx.blockConcurrencyWhile(() => this.usage().use(kind, n)); }
   async review(stored, listed) { return this.ctx.blockConcurrencyWhile(() => this.usage().review(stored, listed)); }
+  async told(what) { return this.ctx.blockConcurrencyWhile(() => this.usage().told(what)); }
 }
 const usage = env => env.USAGE.get(env.USAGE.idFromName("r2"));
 /** File storage, counted against the free allowance. */
@@ -22,14 +23,14 @@ const sealed = env => ({
   put: async (k, b) => { if (!await usage(env).use("write")) throw new Refused(507, "full"); return env.SEALED.put(k, b); },
   delete: k => env.SEALED.delete(k),
 });
-/** Every day: add up what is stored, and email the owner the first time anything passes 80% of the free allowance. */
+/** Every day: add up what is stored, and email the owner when anything passes 80% of the free allowance, and again when uploads stop at 95%. */
 async function watch(env) {
   let stored = 0, listed = 0, cursor; do { const l = await env.SEALED.list({ cursor, limit: 1000 }); listed++; for (const o of l.objects) stored += o.size; cursor = l.truncated ? l.cursor : undefined; } while (cursor);
-  const { fresh, stopped, usage: u } = await usage(env).review(stored, listed);
+  const { fresh, halted, stopped, usage: u } = await usage(env).review(stored, listed);
   console.log("storage", JSON.stringify(u));
-  if (!fresh.length || !env.ALERT_TO || !env.MAIL_KEY) return;
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(alertMessage(env.MAIL_FROM, env.ALERT_TO, report(u, stopped))) });
-  if (!r.ok) console.error("alert mail failed", r.status);
+  if (!fresh.length && !halted.length || !env.ALERT_TO || !env.MAIL_KEY) return;
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(alertMessage(env.MAIL_FROM, env.ALERT_TO, report(u, stopped), stopped.length > 0)) });
+  if (r.ok) await usage(env).told({ fresh, halted }); else console.error("alert mail failed", r.status);
 }
 const take = async (env, what, max, n = 1) => env.METERS.get(env.METERS.idFromName(await mac(env.SECRET, `meter|${what}`))).take(max, n);
 

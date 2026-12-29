@@ -14,7 +14,7 @@ test("the code email is branded, private and safe to show", () => {
 });
 
 test("every email carries the same branding, fetches nothing and reads in the dark", () => {
-  const all = [message("a", "b", "12345678"), trustMessage("a", "b", 7), alertMessage("a", "b", "Files: 8.1 GB of 10 GB\nWrites: 12%")];
+  const all = [message("a", "b", "12345678"), trustMessage("a", "b", 7), alertMessage("a", "b", "Files: 8.1 GB of 10 GB\nWrites: 12%"), alertMessage("a", "b", "Files: 9.6 GB of 10 GB", true)];
   for (const m of all) {
     assert.ok(m.html.includes('src="cid:foldlatch-logo"') && m.attachments[0].content_id === "foldlatch-logo", "the logo travels inside the email");
     assert.ok(!/src="https?:/.test(m.html), "opening it fetches nothing");
@@ -30,4 +30,11 @@ test("the storage alert shows the report as written and escapes it", () => {
   assert.equal(m.to[0], "owner@example.com"); assert.ok(m.html.includes("Files: 8.1 GB of 10 GB"));
   assert.ok(!m.html.includes("<script>") && m.html.includes("&lt;script&gt;"));
   assert.ok(!m.html.includes("owner@example.com"), "it doesn't repeat the address");
+});
+
+test("the paused alert never says nothing has stopped", () => {
+  const near = alertMessage("a", "b", "x"), paused = alertMessage("a", "b", "<b>9.6 GB</b>", true);
+  assert.equal(near.subject, "Foldlatch: file storage is near the free limit"); assert.ok(near.html.includes("Nothing has stopped yet"));
+  assert.equal(paused.subject, "Foldlatch: new uploads are paused"); assert.ok(!/Nothing has stopped|near the free limit/.test(paused.html + paused.text));
+  assert.ok(paused.html.includes(">New uploads are paused</h1>") && paused.text.startsWith("New uploads are paused")); assert.ok(!paused.html.includes("<b>9.6"), "still escaped");
 });
