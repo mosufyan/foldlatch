@@ -26,14 +26,42 @@ import WebKit
         detach(); web = w
         let c = w.configuration.userContentController
         c.add(Relay(self), contentWorld: Self.world, name: "film")
-        // Nothing is ever added to the page's own world: a site could find it there and know this is Foldlatch.
+        // Nothing is added to the page's own world: a site could find it there and know this is Foldlatch.
+        dress(c, for: nil)
+    }
+    /// The one site whose streamed sound may be heard, because the person asked for a translation there.
+    @ObservationIgnored private(set) var hearing: String?
+    private func dress(_ c: WKUserContentController, for site: String?) {
+        c.removeAllUserScripts(); hearing = site
+        if site != nil {
+            let secret = "e" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            c.addUserScript(WKUserScript(source: Self.streamScript(secret), injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+            c.addUserScript(WKUserScript(source: "globalThis.secret = \"\(secret)\";", injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
+        }
         c.addUserScript(WKUserScript(source: Self.script, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
+    }
+    /// Nil goes back to adding nothing. Takes hold when the next page loads.
+    func hear(_ site: String?) { if let c = web?.configuration.userContentController, site != hearing { dress(c, for: site) } }
+    /// Finds the page's video again after it was reopened, and carries on from the same moment.
+    func resume(at t: Double, length: Double) async -> Bool {
+        guard let page = web else { return false }
+        for _ in 0..<40 {
+            guard page === web, !Task.isCancelled else { return false }
+            if (try? await page.callAsyncJavaScript("return globalThis.film ? await globalThis.film.find(t, d) : false", arguments: ["t": t, "d": length], in: nil, contentWorld: Self.world)) as? Bool == true { return true }
+            try? await Task.sleep(for: .milliseconds(500))
+        }
+        return false
     }
     func detach() {
         if let c = web?.configuration.userContentController { c.removeScriptMessageHandler(forName: "film", contentWorld: Self.world) }
-        web = nil; lost()
+        web = nil; hearing = nil; lost()
     }
-    func lost() { state = nil; frame = nil; wantsPlayer = false; heard = nil; cue = nil; }
+    @ObservationIgnored let stream = StreamSound()
+    @ObservationIgnored var listeningToStream = false
+    /// When the page last said where it is, so the moments between can be worked out.
+    @ObservationIgnored private var told = 0.0
+    var place: Double? { state.map { s in s.playing ? s.now + min(1, max(0, Date.timeIntervalSinceReferenceDate - told)) * s.rate : s.now } }
+    func lost() { state = nil; frame = nil; wantsPlayer = false; heard = nil; cue = nil; listeningToStream = false; stream.clear() }
     private final class Relay: NSObject, WKScriptMessageHandler {
         weak var to: PageVideo?; init(_ t: PageVideo) { to = t }
         func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { to?.userContentController(c, didReceive: m) }
@@ -50,13 +78,18 @@ import WebKit
             guard let s = State(b) else { return }; state = s; frame = m.frameInfo
             if kind == "full" { wantsPlayer = true }
         case "tick":
-            guard state != nil, let s = State(b) else { return }; state = s
+            guard state != nil, let s = State(b) else { return }; state = s; told = Date.timeIntervalSinceReferenceDate
         case "pcm":
             guard let d = b["d"] as? String, d.count < 200_000, let data = Data(base64Encoded: d), let rate = (b["r"] as? NSNumber)?.doubleValue, (8000...96000).contains(rate) else { return }
             heard?(Self.samples(data), rate, (b["t"] as? NSNumber)?.doubleValue ?? 0)
         case "cue":
             guard let t = b["x"] as? String, let s = (b["s"] as? NSNumber)?.doubleValue, let e = (b["e"] as? NSNumber)?.doubleValue, s.isFinite, e.isFinite else { return }
             cue?(s, e, String(t.prefix(500)), String((b["l"] as? String ?? "").prefix(20)))
+        case "seg":
+            guard listeningToStream, let d = b["d"] as? String, d.utf8.count < 1_500_000, let data = Data(base64Encoded: d), let t = (b["n"] as? NSNumber)?.intValue else { return }
+            let o = (b["o"] as? NSNumber)?.doubleValue ?? 0
+            if b["f"] as? Bool == true { stream.cut() }
+            stream.feed(data, track: t, offset: o.isFinite ? min(max(o, -100_000), 100_000) : 0)
         case "gone": lost()
         default: break
         }
@@ -83,6 +116,72 @@ import WebKit
     /// Stops the page's sound from outside it, for when the page is too busy to listen.
     func silence() { web?.pauseAllMediaPlayback() }
     func settled() async { await sending?.value }
+
+    /// Added only to a site where the person has asked for a translation, before any of its own code runs. It talks to the player under a
+    /// name made up for that one time, through copies of the browser's own functions, so the page has nothing to listen for or call.
+    static func streamScript(_ secret: String) -> String { #"""
+    (() => {
+      const R = Reflect.apply, D = EventTarget.prototype.dispatchEvent, A = EventTarget.prototype.addEventListener, E = CustomEvent, S = JSON.stringify, B = btoa, C2 = String.fromCharCode, U = Uint8Array, doc = document;
+      const tell = o => R(D, doc, [new E("SECRET-seg", { detail: S(o) })]);
+      const tracks = []; let on = false, id = 0;
+      const send = (t, bytes, fresh) => {
+        for (let i = 0; i < bytes.length; i += 393216) {
+          const part = bytes.subarray(i, i + 393216); let s = "";
+          for (let k = 0; k < part.length; k += 16384) s += R(C2, null, part.subarray(k, k + 16384));
+          const o = t.sb.timestampOffset;
+          tell({ k: "seg", n: t.id, o: isFinite(o) ? o : 0, f: fresh && i === 0, d: B(s) });
+        }
+      };
+      const keep = (t, bytes) => {
+        t.rest = t.rest.length ? (() => { const a = new Uint8Array(t.rest.length + bytes.length); a.set(t.rest); a.set(bytes, t.rest.length); return a; })() : bytes.slice();
+        let i = 0;
+        while (t.rest.length - i >= 8) {
+          const b = t.rest, n = ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0, k = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+          if (n < 8 || n > 4194304) { i = b.length; t.frag = null; break; }
+          if (b.length - i < n) break;
+          const box = b.slice(i, i + n); i += n;
+          if (k === "ftyp") t.head = [box];
+          else if (k === "moov") t.head = (t.head && t.head.length === 1 ? t.head : []).concat([box]);
+          else if (k === "moof") t.frag = box;
+          else if (k === "mdat" && t.frag) { t.parts.push([t.frag, box]); t.frag = null; if (t.parts.length > 16) t.parts.shift(); }
+          else continue;
+          if (on && t === tracks[tracks.length - 1]) send(t, box, k === "ftyp" || k === "moof");
+        }
+        t.rest = t.rest.slice(i);
+      };
+      R(A, doc, ["SECRET-want", e => {
+        on = e.detail === "1";
+        const t = tracks[tracks.length - 1];
+        if (on && t && t.head) { t.head.forEach((h, j) => send(t, h, j === 0)); for (const p of t.parts) { send(t, p[0], true); send(t, p[1], false); } }
+        if (on) tell({ k: "has", y: !!(t && t.head) });
+      }, true]);
+      const done = new Set();
+      for (const C of [window.MediaSource, window.ManagedMediaSource]) {
+        let P = C && C.prototype;
+        while (P && !Object.prototype.hasOwnProperty.call(P, "addSourceBuffer")) P = Object.getPrototypeOf(P);
+        if (!P || done.has(P)) continue;
+        done.add(P);
+        const add = P.addSourceBuffer;
+        P.addSourceBuffer = new Proxy(add, { apply(f, me, args) {
+          const sb = R(f, me, args), type = args[0];
+          try {
+            if (/^audio\/mp4/i.test(String(type))) {
+              const t = { id: ++id, sb, rest: new Uint8Array(0), head: null, frag: null, parts: [] };
+              tracks.push(t); if (tracks.length > 2) tracks.shift();
+              const put = sb.appendBuffer;
+              sb.appendBuffer = new Proxy(put, { apply(f, me, args) { const data = args[0];
+                try { const u = data instanceof ArrayBuffer ? new Uint8Array(data) : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null; if (u && u.length && u.length < 8388608) keep(t, u); } catch {}
+                return R(f, me, args);
+              } });
+              const stop = sb.abort;
+              sb.abort = new Proxy(stop, { apply(f, me, args) { t.rest = new Uint8Array(0); t.frag = null; return R(f, me, args); } });
+            }
+          } catch {}
+          return sb;
+        } });
+      }
+    })();
+    """#.replacingOccurrences(of: "SECRET", with: secret) }
 
     static let script = #"""
     (() => {
@@ -163,6 +262,8 @@ import WebKit
         saved = []; if (controls !== null) { v.controls = controls; controls = null; } };
       const hear = async words => {
         if (listening) return "pcm";
+        const live = (v.currentSrc || "").startsWith("blob:") || !!v.srcObject;
+        if (!words && !v.mediaKeys && live) { if (stream(true)) return "stream"; }
         const C = window.AudioContext || window.webkitAudioContext;
         const src = v.currentSrc || v.src || "";
         let same = src.startsWith("blob:") || src.startsWith("data:") || !!v.crossOrigin;
@@ -203,6 +304,13 @@ import WebKit
         }
         return "";
       };
+      let streaming = false, streamed = false;
+      const secret = globalThis.secret || ""; delete globalThis.secret;
+      if (secret) document.addEventListener(secret + "-seg", e => {
+        if (!streaming || typeof e.detail !== "string") return;
+        try { const m = JSON.parse(e.detail); if (m.k === "has") streamed = !!m.y; else if (m.k === "seg") { streamed = true; post(m); } } catch {}
+      }, true);
+      const stream = go => { if (!secret) return false; streaming = go; if (!go) { document.dispatchEvent(new CustomEvent(secret + "-want", { detail: "0" })); return false; } streamed = false; document.dispatchEvent(new CustomEvent(secret + "-want", { detail: "1" })); if (!streamed) { streaming = false; document.dispatchEvent(new CustomEvent(secret + "-want", { detail: "0" })); } return streamed; };
       // The language the site itself found spoken, from its own automatic captions.
       const guess = () => {
         try {
@@ -221,7 +329,7 @@ import WebKit
         if (tap && tap.v === v) { v.muted = false; tap.g.gain.value = quietNow ? 0 : (listening ? level : 1); }
         else v.muted = quietNow || level < 1;
       };
-      const hush = () => { listening = false; level = 1; if (cues) { clearInterval(cues.i); cues.t.mode = cues.was; cues = null; } seen.clear(); if (v && timer) sound(); };
+      const hush = () => { listening = false; level = 1; if (streaming) stream(false); if (cues) { clearInterval(cues.i); cues.t.mode = cues.was; cues = null; } seen.clear(); if (v && timer) sound(); };
       const hold = () => {
         if (!timer || !saved.length) return;
         if (lifted && !v.matches(":popover-open")) { try { if (!v.hasAttribute("popover")) v.setAttribute("popover", "manual"); v.showPopover(); } catch {} }
@@ -264,6 +372,7 @@ import WebKit
           case "open": if (!timer) { quietNow = v.muted; level = 1; } fill(); // fall through
           case "take": owned = false; clearInterval(timer); timer = setInterval(tick, 250); return snap("tick");
           case "look": return snap("tick");
+          case "streams": return !v.mediaKeys && ((v.currentSrc || "").startsWith("blob:") || !!v.srcObject);
           case "board": return board();
           case "still": return still(n);
           case "own": owned = true; v.pause(); return true;
@@ -284,6 +393,18 @@ import WebKit
           case "hush": hush(); seen.clear(); return true;
         }
         tick(); return true;
+      };
+      let sought = false;
+      // One try. The app asks again until it works, since iOS lets a video start only right after being asked to by a person or the app.
+      globalThis.film.find = async (at, length) => {
+        const x = [...document.querySelectorAll("video")].filter(e => { const r = e.getBoundingClientRect(); return r.width >= 120 && r.height >= 70; }).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+        if (!x) return false;
+        if (x.paused) await Promise.race([x.play().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+        // An advert may come first. Only the same video is moved to where it was.
+        if (!sought && isFinite(x.duration) && x.duration > 0 && length > 0 && Math.abs(x.duration - length) < 1.5) { sought = true; if (at > 1) x.currentTime = at; }
+        if (x.paused || x.readyState < 2) return false;
+        if (follow(x) && !timer) post(snap("play"));
+        return true;
       };
     })();
     """#

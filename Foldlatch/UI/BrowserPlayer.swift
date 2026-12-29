@@ -24,6 +24,8 @@ import WebKit
     @ObservationIgnored private var closed = false
     @ObservationIgnored private var held = 0.0
     @ObservationIgnored private var low = false
+    @ObservationIgnored private let tap = VoiceTap()
+    @ObservationIgnored private var fitted = false
     var inPage: Bool { player == nil && !loading }
     static let speeds = [0.5, 0.75, 1, 1.25, 1.5, 2]
 
@@ -94,6 +96,7 @@ import WebKit
             stalled = waiting || p.currentItem?.status == .unknown ? stalled + 0.1 : 0
             if buffering != (stalled > 0.8) { buffering = stalled > 0.8 }
             if stalled > (p.currentItem?.status == .readyToPlay ? 15 : 8) { fallBack(); return }
+            if low { let v: Float = tap.works.load(ordering: .relaxed) ? 1 : 0.15; if p.volume != v { p.volume = v } }
             let t = p.currentTime().seconds, d = p.currentItem?.duration.seconds ?? 0
             if d.isFinite, d > 0 { length = min(d, 1_000_000) }
             if Date.timeIntervalSinceReferenceDate > held {
@@ -146,7 +149,12 @@ import WebKit
     }
     private func lower(_ on: Bool) {
         guard on != low, !closed else { return }; low = on
-        if let p = player { p.volume = on ? 0.15 : 1 } else {
+        if let p = player {
+            tap.on.store(on, ordering: .relaxed); p.volume = on && !tap.works.load(ordering: .relaxed) ? 0.15 : 1
+            guard on, !fitted, let i = p.currentItem else { return }; fitted = true
+            // Only the voices are taken out. Where they can't be, the whole sound is turned down instead.
+            Task { [tap] in if let m = await VoiceTap.fit(tap, to: i.asset), !closed, player?.currentItem === i { i.audioMix = m } }
+        } else {
             page.send("level", on ? 0.15 : 1)
             if on { try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers]); try? AVAudioSession.sharedInstance().setActive(true) }
         }
@@ -417,7 +425,7 @@ struct TalkPicker: View {
                         else { HStack(alignment: .top, spacing: 16) { audio; subtitles } }
                         sourceWide
                     }
-                    Text("A voice reads the translation while the original sound is turned down. Nothing is sent anywhere, and nothing is kept once the player closes.")
+                    Text("A voice speaks the translation in place of the original one, and the music stays. On sites that stream, the page opens again first. Nothing is sent anywhere, and nothing is kept once the player closes.")
                         .font(.footnote).foregroundStyle(.white.opacity(0.65)).fixedSize(horizontal: false, vertical: true)
                 }.padding(.horizontal, wide ? 40 : 24).padding(.top, wide ? 16 : 28).padding(.bottom, 90)
             }

@@ -1,5 +1,6 @@
 import AVFoundation
 import WebKit
+import Synchronization
 import XCTest
 @testable import Foldlatch
 
@@ -213,6 +214,90 @@ import XCTest
         let b = Browser(guarded: false); b.openPlayer()
         XCTAssertNil(b.player); XCTAssertTrue(b.web.configuration.userContentController.userScripts.isEmpty)
     }
+    func testStreamSoundIsReadFromBrokenUpPieces() async throws {
+        let (head, parts) = try await Fragments.make()
+        let s = StreamSound(), all = parts.reduce(head, +)
+        var i = 0; while i < all.count { s.feed(all.subdata(in: i..<min(all.count, i + 1000)), track: 1); i += 1000 }
+        await s.decode(around: 0)
+        XCTAssertGreaterThan(s.reach(from: 0), 1.5)
+        XCTAssertGreaterThan(s.take(from: 0.5, seconds: 1).filter { abs($0) > 0.01 }.count, 1000)
+        s.forgetDecoded(); XCTAssertEqual(s.reach(from: 0), 0)
+    }
+    func testStreamSoundIgnoresRubbishAndProtectedSound() async {
+        let s = StreamSound(); s.feed(Data([0, 0, 0, 1, 1, 2, 3, 4, 5]), track: 1); await s.decode(around: 0)
+        XCTAssertEqual(s.reach(from: 0), 0); XCTAssertTrue(s.take(from: 0, seconds: 1).isEmpty)
+        XCTAssertTrue(StreamSound.locked(Data("xxxxencaxxx".utf8))); XCTAssertFalse(StreamSound.locked(Data("mp4a".utf8)))
+        XCTAssertNil(StreamSound.decodeTime(Data(count: 8)))
+    }
+    /// Music goes through all but untouched, at the right moment, so nothing drifts when the voices are taken out.
+    func testMusicIsLeftAsItWasWhenVoicesAreTakenOut() throws {
+        for (rate, channels) in [(48_000.0, 2), (44_100, 1)] {
+            let s = try XCTUnwrap(VoiceSplit(rate: rate, channels: channels, most: 4096)), n = Int(rate * 3)
+            func note(_ i: Int) -> Float { let t = Double(i) / rate, b = t.truncatingRemainder(dividingBy: 0.5); return Float([220.0, 277.2, 329.6].reduce(0) { $0 + sin(2 * .pi * $1 * t) } * exp(-b * 3) * 0.1) }
+            let lanes = (0..<channels).map { _ in VoiceSplit.Lane.allocate(capacity: 4096) }; defer { lanes.forEach { $0.deallocate() } }
+            var out: [Float] = [], i = 0
+            // Sizes change from call to call, as they do in real playback.
+            for size in (0..<600).map({ [512, 1024, 333, 4096][$0 % 4] }) where i < n { let k = min(size, n - i); for l in lanes { for j in 0..<k { l[j] = note(i + j) } }; XCTAssertTrue(s.run(lanes, k, to: lanes)); out += (0..<k).map { lanes[0][$0] }; i += k; if i >= n { break } }
+            var wrong = 0.0, whole = 0.0; for j in Int(rate)..<n { let want = Double(note(j - s.lag)), got = Double(out[j]); wrong += (got - want) * (got - want); whole += want * want }
+            XCTAssertLessThan(wrong / whole, 0.05, "at \(rate)")
+        }
+        XCTAssertNil(VoiceSplit(rate: 48_000, channels: 6, most: 4096)); XCTAssertNil(VoiceSplit(rate: 0, channels: 2, most: 4096))
+    }
+    /// The background of a stream is there for every moment, without a gap where one piece meets the next, however far into the video.
+    func testAStreamsBackgroundIsUnbroken() async throws {
+        let (head, parts) = try await Fragments.make(seconds: 5)
+        for offset in [0.0, 600] {
+            let s = StreamSound(); s.feed(head, track: 1, offset: offset); for p in parts { s.feed(p, track: 1, offset: offset) }
+            await s.decode(around: offset, apart: true)
+            let x = s.background(from: offset + 0.5, seconds: 3); XCTAssertEqual(x.left.count, Int(3 * StreamSound.full)); XCTAssertEqual(x.left.count, x.right.count)
+            XCTAssertGreaterThan(s.reach(from: offset), offset + 3.5)
+            // A gap would be a run of silence in a steady tone.
+            var quiet = 0, longest = 0; for v in x.left { quiet = abs(v) < 0.002 ? quiet + 1 : 0; longest = max(longest, quiet) }; XCTAssertLessThan(longest, 200, "from \(offset)")
+            s.clear(); XCTAssertTrue(s.background(from: offset + 0.5, seconds: 1).left.isEmpty, "nothing is kept")
+        }
+    }
+    func testPiecesAreMovedToTheirPlace() async throws {
+        let (_, parts) = try await Fragments.make(seconds: 2); let p = parts[1], n = Int(p[p.startIndex]) << 24 | Int(p[p.startIndex + 1]) << 16 | Int(p[p.startIndex + 2]) << 8 | Int(p[p.startIndex + 3])
+        let moof = Data(p.prefix(n)), at = try XCTUnwrap(StreamSound.placed(moof, at: 7)); XCTAssertEqual(StreamSound.decodeTime(at), 7); XCTAssertEqual(at.count, moof.count); XCTAssertNil(StreamSound.placed(Data(count: 8), at: 0))
+    }
+    /// On a page where a translation was asked for, the page still can't see, hear or call the helper.
+    func testTheStreamHelperStaysOutOfThePagesSight() async throws {
+        let b = Browser(); b.web.frame = CGRect(x: 0, y: 0, width: 390, height: 844); XCTAssertNil(b.video.hearing); XCTAssertEqual(b.web.configuration.userContentController.userScripts.count, 1)
+        // iOS only streams to a page that is on screen.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first), w = UIWindow(windowScene: scene); w.rootViewController = UIViewController(); w.rootViewController?.view.addSubview(b.web); w.isHidden = false; defer { w.isHidden = true }
+        b.video.hear("example.com"); XCTAssertEqual(b.web.configuration.userContentController.userScripts.count, 3)
+        let (head, parts) = try await Fragments.make(seconds: 5), sound = (head + parts.reduce(Data(), +)).base64EncodedString()
+        b.web.loadHTMLString("""
+        <title>-</title><video id=v playsinline style='width:320px;height:180px'></video><script>
+        window.seen = []; for (const o of [document, window, EventTarget.prototype]) { const d = o.dispatchEvent; o.dispatchEvent = function (e) { seen.push(e.type); return d.call(this, e); }; }
+        const spy = window.CustomEvent; window.CustomEvent = function (t, o) { seen.push(t); return new spy(t, o); };
+        (async () => { const m = new ManagedMediaSource(); v.disableRemotePlayback = true; document.title = 'opening'; v.preload = 'auto'; v.src = URL.createObjectURL(m); v.play().catch(() => {}); await new Promise(r => m.addEventListener('sourceopen', r, { once: true })); document.title = 'open';
+          const sb = m.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"'); sb.appendBuffer(Uint8Array.from(atob('\(sound)'), c => c.charCodeAt(0))); await new Promise(r => sb.addEventListener('updateend', r, { once: true })); seen = []; document.title = 'fed'; })().catch(e => { document.title = 'failed ' + e; });
+        </script>
+        """, baseURL: URL(string: "https://www.example.com/"))
+        let again = await b.video.resume(at: 2, length: 5); XCTAssertTrue(again, "the video carries on")
+        for _ in 0..<600 where b.web.title != "fed" { try await Task.sleep(for: .milliseconds(100)) }; XCTAssertEqual(b.web.title, "fed")
+        for _ in 0..<300 where b.video.state == nil { try await Task.sleep(for: .milliseconds(100)) }
+        b.video.listeningToStream = true; let kind = await b.video.call("hear") as? String; XCTAssertEqual(kind, "stream")
+        for _ in 0..<100 where !b.video.stream.waiting { try await Task.sleep(for: .milliseconds(100)) }
+        await b.video.stream.decode(around: 0, apart: true); XCTAssertGreaterThan(b.video.stream.background(from: 0.5, seconds: 2).left.count, 90_000, "the stream's sound arrives")
+        let seen = try await b.web.evaluateJavaScript("seen.join() + Object.keys(window).filter(k => /secret|film|fold/i.test(k)).join() + (/native code/.test(Function.prototype.toString.call(ManagedMediaSource.prototype.addSourceBuffer)) ? '' : 'patched')") as? String
+        XCTAssertEqual(seen, "", "the page noticed nothing")
+        // Any other site goes back to nothing being added.
+        b.video.hear(nil); XCTAssertEqual(b.web.configuration.userContentController.userScripts.count, 1); b.forget(); XCTAssertNil(b.video.hearing)
+    }
+    /// In a file played here, the tap takes hold and says so, and lets go again.
+    func testVoicesAreTakenOutWhileAFilePlays() async throws {
+        let u = try await TestSupport.film(160, 90, seconds: 6); defer { try? FileManager.default.removeItem(at: u) }
+        let tap = VoiceTap(), item = AVPlayerItem(asset: AVURLAsset(url: u)), made = await VoiceTap.fit(tap, to: item.asset); item.audioMix = try XCTUnwrap(made)
+        let p = AVPlayer(playerItem: item); try? AVAudioReady.playback(); p.play()
+        for _ in 0..<100 where p.currentTime().seconds < 0.3 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(tap.works.load(ordering: .relaxed)); tap.on.store(true, ordering: .relaxed)
+        for _ in 0..<30 where !tap.works.load(ordering: .relaxed) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(tap.works.load(ordering: .relaxed)); tap.on.store(false, ordering: .relaxed)
+        for _ in 0..<30 where tap.works.load(ordering: .relaxed) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertFalse(tap.works.load(ordering: .relaxed)); p.pause(); p.replaceCurrentItem(with: nil)
+    }
     // MARK: What a hostile page could try
 
     private func page(_ title: String, _ body: String) async throws -> Browser {
@@ -224,7 +309,7 @@ import XCTest
     /// A site must not be able to tell this browser from any other by looking for what the player adds.
     func testAPageFindsNoTraceOfThePlayer() async throws {
         let b = try await page("t", "<video id=v src='v.mp4' style='width:320px;height:180px'></video>"), c = b.web.configuration.userContentController
-        XCTAssertFalse(c.userScripts.isEmpty); XCTAssertFalse(PageVideo.script.contains("CustomEvent"), "nothing is announced where a page can listen")
+        XCTAssertEqual(c.userScripts.count, 1, "only the script the page can't see"); XCTAssertNil(b.video.hearing); XCTAssertFalse(PageVideo.script.contains("__fl"), "no fixed name a page could listen for")
         let odd = try await b.web.evaluateJavaScript("""
         (() => { const out = []; for (const C of [window.MediaSource, window.ManagedMediaSource, window.SourceBuffer, window.HTMLMediaElement, window.HTMLVideoElement, window.EventTarget]) {
             if (!C) continue; for (const k of Object.getOwnPropertyNames(C.prototype)) { const d = Object.getOwnPropertyDescriptor(C.prototype, k); for (const f of [d.value, d.get, d.set]) if (typeof f === "function" && !Function.prototype.toString.call(f).includes("[native code]")) out.push(k); } }
@@ -275,3 +360,29 @@ import XCTest
 }
 
 private actor Counter { var n = 0; func next() -> Int { n += 1; return n } }
+
+/// A few seconds of tone as the fragmented MP4 sound streams are made of.
+private final class Fragments: NSObject, AVAssetWriterDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var head: Data?, parts: [Data] = []
+    func assetWriter(_ w: AVAssetWriter, didOutputSegmentData d: Data, segmentType t: AVAssetSegmentType) { lock.withLock { if t == .initialization { head = d } else { parts.append(d) } } }
+    static func make(seconds: Int = 4) async throws -> (Data, [Data]) {
+        let f = Fragments(), w = AVAssetWriter(contentType: .mpeg4Movie)
+        w.outputFileTypeProfile = .mpeg4CMAFCompliant; w.preferredOutputSegmentInterval = CMTime(seconds: 1, preferredTimescale: 1); w.initialSegmentStartTime = .zero; w.delegate = f
+        let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1])
+        input.expectsMediaDataInRealTime = true; w.add(input); w.startWriting(); w.startSession(atSourceTime: .zero)
+        let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 44_100, channels: 1, interleaved: false)!
+        for k in 0..<(seconds * 10) {
+            let b = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: 4410)!; b.frameLength = 4410
+            for i in 0..<4410 { b.floatChannelData![0][i] = Float(sin(Double(i + k * 4410) * 0.06) * 0.4) }
+            var sb: CMSampleBuffer?
+            var timing = CMSampleTimingInfo(duration: CMTime(value: 1, timescale: 44_100), presentationTimeStamp: CMTime(value: CMTimeValue(k * 4410), timescale: 44_100), decodeTimeStamp: .invalid)
+            CMSampleBufferCreate(allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil, formatDescription: fmt.formatDescription, sampleCount: 4410, sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleSizeEntryCount: 0, sampleSizeArray: nil, sampleBufferOut: &sb)
+            CMSampleBufferSetDataBufferFromAudioBufferList(sb!, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: b.audioBufferList)
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            input.append(sb!)
+        }
+        input.markAsFinished(); await w.finishWriting()
+        return f.lock.withLock { (f.head ?? Data(), f.parts) }
+    }
+}
