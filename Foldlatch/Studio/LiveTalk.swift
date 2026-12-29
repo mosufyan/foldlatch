@@ -107,9 +107,11 @@ struct TalkTrack: Sendable {
         return best
     }
     /// Which of two hearings of the same sound is likelier right: how sure each was, over how much it heard.
-    static func likelier(_ heard: [TalkLanguage: (words: Int, sure: Double)], fallback: TalkLanguage) -> TalkLanguage {
-        let score = { (h: (words: Int, sure: Double)) in h.sure * min(1, Double(h.words) / 6) }
-        guard let best = heard.max(by: { score($0.value) < score($1.value) }), best.value.words > 0 else { return fallback }
-        return best.key
+    /// Nobody asks for a voice in the language they are already hearing, so `asked` has to be clearly the better match. A tie goes to `fallback`.
+    static func likelier(_ heard: [TalkLanguage: (words: Int, sure: Double)], fallback: TalkLanguage, asked: TalkLanguage? = nil) -> TalkLanguage {
+        func score(_ l: TalkLanguage) -> Double { heard[l].map { $0.sure * min(1, Double($0.words) / 6) * (l == asked ? 0.7 : 1) } ?? 0 }
+        let order = [fallback] + TalkLanguage.allCases.filter { $0 != fallback }
+        var best = fallback; for l in order where score(l) > score(best) + 0.001 { best = l }
+        return best
     }
 }

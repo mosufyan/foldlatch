@@ -37,6 +37,10 @@ import XCTest
         XCTAssertGreaterThan(TalkTrack.pace(String(repeating: "a", count: 80), within: 2, base: 0.5), 0.5)
         XCTAssertEqual(TalkTrack.likelier([.hindi: (8, 0.9), .english: (2, 0.3)], fallback: .english), .hindi)
         XCTAssertEqual(TalkTrack.likelier([:], fallback: .english), .english)
+        // Never by chance: a tie goes to the first guess, and the language asked for has to win clearly.
+        for _ in 0..<50 { XCTAssertEqual(TalkTrack.likelier([.hindi: (6, 1), .chinese: (6, 1), .english: (6, 1)], fallback: .english), .english) }
+        XCTAssertEqual(TalkTrack.likelier([.hindi: (6, 0.9), .english: (6, 0.8)], fallback: .english, asked: .hindi), .english)
+        XCTAssertEqual(TalkTrack.likelier([.hindi: (6, 0.95), .english: (6, 0.3)], fallback: .english, asked: .hindi), .hindi)
     }
     func testSoundIsCutAtAQuietMoment() {
         var s = [Float](repeating: 0.5, count: 16_000 * 4); for i in 48_000..<52_000 { s[i] = 0 }
@@ -153,6 +157,26 @@ import XCTest
         XCTAssertTrue(lowered)
         t.choice = TalkChoice()
         XCTAssertNil(t.subtitle); XCTAssertNil(t.spoken); XCTAssertFalse(lowered)
+    }
+    /// A site shown in Hindi says nothing about its videos, and a video that really is in Hindi says so instead of doing nothing.
+    func testASiteInHindiDoesntMakeItsVideosHindi() async throws {
+        let u = try await TestSupport.film(160, 90, seconds: 4); defer { try? FileManager.default.removeItem(at: u) }
+        let same = words { Listener.Heard(words: [(text: "Hello there my friend.", at: 0, length: $0)], sure: 1) }
+        let t = pipeline(same, u); t.hint = "hi"; t.choice.audio = .hindi; try await until { t.status == nil && t.spoken != nil }
+        XCTAssertEqual(t.spoken, .english); XCTAssertNil(t.problem); t.stop()
+        var hindi = same; hindi.hear = { x, r, l in Listener.Heard(words: l == .hindi ? [(text: "यह एक हिंदी वीडियो है दोस्तों", at: 0, length: Double(x.count) / r)] : [], sure: 0.95) }
+        let h = pipeline(hindi, u); h.choice.audio = .hindi; try await until { h.status == nil && h.spoken != nil }
+        XCTAssertEqual(h.spoken, .hindi); XCTAssertNotNil(h.problem); XCTAssertEqual(h.choice.audio, .hindi); h.stop()
+    }
+    /// Picked once the video is over: nothing has gone wrong, and it begins when the video is played again.
+    func testChoosingALanguageAtTheEndWaitsForAReplay() async throws {
+        let u = try await TestSupport.film(160, 90, seconds: 4); defer { try? FileManager.default.removeItem(at: u) }
+        for end in [3.97, 4, 9] {
+            let t = pipeline(TestSupport.browserTalk, u); var at = end; t.now = { at }; t.choice.subtitles = .hindi
+            try await until { t.status == nil }; XCTAssertNil(t.problem, "at \(end)"); XCTAssertEqual(t.choice.subtitles, .hindi)
+            at = 0; t.jumped(); for _ in 0..<100 where t.subtitle == nil { t.tick(1, playing: true, rate: 1); try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertNotNil(t.subtitle); t.stop()
+        }
     }
     func testAFailureGoesBackToTheOriginalAndCanBeRetried() async throws {
         let u = try await TestSupport.film(160, 90, seconds: 4); defer { try? FileManager.default.removeItem(at: u) }
@@ -326,7 +350,8 @@ import XCTest
         await p.open(in: b.web); p.talk.choice.subtitles = .hindi; XCTAssertTrue(p.muted, "subtitles leave the sound alone")
         p.talk.choice.audio = .hindi; XCTAssertFalse(p.muted); XCTAssertFalse(p.talk.hush)
         func quiet() async -> Bool { (try? await b.web.evaluateJavaScript("v.muted")) as? Bool ?? true }
-        try await until({ p.talk.sounds.music }, 30); XCTAssertTrue(p.talk.sounds.music, "\(p.talk.problem ?? p.talk.status ?? "-")")
+        try await until({ p.talk.sounds.music }, 30); let there = (try? await b.web.evaluateJavaScript("[v.paused, v.ended, v.muted, v.currentTime, v.readyState].join()")) as? String ?? "-"
+        XCTAssertTrue(p.talk.sounds.music, "problem \(p.talk.problem ?? "-"), status \(p.talk.status ?? "-"), playing \(p.playing), at \(p.now), page \(there), stream \(p.talk.backdrop != nil), heard to \(b.video.stream.reach(from: p.now)), background \(b.video.stream.background(from: p.now, seconds: 1).left.count), spoken \(p.talk.spoken?.rawValue ?? "-"), choice \(p.talk.choice)")
         let mixer = try XCTUnwrap(p.talk.backdrop?.engine.mainMixerNode), ear = Ear()
         ear.listen(to: mixer)
         try await until({ ear.loudest > 0.05 }, 10); mixer.removeTap(onBus: 0)

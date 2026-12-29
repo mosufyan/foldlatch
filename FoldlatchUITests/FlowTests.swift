@@ -121,7 +121,11 @@ import XCTest
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).count, before - 1, "one photo left the album, the others are still readable")
         app.buttons["Album options"].tap(); wait(app.buttons["Close album"]).tap(); wait(app.staticTexts["This album has its own PIN"])
         app.buttons["album-gate-menu"].tap(); wait(app.buttons["album-erase"]).tap(); wait(app.alerts["Delete this album forever?"]).buttons["Delete forever"].tap()
-        gone(app.staticTexts["This album has its own PIN"], 30); wait(app.buttons["Collections"], 20); sleep(1); XCTAssertFalse(app.buttons["album-Lisbon"].exists); shot("lk5-gone")
+        // The phone's passcode comes first, which a walkthrough can't type. Backing out of it leaves the album as it was. AlbumSealTests covers the deleting.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard"), asks = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Passcode for'")).firstMatch
+        wait(asks, 20); whole("lk5-passcode-first"); system.buttons.firstMatch.tap(); sleep(2)
+        if !app.staticTexts["This album has its own PIN"].exists { app.activate() }; if app.staticTexts["Enter your PIN"].waitForExistence(timeout: 3) { type(Self.pin); loaded(40); albums(); wait(app.buttons["album-Lisbon"], 20).tap() }
+        wait(app.staticTexts["This album has its own PIN"], 20); type("482160"); wait(inside, 30)
     }
     func testLocksWhenLeavingAndLockout() {
         start(); onboard(); XCUIDevice.shared.press(.home); sleep(1); app.activate(); wait(app.staticTexts["Enter your PIN"])
@@ -397,6 +401,8 @@ import XCTest
         laidOut(["audio-off", "audio-hi", "audio-en", "subtitles-off", "subtitles-hi", "subtitles-en", "spoken-off", "talk-done"], "languages")
         whole("v2-languages")
         app.buttons["talk-done"].tap()
+        // The clip may have run out by now. Playing it again starts the translation again too.
+        if app.buttons["Play"].waitForExistence(timeout: 2) { app.buttons["player-play"].tap() }
         wait(app.staticTexts["player-subtitle"], 20); whole("v3-subtitle")
         turn(to: .landscapeLeft); laidOut(playerKeys, "landscape"); whole("v4-landscape")
         app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); laidOut(["audio-off", "audio-hi", "subtitles-off", "subtitles-hi", "spoken-off", "talk-done"], "landscape languages"); whole("v5-languages-landscape")
@@ -578,7 +584,8 @@ import XCTest
     }
     /// A Live Photo plays, shows what it holds, and can be turned into a still.
     func testLivePhoto() {
-        start(); onboard(); loaded(30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeDown() } // the library opens at the newest, and this one is older; shot("l0-grid"); wait(p).tap()
+        // The library opens at the newest, and this one is older.
+        start(); onboard(); loaded(30); sleep(8); let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Live Photo'")).firstMatch; for _ in 0..<6 where !p.exists || !p.isHittable { app.swipeDown() }; shot("l0-grid"); wait(p).tap()
         let live = app.buttons["live"]; wait(live); sleep(1); shot("l1-viewer"); live.tap(); usleep(900_000); shot("l2-playing"); wait(app.buttons["Live"], 10); app.images["photo-photo13.jpg"].press(forDuration: 1.5); wait(app.buttons["Live"], 5)
         tapFront("More"); wait(app.buttons["Details"]).tap(); let drop = app.buttons["Keep only the still"]; for _ in 0..<4 where !drop.exists || !drop.isHittable { app.swipeUp() }; shot("l3-details"); drop.tap(); sleep(1); XCTAssertFalse(live.exists)
     }

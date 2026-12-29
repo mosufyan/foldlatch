@@ -153,7 +153,9 @@ struct TalkParts {
 
     private func run(_ r: Int) async throws {
         func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
-        let fallback = TalkLanguage.from(hint) ?? choice.targets.first?.other ?? .english
+        // The page's own language is only a hint. Someone in India may well read a site in Hindi and watch English videos on it.
+        let wanted = choice.audio ?? choice.subtitles
+        let fallback = TalkLanguage.from(hint).flatMap { $0 == wanted ? nil : $0 } ?? wanted?.other ?? .english
         if let film {
             track.live = false
             let rate = SoundAhead.rate, from = now(), sound = try await SoundAhead(film(), from: from)
@@ -315,6 +317,10 @@ struct TalkParts {
     private func voices(out: Void) -> Bool { choice.audio != nil }
     private func ready() {
         status = nil
+        if let a = choice.audio, a == spoken, choice.spoken == nil {
+            problem = "This video already sounds like \(a.plain), so you hear it as it is. If that’s wrong, pick the Video language yourself."; canRetry = false; fade?.cancel()
+            fade = Task { [weak self] in try? await Task.sleep(for: .seconds(12)); if !Task.isCancelled { self?.problem = nil } }
+        }
         if film == nil, choice.dubs(spoken) { try? Backdrop.session() }
         settle()
     }
@@ -356,7 +362,7 @@ struct TalkParts {
             for l in others { g.addTask { (l, try? await f(x, rate, l)) } }
             for await (l, h) in g { if let h { heard[l] = (Self.size(h), h.sure) } }
         }
-        return TalkTrack.likelier(heard, fallback: guess)
+        return TalkTrack.likelier(heard, fallback: guess, asked: choice.audio)
     }
     private static func size(_ h: Listener.Heard) -> Int {
         let t = h.words.map(\.text).joined().trimmingCharacters(in: .whitespacesAndNewlines)

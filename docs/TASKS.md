@@ -168,5 +168,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Audio & Subtitles chosen separately, off until picked: Hindi or English, recognised, translated and spoken on the phone
 - [x] Video language heard automatically or picked: Hindi, English, Chinese and Japanese. Pictures while dragging, and a clear message with Try again when translation stops
 - [x] Review fixes: nothing is added where a site can see it, a page can't open the player or start sound by itself, a paused video stays paused, sound always stops on close and lock, crafted sizes can't crash it
+- [x] The spoken translation replaces only the voice: music and other sounds stay, for video files and for streams
+- [x] Picking a voice turns a muted video's sound on, and the original stays until something replaces it
+- [x] A language picked after the video has ended waits for a replay instead of showing an error
 - [ ] Speech and translation tried on a real iPhone (the simulator has neither)
 - [ ] Kannada and Urdu: Apple offers neither for translation. Waiting on a choice of how to add them

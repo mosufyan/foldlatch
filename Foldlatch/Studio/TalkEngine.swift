@@ -130,6 +130,8 @@ final class SoundAhead: @unchecked Sendable {
         reader.add(out)
         start = max(0, from); at = start
         reader.timeRange = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600), duration: .positiveInfinity)
+        // Past the end there is nothing to read, which isn't a failure: going back starts it again.
+        if let d = try? await asset.load(.duration), d.isNumeric, d.seconds > 0, start >= d.seconds - 0.05 { return }
         guard reader.startReading() else { throw reader.error ?? Listener.Problem.unheard }
     }
     /// The next `seconds` of sound; less at the end, nothing after it. Call off the main thread.
