@@ -17,6 +17,10 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     var thumbID: UUID?
     /// Set while space saver keeps only a smaller copy here; the original is in the backup folder.
     var originalBlobID: UUID?
+    /// In a PIN album: the one-off key of the original in the backup folder, sealed to the album's public key. That copy may still be under the vault's key.
+    var originalBox: Data?
+    /// After it left a PIN album: that one-off key itself, kept until a backup has put the original back under the vault's key.
+    var originalKey: Data?
     /// The moving half of a Live Photo. It is never shared, and an edited copy never gets it, because it could show what the edit hid.
     var motion: Motion?
     struct Motion: Codable, Hashable, Sendable { let id: UUID, digest: Data, size: Int }
@@ -37,6 +41,10 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     var restricted: Bool?
     /// A voice note's loudness over its length, in up to 72 steps, so it can be drawn without opening the recording.
     var wave: [UInt8]?
+    /// The PIN album whose key this item's files are sealed under. Nothing else can read them.
+    var sealed: UUID?
+    /// Set when it was put into that album while the album was shut: a one-off key, sealed to the album's public key.
+    var box: Data?
 
     var utType: UTType { UTType(type) ?? .data }
     /// Sound with no picture: a voice note, or an audio file brought in.
@@ -45,7 +53,7 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     var isRestricted: Bool { restricted == true }
 
     /// The full-size original is gone for good, so the smaller copy becomes the item.
-    mutating func becomeSmaller(_ digest: Data) { originalBlobID = nil; self.digest = digest; type = "public.heic"; filename = (filename as NSString).deletingPathExtension + ".heic" }
+    mutating func becomeSmaller(_ digest: Data) { originalBlobID = nil; originalBox = nil; originalKey = nil; self.digest = digest; type = "public.heic"; filename = (filename as NSString).deletingPathExtension + ".heic" }
 
     /// Rebuilds an item from an untrusted sender. Only plain, range-checked values survive.
     static func received(_ s: VaultItem, blobID: UUID, digest: Data, size: Int, expiresAt: Date?, now: Date = .now) -> VaultItem {
@@ -61,13 +69,29 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     /// Strips everything the recipient has no need to see.
     func forSharing() -> VaultItem {
         var i = self
-        i.id = UUID(); i.albumID = nil; i.thumbID = nil; i.originalBlobID = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
+        i.id = UUID(); i.albumID = nil; i.sealed = nil; i.box = nil; i.thumbID = nil; i.originalBlobID = nil; i.originalBox = nil; i.originalKey = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
         i.labels = []; i.text = nil; i.note = nil; i.expiresAt = nil; i.sharedBy = nil; i.restricted = nil; i.addedAt = .now
         return i
     }
 }
 
-struct AlbumLock: Codable, Hashable, Sendable { let salt: Data, check: Data, iterations: Int }
+/// An album's PIN. Since albums got keys of their own, `keys` holds the album's key sealed under the PIN and `check` is empty,
+/// so the PIN can only be tried by opening that seal. A lock without `keys` was set before then and only shuts the album on screen.
+struct AlbumLock: Codable, Hashable, Sendable {
+    let salt: Data, check: Data, iterations: Int
+    var keys: Data? = nil
+    /// Lets something be locked into the album while it is shut.
+    var publicKey: Data? = nil
+    /// The same keys sealed to the recovery key's public half, and a mark of which recovery key that was.
+    var rescue: Data? = nil
+    var rescueMark: Data? = nil
+}
+/// The key of an album whose PIN was removed or which was deleted, kept under the vault's key until the next backup has finished,
+/// so a backup copy made while the PIN was set can still be read.
+struct RetiredKey: Codable, Hashable, Sendable { let album: UUID, sealed: Data }
+/// A one-off key no file here is under any more. A copy in the backup folder still is until the next backup has finished, so the key
+/// stays on record until then. `kept` is set by a restore, while files here may be under it too.
+struct SpentBox: Codable, Hashable, Sendable { let album: UUID, box: Data; var kept: Bool? }
 
 struct Album: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
@@ -149,6 +173,10 @@ struct VaultIndex: Codable, Sendable {
     var placed: Bool?
     /// How each year, month or collection looks. Anything missing is painted in colour.
     var covers: [String: CoverStyle]?
+    /// Files whose key changed since the last backup, so the backup's copies can be brought in line.
+    var rekeyed: [UUID]?
+    var retired: [RetiredKey]?
+    var spent: [SpentBox]?
     /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.
     var heldFiles: [UUID] { travel?.all ?? [] }
 }

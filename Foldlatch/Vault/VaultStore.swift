@@ -27,6 +27,25 @@ final class VaultStore {
     let openedFromPrevious: Bool
     var progress: ImportProgress?
     var openedAlbums: Set<UUID> = []
+    /// The keys of PIN albums that are open, kept only in memory.
+    @ObservationIgnored var albumSecrets: [UUID: AlbumSeal.Keys] = [:]
+    /// While set, files waiting to go under an album's key are collected here and moved off the main thread.
+    @ObservationIgnored var held: [AlbumSeal.Shift]?
+    /// Above zero while files are being moved under or out of an album's key. A backup taken meanwhile doesn't count them as done.
+    @ObservationIgnored var rekeyingNow = 0
+    /// Goes up whenever files begin to change key, so work prepared before then isn't trusted afterwards.
+    @ObservationIgnored var rekeyStamp = 0
+    /// Set only while a change prepared off the main thread is being saved.
+    @ObservationIgnored var ready: AlbumSeal.Ready?
+    @ObservationIgnored var rekeyMark: UUID?
+    /// A long move into or out of a PIN album, shown at the top of the screen.
+    var rekeyProgress: ImportProgress?
+    #if DEBUG
+    /// Lets a test act in the middle of a move: once files have left an album's key but that isn't saved, or once it is saved but no
+    /// file has gone under the next key.
+    enum Midway { case left, saved }
+    @ObservationIgnored var midway: ((Midway) -> Void)?
+    #endif
     /// Records whose passwords were found in a leak. Kept only while the vault is open.
     var leaked: Set<UUID> = []
     @ObservationIgnored let thumbnails = NSCache<NSUUID, CGImageBox>()
@@ -36,6 +55,7 @@ final class VaultStore {
         if let (i, old) = try files.load() { index = i; openedFromPrevious = old; if old { index.needsRescue = true; rotate = false } }
         else { index = VaultIndex(identity: try identity ?? Identity()); openedFromPrevious = false; try files.save(index) }
         thumbnails.countLimit = 600
+        loadRetired()
         purge()
         if index.needsRescue != true { sweep() }
     }
@@ -45,12 +65,15 @@ final class VaultStore {
     /// Applies a change and saves it. If saving fails, memory goes back to what is on disk.
     func update(_ change: (inout VaultIndex) throws -> Void) throws {
         guard !isClosed else { throw VaultError.closed }
-        var next = index; try change(&next); try files.save(next, rotate: rotate); rotate = true
+        var next = index; try change(&next); let late = settle(&next); try files.save(next, rotate: rotate); rotate = true
+        // Saved once more before any file goes under a key, so the spare copy of the index knows that key too.
+        if !late.isEmpty { try files.save(next) }
         let fill = next.autofill != nil && (next.records != index.records || next.autofill != index.autofill || next.suggest != index.suggest || next.fillCards != index.fillCards)
         // Only the main vault sets reminders, so opening the decoy never changes them.
         let dates = session.isPrimary && (next.remind != index.remind || (next.remind == true && Self.dated(next.records) != Self.dated(index.records))); index = next
         if fill { try? refreshAutoFill() }
         if dates { let r = next.records, on = next.remind == true; Task { await ExpiryReminders.schedule(r, on: on) } }
+        if held != nil { held! += late } else { for s in late { _ = files.shift(s.file, from: s.from, to: s.to) } }
     }
     nonisolated static func dated(_ r: [PrivateRecord]) -> [UUID: Date] { Dictionary(r.compactMap { x in x.archived == true ? nil : x.expires.map { (x.id, $0) } }, uniquingKeysWith: { a, _ in a }) }
     private func refreshAutoFill() throws { if let k = index.autofill, session.isPrimary { try AutoFillBox.write(Self.logins(index.records), k); try AutoFillBox.writeCards(index.fillCards == true ? Self.cards(index.records) : [], k); suggest() } }
@@ -129,10 +152,10 @@ final class VaultStore {
     func beginWork() { work += 1 }
     func endWork() { work -= 1; if work == 0, isClosing { close() } }
     /// Closes now if idle, otherwise as soon as current work is saved.
-    func finishAndClose() { isClosing = true; stop.isOn = true; openedAlbums = []; thumbnails.removeAllObjects(); if work == 0 { close() } }
+    func finishAndClose() { isClosing = true; stop.isOn = true; openedAlbums = []; albumSecrets = [:]; files.ring.clear(); thumbnails.removeAllObjects(); if work == 0 { close() } }
     /// The owner came back while the last save was still running.
-    func reopen() { guard !isClosed else { return }; isClosing = false; stop.isOn = false }
-    func close() { isClosing = true; stop.isOn = true; isClosed = true; openedAlbums = []; thumbnails.removeAllObjects() }
+    func reopen() { guard !isClosed else { return }; isClosing = false; stop.isOn = false; loadRetired() }
+    func close() { isClosing = true; stop.isOn = true; isClosed = true; openedAlbums = []; albumSecrets = [:]; files.ring.clear(); thumbnails.removeAllObjects() }
 
     private func edit(_ ids: Set<UUID>, _ change: (inout VaultItem) -> Void) throws {
         try update { x in for i in x.items.indices where ids.contains(x.items[i].id) { change(&x.items[i]) } }
@@ -230,7 +253,7 @@ final class VaultStore {
         if let hit = thumbnails.object(forKey: id as NSUUID) { return hit.image }
         let files = files
         let image = await MediaTools.work { (try? files.reader(id).readAll()).flatMap { MediaTools.downsample($0, max: 480) } }
-        if let image, !isClosed { thumbnails.setObject(CGImageBox(image), forKey: id as NSUUID) }
+        if let image, !isClosed, isVisible(item) { thumbnails.setObject(CGImageBox(image), forKey: id as NSUUID) }
         return image
     }
 
@@ -393,30 +416,25 @@ final class VaultStore {
     func editAlbum(_ id: UUID, _ change: (inout Album) -> Void) throws { try update { x in if let i = x.albums.firstIndex(where: { $0.id == id }) { change(&x.albums[i]) } } }
     /// Items go to the trash, keeping them recoverable for 30 days.
     func deleteAlbum(_ id: UUID) throws {
-        try update { x in
-            // Deleting the album here only stops following a shared vault. Nobody else loses anything.
-            for s in x.shared ?? [] where s.album == id { for i in x.records.indices where x.records[i].vault == s.id { x.records[i].vault = nil } }
-            x.shared?.removeAll { $0.album == id }
-            for i in x.items.indices where x.items[i].albumID == id { x.items[i].albumID = nil; if x.items[i].trashedAt == nil { x.items[i].trashedAt = .now } }
-            x.albums.removeAll { $0.id == id }
-        }
+        // A PIN album's files can only come back under the vault's key while the album is open.
+        let locked = album(id)?.lock?.keys != nil
+        guard !locked || files.ring[id] != nil else { throw VaultError.albumShut }
+        let old = locked ? try retire(id) : nil
+        var done = false; defer { if locked, done { keepRetired(id) } }
+        try update { Self.trashAlbum(id, retiring: old, in: &$0) }
+        done = true
     }
-    func lockAlbum(_ id: UUID, pin: String) async throws {
-        let salt = Data.random(16), n = 200_000
-        let check = try await Task.detached { try KeyDerivation.pbkdf2(pin, salt: salt, iterations: n) }.value
-        try editAlbum(id) { $0.lock = AlbumLock(salt: salt, check: check, iterations: n) }; openedAlbums.remove(id)
+    static func trashAlbum(_ id: UUID, retiring old: RetiredKey?, in x: inout VaultIndex) {
+        if let old { x.retired = (x.retired ?? []) + [old] }
+        unfollow(id, in: &x)
+        for i in x.items.indices where x.items[i].albumID == id { x.items[i].albumID = nil; if x.items[i].trashedAt == nil { x.items[i].trashedAt = .now } }
+        x.albums.removeAll { $0.id == id }
     }
-    func openAlbum(_ id: UUID, pin: String) async throws {
-        guard let lock = album(id)?.lock else { return }
-        // The try is saved before the PIN is checked, so quitting the app can't make it free.
-        guard var l = Lockout.load(Lockout.albums), l.remaining() <= 0 else { throw VaultError.lockedOut }
-        l.fail(); try l.save(Lockout.albums)
-        let ok = try await Task.detached { try KeyDerivation.pbkdf2(pin, salt: lock.salt, iterations: lock.iterations).sameBytes(as: lock.check) }.value
-        guard ok else { throw VaultError.wrongPIN }
-        guard !isClosing else { throw VaultError.closed }
-        try? Lockout().save(Lockout.albums); openedAlbums.insert(id)
+    /// Deleting the album here only stops following a shared vault. Nobody else loses anything.
+    static func unfollow(_ id: UUID, in x: inout VaultIndex) {
+        for s in x.shared ?? [] where s.album == id { for i in x.records.indices where x.records[i].vault == s.id { x.records[i].vault = nil } }
+        x.shared?.removeAll { $0.album == id }
     }
-    func unlockAlbum(_ id: UUID) throws { guard openedAlbums.contains(id) else { throw VaultError.wrongPIN }; try editAlbum(id) { $0.lock = nil } }
 
     // MARK: Export and sharing
 

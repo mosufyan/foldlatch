@@ -71,7 +71,8 @@ extension VaultStore {
         } catch { files.remove(packID); throw error }
         // Saved once more, so the spare copy of the index no longer lists them either.
         try update { _ in }
-        openedAlbums.subtract(albums); thumbnails.removeAllObjects()
+        // A PIN album's files stay under that album's key, which leaves with the album, so they aren't moved again below.
+        for a in albums { closeAlbum(a) }; thumbnails.removeAllObjects()
         let files = files
         try await MediaTools.work { for id in owned { _ = try? files.rewrap(id, to: fileKey) } }
     }

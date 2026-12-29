@@ -277,6 +277,8 @@ extension VaultStore {
             guard !stop.isOn, !isClosed else { throw VaultError.closed }
             let below = s.latest[t]?.change.counter ?? 0, counter = v.counter <= below + SharedVault.maxStep ? v.counter : below + 1
             let item = item(v.local), record = index.records.first { $0.id == v.local }
+            // Something in a PIN album that's shut can't be read to send. It waits until the album is next open.
+            if let a = item?.sealed, !v.gone, item?.box != nil || files.ring[a] == nil { continue }
             guard v.gone || item != nil || record != nil else { continue }
             let (digest, blob) = try await inFolder(l) { base -> (Data, SharedVault.Change.Blob?) in
                 var c = SharedVault.Change(target: t, counter: counter, kind: v.gone ? .gone : item != nil ? .item : .record), old = v.blob

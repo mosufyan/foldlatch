@@ -25,20 +25,16 @@ import XCTest
         wait(app.staticTexts["Your recovery key"]); key = app.staticTexts.allElementsBoundByIndex.map(\.label).first { $0.filter { $0 == "-" }.count == 13 || $0.count > 120 }!; let box = app.textFields["recovery-check"]; if !box.isHittable { app.swipeUp() }
         box.tap(); box.typeText(String(key.filter { $0 != " " && $0 != "-" }.suffix(4))); app.swipeUp(); wait(app.buttons["I’ve saved it"]).tap(); if app.buttons["Not now"].waitForExistence(timeout: 2) { app.buttons["Not now"].tap() }; wait(app.navigationBars["Library"])
     }
-    /// Each Guide page plays its three steps once.
-    private func guide(_ ids: [String]) {
-        begin(["-filmdemo"]); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
-        for id in ids { let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); let demo = wait(app.descendants(matching: .any)["demo"]); pause(0.3); film(id) { pause(11) }; demo.tap(); wait(app.navigationBars["Guide"]) }
+    /// The real camera screen. The simulator has no lens, so one of its own sample photos is what the camera sees.
+    func testRealCamera() {
+        begin(["-lens"]); pause(2); let open = wait(app.buttons["Take a photo or video"].firstMatch), shutter = app.buttons["Take Picture"]
+        // iOS asks for the camera once, before the film.
+        open.tap(); let allow = springboard.buttons["Allow"]; for _ in 0..<2 where allow.waitForExistence(timeout: 4) { allow.tap(); pause(1) }; wait(shutter); pause(1); app.buttons["Dismiss"].tap(); wait(open); pause(1.5)
+        film("camera") {
+            pause(2.4); open.tap(); wait(shutter); pause(0.4); step(); pause(2.8); shutter.tap()
+            wait(app.navigationBars["Library"]); step(); wait(photos().firstMatch, 30); pause(2); photos().firstMatch.tap(); wait(app.buttons["Close"]); pause(5)
+        }
     }
-    // In two halves, so each raw recording stays small.
-    /// The one page still drawn: the simulator has no camera to film.
-    func testGuideCamera() { guide(["camera"]) }
-    func testGuideOne() { guide(["add", "camera", "albums", "passwords", "codes", "cards", "hide", "place"]) }
-    func testGuideOneMore() { guide(["pdf", "smaller", "mark", "video", "seal", "link", "shared"]) }
-    func testGuideNew() { guide(["passkeys", "checkup", "activity"]) }
-    func testGuideLibrary() { guide(["library", "map", "albums"]) }
-    func testGuideSix() { guide(["breach", "expiring", "voice", "travel", "trusted"]) }
-    func testGuideTwo() { guide(["qr", "message", "people", "browser", "details", "cover", "decoy", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "backup", "siri", "help"]) }
 
     func testChat() {
         begin(["-seed", "-chat", "-chatchecked"]); tab("Chats"); let ana = app.buttons["talk-Ana"]; wait(ana, 40); wait(app.staticTexts["Sent you a video"], 50); tab("Library"); loaded(30); pause(1)
@@ -88,7 +84,9 @@ import XCTest
         film("albums") {
             pause(0.8); app.buttons["New album"].tap(); let name = wait(app.textFields["Album name"]); name.tap(); name.typeText("Trips"); pause(0.8); app.buttons["Save"].tap()
             step(); wait(app.buttons["album-Trips"]); pause(1.2); app.buttons["album-Trips"].tap(); wait(app.buttons["Album options"]); pause(0.9); step(); app.buttons["Album options"].tap(); wait(app.buttons["Set a PIN"]); pause(0.9); app.buttons["Set a PIN"].tap()
-            let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); pause(0.7); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); pause(2.2)
+            // The first album PIN asks for the recovery key.
+            let r = wait(app.textFields["album-key"]); pause(1.2); r.tap(); r.typeText(key.replacingOccurrences(of: " ", with: "")); pause(0.6); app.buttons["album-key-go"].tap()
+            let f = wait(app.alerts.secureTextFields.firstMatch, 20); f.typeText("482160"); pause(0.7); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); pause(2.2)
         }
     }
 
@@ -111,7 +109,7 @@ import XCTest
         upTo("Records"); for _ in 0..<3 { app.swipeDown() }
         film("codes") {
             pause(0.8); let entry = app.staticTexts["Two-factor codes"]; reach(entry); entry.tap(); wait(app.buttons["Add"]); pause(1); app.buttons["Add"].tap(); wait(app.buttons["Type a setup key"]).tap()
-            step(); let k = wait(app.textFields["Key from the site"]); k.tap(); k.typeText("GEZDGNBVGY3TQOJQ"); pause(0.6); app.buttons["Next"].tap(); wait(app.buttons["Make a new login"]); pause(1); app.buttons["Make a new login"].tap(); wait(app.buttons["Done"]); pause(1.2); step(); app.buttons["Done"].tap(); wait(app.buttons["Two-factor code"]); pause(2.6)
+            step(); let k = wait(app.textFields["Key from the site"]); wait(app.keyboards.firstMatch); pause(0.8); k.typeText("GEZDGNBVGY3TQOJQ"); pause(0.6); app.buttons["Next"].tap(); wait(app.buttons["Make a new login"]); pause(1); app.buttons["Make a new login"].tap(); wait(app.buttons["Done"]); pause(1.2); step(); app.buttons["Done"].tap(); wait(app.buttons["Two-factor code"]); pause(2.6)
         }
         upTo("Records"); for _ in 0..<3 { app.swipeDown() }
         film("cards") {
@@ -191,18 +189,31 @@ import XCTest
     }
 
     func testRealSafety() {
-        begin(["-seed"]); loaded(30); pause(6); tools()
+        begin(["-seed", "-lived"]); loaded(30); pause(6); tools()
         film("qr") { pause(0.8); tool("Link"); let f = wait(any("check-text")); f.tap(); f.typeText("https://paypa1.com/login"); pause(0.8); step(); app.buttons["Check"].tap(); wait(app.staticTexts["Don’t open this"]); pause(2); step(); app.swipeUp(velocity: 400); pause(2) }
         tools()
         film("message") { pause(0.8); tool("Message"); let m = wait(any("check-text")); m.tap(); m.typeText("Your parcel is held. Pay the fee at http://bit.ly/x1 and share the OTP"); pause(0.8); step(); app.buttons["Check"].tap(); wait(app.staticTexts["Don’t open this"]); pause(2); step(); app.swipeUp(velocity: 400); pause(2) }
         tools()
         film("help") { pause(0.8); tool("Someone is threatening"); step(); wait(app.staticTexts["Don’t pay"]); pause(2.4); step(); app.swipeUp(velocity: 350); pause(2.2); app.swipeUp(velocity: 350); pause(2) }
         tools()
-        film("people") { pause(0.8); tool("Is it really you?"); pause(2.6); app.swipeUp(velocity: 350); pause(2.4) }
+        film("people") {
+            pause(0.8); tool("Is it really you?"); wait(app.buttons["Pair with someone"]); pause(1.4); app.buttons["Pair with someone"].tap(); let n = wait(any("person-name")); n.tap(); n.typeText("Dad\n"); pause(0.5); app.buttons["Show a code"].tap(); wait(app.images["Pairing code"]); pause(2.4); app.buttons["Cancel"].firstMatch.tap(); pause(0.8)
+            step(); app.buttons["Mum"].tap(); wait(any("their-words")); pause(3); step(); app.swipeUp(velocity: 250); pause(2.6)
+        }
         tools()
         film("browser") {
             pause(0.8); tool("Private browser"); wait(app.navigationBars["Browser"]); pause(1.2); let a = app.textFields["Search or enter an address"]; a.tap(); a.typeText("vault.mohammedsufyan.com\n"); step(); _ = app.webViews.firstMatch.waitForExistence(timeout: 30); pause(5)
             step(); app.buttons["browser-save-media"].tap(); let items = app.buttons.matching(identifier: "page-item"); if items.element(boundBy: 2).waitForExistence(timeout: 30) { pause(1.6); for k in 0..<2 { items.element(boundBy: k).tap(); pause(0.5) } }; pause(2.2)
+        }
+    }
+
+    /// Speech and translation don't exist in the simulator, so the words shown here are stand-ins; every screen is the real one.
+    func testRealPlayer() {
+        begin(["-browserfilm", "-filmpage"]); tools(); tool("Private browser"); wait(app.navigationBars["Browser"]); let go = wait(app.webViews.buttons["Play the film"], 60); pause(1)
+        film("player") {
+            pause(0.8); go.tap(); wait(app.buttons["browser-video"]); pause(1.2); app.buttons["browser-video"].tap(); wait(app.buttons["player-play"]); pause(1.4)
+            step(); app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); pause(1); app.buttons["audio-hi"].tap(); pause(0.9); app.buttons["subtitles-hi"].tap(); pause(1); app.buttons["talk-done"].tap(); _ = app.staticTexts["player-subtitle"].waitForExistence(timeout: 20); pause(1.8)
+            step(); let bar = any("player-position"); bar.coordinate(withNormalizedOffset: .init(dx: 0.2, dy: 0.5)).press(forDuration: 0.3, thenDragTo: bar.coordinate(withNormalizedOffset: .init(dx: 0.7, dy: 0.5)), withVelocity: 60, thenHoldForDuration: 1.2); pause(1.2); app.buttons["player-close"].tap(); pause(1.6)
         }
     }
 
@@ -225,13 +236,16 @@ import XCTest
     }
 
     func testRealGuard() {
-        begin(["-seed"]); loaded(30); pause(6)
+        begin(["-seed", "-lived"]); loaded(30); pause(6)
         settings("Security check-up"); wait(app.navigationBars["Security check-up"])
         film("checkup") { pause(2.4); step(); app.swipeUp(velocity: 350); pause(2.4); app.swipeUp(velocity: 350); pause(2) }
-        back(); settings("Activity"); wait(app.navigationBars["Activity"])
-        film("activity") { pause(1.4); step(); pause(1.8); step(); flip("activity-notable"); pause(2.6) }
-        back(); settings("Backup and space"); wait(app.navigationBars["Backup and space"])
-        film("backup") { pause(2.8); step(); app.swipeUp(velocity: 350); pause(2.8) }
+        back(); tab("Library"); pause(1)
+        film("activity") { pause(0.6); settings("Activity"); wait(app.navigationBars["Activity"]); pause(1); step(); pause(0.8); app.swipeUp(velocity: 300); pause(1.8); for _ in 0..<2 { app.swipeDown() }; step(); flip("activity-notable"); pause(3) }
+        back(); tab("Library"); pause(1)
+        film("backup") {
+            pause(0.6); settings("Backup and space"); wait(app.buttons["Back up now"]); pause(1.8); step(); app.buttons["Back up now"].tap(); wait(app.staticTexts["Backup finished."], 60); pause(2)
+            step(); let test = app.buttons["Test my backup"]; reach(test); test.tap(); let f = wait(app.alerts.textFields.firstMatch); f.tap(); f.typeText(key.replacingOccurrences(of: " ", with: "")); pause(0.6); app.alerts.buttons["Test"].tap(); wait(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Your backup works'")).firstMatch, 60); pause(3.4)
+        }
         back(); settings("Siri and AI assistants"); wait(app.staticTexts["Turn Siri away"])
         film("siri") { pause(2.6); app.swipeUp(velocity: 350); pause(2.6) }
         back(); settings("Recovery key"); wait(app.navigationBars["Recovery key"])

@@ -123,7 +123,7 @@ struct DecoyView: View {
                 Section { Label("Your decoy vault is ready", systemImage: "checkmark.seal") } footer: { Text("Lock Foldlatch, then enter the decoy PIN to open it. What’s in it can’t be brought back from a backup.") }
                 Button("Delete decoy vault", role: .destructive) { removing = true }
             }
-            Section("Good to know") { Text("A decoy helps when someone is looking over your shoulder or insists you open the app. An expert examining the phone’s storage could still tell that a second vault exists. \(Biometrics.name) always opens this vault, so turn it off if someone might use your face or finger.").font(.subheadline) }
+            Section("Good to know") { Text("A decoy helps when someone is looking over your shoulder or insists you open the app. An expert examining the phone’s storage could still tell that a second vault exists. \(Biometrics.name) always opens this vault, so turn it off if someone might use your face or finger. To give an album in the decoy its own PIN, make a recovery key inside the decoy first. This vault’s key stays as it is.").font(.subheadline) }
         }.keyboardType(.numberPad).paperBackground().navigationTitle("Decoy vault").failureAlert($failure)
         .confirmationDialog("Delete the decoy vault and everything in it?", isPresented: $removing, titleVisibility: .visible) { Button("Delete forever", role: .destructive) { remove() } } message: { Text("This can’t be undone.") }
     }
@@ -278,12 +278,15 @@ struct NewRecoveryView: View {
     @State private var key: RecoveryKey?
     @State private var busy = false
     @State private var failure: Failure?
+    @State private var shut = false
+    private func make() { busy = true; let s = store.session, p = pin; Task { defer { busy = false }; do { try await model.confirm(pin: p, for: s); key = RecoveryKey(); store.note(.recoveryShown) } catch { failure = .init(error); pin = "" } } }
     var body: some View {
-        if let key { RecoveryKeyView(key: key) { do { try model.manager.setRecoveryKey(key, for: store.session); let main = store.session.isPrimary; try store.update { $0.recoveryUnconfirmed = nil; if !main { $0.keyMade = key.digest } }; dismiss() } catch { failure = .init(error) } }.background(Color.paper).toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() } } }.navigationBarBackButtonHidden().failureAlert($failure) } else {
+        if let key { RecoveryKeyView(key: key) { do { try model.manager.setRecoveryKey(key, for: store.session); let main = store.session.isPrimary; try store.update { $0.recoveryUnconfirmed = nil; if !main { $0.keyMade = key.digest } }; try store.adoptRecovery(key); dismiss() } catch { failure = .init(error) } }.background(Color.paper).toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() } } }.navigationBarBackButtonHidden().failureAlert($failure) } else {
             PaperForm {
                 Section { SecureField("Your PIN", text: $pin).keyboardType(.numberPad) } footer: { Text("The old key and its sheets keep working until you confirm the new one, then stop. Back up again afterwards: older backups still need the old key.") }
-                Button("Make a new recovery key") { busy = true; let s = store.session, p = pin; Task { defer { busy = false }; do { try await model.confirm(pin: p, for: s); key = RecoveryKey(); store.note(.recoveryShown) } catch { failure = .init(error); pin = "" } } }.disabled(busy || pin.count < 6)
+                Button("Make a new recovery key") { if store.shutPINAlbums.isEmpty { make() } else { shut = true } }.disabled(busy || pin.count < 6)
             }.paperBackground().navigationTitle("Recovery key").failureAlert($failure)
+            .alert("Open your PIN albums first?", isPresented: $shut) { Button("Make the key anyway") { make() }; Button("Cancel", role: .cancel) {} } message: { Text("\(store.shutPINAlbums.map(\.name).formatted(.list(type: .and))) \(store.shutPINAlbums.count == 1 ? "has its own PIN and is" : "have their own PINs and are") shut. Until you next enter the PIN there, only the old recovery key can remove it. Open \(store.shutPINAlbums.count == 1 ? "it" : "them") first and the new key takes over straight away.") }
         }
     }
 }
@@ -301,6 +304,7 @@ struct BackupView: View {
     var body: some View {
         PaperList {
             Section { LabeledContent("In this vault", value: String.inflect("^[\(store.index.items.count) item](inflect: true), \(store.storedBytes.formatted(.byteCount(style: .file)))")) } footer: { Text("Everything is stored encrypted on this phone. A backup keeps a second copy somewhere else.") }
+            if let status { Section { HStack { if busy { ProgressView() }; Text(status) } } }
             Section { Button(store.index.backupBookmark == nil ? "Choose a backup folder" : "Change backup folder", systemImage: "folder.badge.plus") { picking = true }
                 if store.index.backupBookmark != nil {
                     Button("Back up now", systemImage: "arrow.triangle.2.circlepath") { backup() }
@@ -312,11 +316,10 @@ struct BackupView: View {
                 Section { Button("Test my backup", systemImage: "checkmark.shield") { rehearse = true } } footer: { Text("Opens the backup with your recovery key and checks every file, without changing anything.") }
                 if Plus.shared.has(.spaceSaver) { Section { Button("Free up space", systemImage: "arrow.down.right.and.arrow.up.left") { slim() } } footer: { Text("Keeps smaller copies of large photos here and leaves the originals in your backup. Don’t delete that folder.") } }
             }
-            if let status { Section { HStack { if busy { ProgressView() }; Text(status) } } }
         }.disabled(busy).paperBackground().navigationTitle("Backup and space").failureAlert($failure)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { if case .success(let u) = $0 { setUp(u) } }
         .alert("Full-size originals are missing", isPresented: .init(get: { lost != nil }, set: { if !$0 { lost = nil } }), presenting: lost?.folder) { u in Button("Keep the smaller copies", role: .destructive) { setUp(u, givingUp: true) }; Button("Cancel", role: .cancel) {} } message: { _ in Text((lost?.why ?? "") + " If you still have the folder they’re in, cancel and choose that one. Otherwise the smaller copies become the only ones.") }
-        .alert("Test my backup", isPresented: $rehearse) { TextField("Recovery key", text: $key); Button("Test") { let k = key; key = ""; work("Checking every file…") { let r = try await BackupService.rehearse(store, key: RecoveryKey(text: k)); return r.lost > 0 ? "\(r.lost) items in the backup are damaged and can’t be repaired from this phone. \(r.good + r.repaired) are fine." : r.repaired > 0 ? "Your backup works. \(r.repaired) damaged copies were replaced." : "Your backup works. \(r.good) items checked." } }; Button("Cancel", role: .cancel) { key = "" } }
+        .alert("Test my backup", isPresented: $rehearse) { TextField("Recovery key", text: $key); Button("Test") { let k = key; key = ""; work("Checking every file…") { let r = try await BackupService.rehearse(store, key: RecoveryKey(text: k)); return r.lost > 0 ? "\(r.lost) items in the backup are damaged and can’t be repaired from this phone. \(r.good + r.repaired) are fine." : r.repaired > 0 ? "Your backup works. \(r.repaired) damaged copies were replaced." : "Your backup works. \(r.good) items checked." + (r.shut > 0 ? " \(r.shut) more are in an album whose PIN you haven’t entered since making this key. They’re whole, and their PIN opens them." : "") } }; Button("Cancel", role: .cancel) { key = "" } }
     }
     private func setUp(_ u: URL, givingUp: Bool = false) {
         work("Setting up the folder…") {
