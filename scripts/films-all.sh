@@ -4,7 +4,7 @@
 # Usage: scripts/films-all.sh            (both)      scripts/films-all.sh light testRealKeep   (one pass, chosen scripts)
 cd "$(dirname "$0")/.." || exit 1
 MODES=(light dark); [ -n "$1" ] && { MODES=($1); shift; }
-TESTS=(testChat testStudio testCollage testEdit testClip testGuideCamera testRealKeep testRealRecords testRealAdd testRealEdits testRealFiles testRealSafety testRealShare testRealLink testRealGuard testRealLock); [ $# -gt 0 ] && TESTS=("$@")
+TESTS=(testChat testStudio testCollage testEdit testClip testGuideCamera testRealKeep testRealRecords testRealAdd testRealEdits testRealFiles testRealSafety testRealPlayer testRealShare testRealLink testRealGuard testRealLock); [ $# -gt 0 ] && TESTS=("$@")
 U=$(xcrun simctl create "Foldlatch Film" "iPhone 18 Pro") || exit 1; echo "$U" > build/film-sim; xcrun simctl boot "$U"; sleep 60
 # A new simulator shows a "slide to type" tip over the keyboard once; it must not land in a film.
 xcrun simctl spawn "$U" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true

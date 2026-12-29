@@ -162,3 +162,11 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [ ] Space saver originals already in the backup folder stay under the vault's key when a PIN is set later
 - [ ] Full walkthrough run
 - [ ] Install on iPhone
+
+## Browser video player (28 December 2026)
+- [x] Private browser video player in portrait and landscape: close, sound, 10-second skips, play and pause, position, speed and rotate
+- [x] Audio & Subtitles chosen separately, off until picked: Hindi or English, recognised, translated and spoken on the phone
+- [x] Video language heard automatically or picked: Hindi, English, Chinese and Japanese. Pictures while dragging, and a clear message with Try again when translation stops
+- [x] Review fixes: nothing is added where a site can see it, a page can't open the player or start sound by itself, a paused video stays paused, sound always stops on close and lock, crafted sizes can't crash it
+- [ ] Speech and translation tried on a real iPhone (the simulator has neither)
+- [ ] Kannada and Urdu: Apple offers neither for translation. Waiting on a choice of how to add them

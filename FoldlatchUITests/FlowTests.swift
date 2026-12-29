@@ -337,6 +337,126 @@ import XCTest
         wait(app.buttons["Save 3 items"]).tap(); wait(app.staticTexts["3 saved to your vault"], 90); shot("w3-saved")
         app.buttons["browser-save-media"].tap(); wait(items.element(boundBy: 0), 30); XCTAssertTrue(app.buttons["page-album"].label.contains("From the web"), "remembers where things go"); app.buttons["Cancel"].tap()
     }
+    private func openFilm(_ more: [String] = []) {
+        start(["-reset", "-browserfilm"] + more); onboard(); tab("Tools"); wait(app.navigationBars["Tools"]); tool("Private browser"); wait(app.navigationBars["Browser"])
+        wait(app.webViews.buttons["Start film"], 60).tap(); wait(app.buttons["browser-video"], 20).tap()
+        wait(app.buttons["player-play"], 20)
+    }
+    private func whole(_ n: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = n; a.lifetime = .keepAlways; add(a) }
+    /// Every control is on screen, reachable and clear of the others.
+    private func laidOut(_ ids: [String], _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let screen = app.windows.firstMatch.frame
+        var seen: [(String, CGRect)] = []
+        for id in ids {
+            let e = app.buttons[id]
+            XCTAssertTrue(e.waitForExistence(timeout: 5), "\(what): \(id) missing", file: file, line: line)
+            let f = e.frame
+            XCTAssertTrue(screen.insetBy(dx: -1, dy: -1).contains(f), "\(what): \(id) off screen at \(f) in \(screen)", file: file, line: line)
+            XCTAssertTrue(e.isHittable, "\(what): \(id) can't be tapped", file: file, line: line)
+            for (o, g) in seen { XCTAssertFalse(f.insetBy(dx: 1, dy: 1).intersects(g), "\(what): \(id) overlaps \(o)", file: file, line: line) }
+            seen.append((id, f))
+        }
+    }
+    private var playerKeys: [String] { ["player-close", "player-mute", "player-back", "player-play", "player-forward", "player-talk", "player-speed"] + (UIDevice.current.userInterfaceIdiom == .phone ? ["player-rotate"] : []) }
+    private func turn(to o: UIDeviceOrientation) {
+        XCUIDevice.shared.orientation = o
+        let wide = o.isLandscape
+        for _ in 0..<20 { let f = app.windows.firstMatch.frame; if (f.width > f.height) == wide { break }; usleep(250_000) }
+        usleep(800_000)
+        let f = app.windows.firstMatch.frame; XCTAssertEqual(f.width > f.height, wide, "the app turned")
+    }
+    func testBrowserVideoPlayerAndLanguages() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        openFilm()
+        laidOut(playerKeys, "portrait"); whole("v1-player")
+        app.buttons["player-forward"].tap(); app.buttons["player-back"].tap()
+        app.buttons["player-play"].tap(); wait(app.buttons["Play"]); app.buttons["player-play"].tap(); wait(app.buttons["Pause"])
+        app.buttons["player-mute"].tap(); wait(app.buttons["Sound on"])
+        app.buttons["player-speed"].tap(); wait(app.buttons["1.5×"]).tap(); wait(app.buttons["player-speed"])
+        XCTAssertEqual(app.buttons["player-speed"].value as? String, "1.5×")
+        app.buttons["player-talk"].tap(); wait(app.buttons["audio-off"]); XCTAssertTrue(app.buttons["audio-off"].isSelected); XCTAssertTrue(app.buttons["subtitles-off"].isSelected)
+        XCTAssertFalse(app.buttons["player-play"].exists, "the player waits behind the languages")
+        app.buttons["audio-hi"].tap(); XCTAssertTrue(app.buttons["audio-hi"].isSelected); XCTAssertTrue(app.buttons["subtitles-off"].isSelected, "subtitles are chosen on their own")
+        app.buttons["subtitles-hi"].tap(); XCTAssertTrue(app.buttons["subtitles-hi"].isSelected)
+        laidOut(["audio-off", "audio-hi", "audio-en", "subtitles-off", "subtitles-hi", "subtitles-en", "spoken-off", "talk-done"], "languages")
+        whole("v2-languages")
+        app.buttons["talk-done"].tap()
+        wait(app.staticTexts["player-subtitle"], 20); whole("v3-subtitle")
+        turn(to: .landscapeLeft); laidOut(playerKeys, "landscape"); whole("v4-landscape")
+        app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]); laidOut(["audio-off", "audio-hi", "subtitles-off", "subtitles-hi", "spoken-off", "talk-done"], "landscape languages"); whole("v5-languages-landscape")
+        app.buttons["audio-off"].tap(); app.buttons["subtitles-off"].tap(); app.buttons["talk-done"].tap()
+        turn(to: .landscapeRight); laidOut(playerKeys, "other landscape")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            app.buttons["player-rotate"].tap()
+            for _ in 0..<20 where app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height { usleep(250_000) }
+            XCTAssertLessThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height, "the rotate button turns the player upright")
+        }
+        turn(to: .portrait)
+        wait(app.buttons["player-close"]).tap(); wait(app.navigationBars["Browser"])
+    }
+    func testBrowserVideoKeptInThePage() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        openFilm(["-browserpage"])
+        laidOut(playerKeys, "page portrait"); whole("w1-page"); filled("page portrait")
+        app.buttons["player-play"].tap(); wait(app.buttons["Play"]); app.buttons["player-play"].tap(); wait(app.buttons["Pause"])
+        app.buttons["player-forward"].tap(); app.buttons["player-mute"].tap(); wait(app.buttons["Sound on"])
+        if UIDevice.current.userInterfaceIdiom == .phone { app.buttons["player-rotate"].tap() } else { turn(to: .landscapeLeft) }
+        for _ in 0..<20 where app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height { usleep(250_000) }
+        XCTAssertGreaterThan(app.windows.firstMatch.frame.width, app.windows.firstMatch.frame.height, "the rotate button turns the player sideways")
+        usleep(800_000); laidOut(playerKeys, "page landscape"); whole("w2-page-landscape"); filled("page landscape")
+        app.buttons["player-close"].tap()
+        turn(to: .portrait); wait(app.navigationBars["Browser"]); whole("w3-page-back")
+        XCTAssertTrue(app.webViews.buttons["Start film"].exists)
+    }
+    /// None of the page shows around the video at the screen's edges.
+    private func filled(_ what: String) {
+        guard let img = XCUIScreen.main.screenshot().image.cgImage else { return XCTFail("no picture") }
+        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let w = CGFloat(img.width), h = CGFloat(img.height)
+        for (x, y) in [(w * 0.3, 6), (w * 0.3, h - 7), (6, h * 0.3), (w - 7, h * 0.3)] {
+            ctx.draw(img, in: CGRect(x: -x, y: -y, width: w, height: h))
+            let px = ctx.data!.assumingMemoryBound(to: UInt8.self), r = Int(px[0]), g = Int(px[1]), b = Int(px[2])
+            XCTAssertFalse(r > 110 && abs(r - g) < 6 && abs(g - b) < 6, "\(what): the page shows at \(x), \(y)")
+            XCTAssertFalse(r > 200 && g < 80, "\(what): the site's header shows at \(x), \(y)")
+        }
+    }
+    func testBrowserScrubShowsWhereItGoes() {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        openFilm()
+        let bar = wait(app.descendants(matching: .any)["player-position"])
+        let before = app.descendants(matching: .any)["player-position"].value as? String
+        bar.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.5)).press(forDuration: 0.2, thenDragTo: bar.coordinate(withNormalizedOffset: .init(dx: 0.8, dy: 0.5)))
+        sleep(1)
+        XCTAssertNotEqual(app.descendants(matching: .any)["player-position"].value as? String, before)
+        app.terminate()
+        openFilm(["-holdscrub"])
+        wait(app.images["player-preview"], 20); whole("y1-preview")
+        turn(to: .landscapeLeft); wait(app.images["player-preview"], 20); whole("y2-preview-landscape")
+    }
+    /// Plays a real YouTube video. Skipped unless TEST_RUNNER_YOUTUBE names one.
+    func testBrowserYouTubeLive() throws {
+        guard let id = ProcessInfo.processInfo.environment["YOUTUBE"] else { throw XCTSkip("Only with TEST_RUNNER_YOUTUBE") }
+        defer { XCUIDevice.shared.orientation = .portrait }
+        start(["-reset", "-livesite=https://m.youtube.com/watch?v=\(id)", "-browserfilm", "-browserpage"]); onboard(); tab("Tools"); wait(app.navigationBars["Tools"]); tool("Private browser"); wait(app.navigationBars["Browser"])
+        sleep(8); whole("z0-youtube")
+        let web = app.webViews.firstMatch
+        for _ in 0..<6 where !app.buttons["browser-video"].exists { web.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.2)).tap(); _ = app.buttons["browser-video"].waitForExistence(timeout: 4) }
+        wait(app.buttons["browser-video"], 10).tap(); wait(app.buttons["player-play"], 20); sleep(4)
+        laidOut(playerKeys, "youtube portrait"); whole("z1-youtube")
+        app.buttons["player-talk"].tap(); wait(app.buttons["subtitles-hi"]).tap(); app.buttons["talk-done"].tap()
+        let sub = app.staticTexts["player-subtitle"]
+        XCTAssertTrue(sub.waitForExistence(timeout: 30), app.staticTexts["talk-problem"].exists ? app.staticTexts["talk-problem"].label : "no subtitle")
+        whole("z2-youtube-subtitles")
+        turn(to: .landscapeLeft); laidOut(playerKeys, "youtube landscape"); whole("z3-youtube-landscape")
+    }
+    func testBrowserTranslationProblem() {
+        openFilm(["-talkfails"])
+        app.buttons["player-talk"].tap(); wait(app.buttons["audio-hi"]).tap()
+        wait(app.staticTexts["talk-problem"], 20); XCTAssertTrue(app.buttons["audio-off"].isSelected)
+        wait(app.buttons["talk-retry"]); whole("x1-problem")
+        app.buttons["talk-done"].tap(); wait(app.buttons["talk-dismiss"]); laidOut(["talk-retry", "talk-dismiss"], "problem over the player"); whole("x2-problem-player")
+        app.buttons["talk-dismiss"].tap(); XCTAssertFalse(app.staticTexts["talk-problem"].exists)
+    }
     func testBreakInNoticeOpensTheLog() {
         start(); onboard(); settings("Break-in log"); let t = wait(app.switches["Record failed attempts"]); t.coordinate(withNormalizedOffset: .init(dx: 0.9, dy: 0.5)).tap()
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(identifier: "Allow"); if allow.firstMatch.waitForExistence(timeout: 5) { allow.firstMatch.tap() }
@@ -570,7 +690,7 @@ import XCTest
     /// Try it, on every page of the Guide, leads somewhere real: from Tools, and from the Guide inside Settings.
     func testGuideTryItEverywhere() {
         start(["-reset", "-seed"]); onboard(); loaded(30); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"])
-        let ids = ["add", "camera", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "voice", "cards", "edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "details", "cover", "decoy", "travel", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]
+        let ids = ["add", "camera", "library", "map", "albums", "search", "passwords", "breach", "codes", "passkeys", "expiring", "voice", "cards", "edit", "hide", "place", "collage", "clip", "pdf", "smaller", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "player", "details", "cover", "decoy", "travel", "erase", "attempts", "disguise", "slow", "checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]
         var dead: [String] = []
         for id in ids {
             let b = app.buttons["guide-\(id)"]; for _ in 0..<14 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1)
@@ -607,7 +727,7 @@ import XCTest
     /// Opens every page of the Guide, looks at every step and follows a few to the real thing.
     func testGuide() {
         start(["-reset"]); onboard(); tab("Tools"); wait(app.buttons["guide"]).tap(); wait(app.navigationBars["Guide"]); shot("g00-guide")
-        for id in ["add", "camera", "albums", "search", "passwords", "codes", "cards", "edit", "hide", "collage", "clip", "pdf", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "details", "cover", "decoy", "attempts", "disguise", "slow", "recovery", "backup", "siri", "help"] {
+        for id in ["add", "camera", "albums", "search", "passwords", "codes", "cards", "edit", "hide", "collage", "clip", "pdf", "mark", "video", "chat", "seal", "link", "shared", "qr", "message", "people", "browser", "player", "details", "cover", "decoy", "attempts", "disguise", "slow", "recovery", "backup", "siri", "help"] {
             let b = app.buttons["guide-\(id)"]; for _ in 0..<12 where !b.exists || !b.isHittable { app.swipeUp(velocity: 700) }; b.tap(); wait(app.descendants(matching: .any)["demo"]); app.buttons["Pause"].tap()
             for n in 0..<3 { app.buttons["Play"].tap(); app.buttons["step-\(n)"].tap(); usleep(2_350_000); app.buttons["Pause"].tap(); shot("g-\(id)-\(n)") }
             back(); wait(app.navigationBars["Guide"])
