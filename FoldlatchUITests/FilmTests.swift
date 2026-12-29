@@ -109,7 +109,7 @@ import XCTest
         upTo("Records"); for _ in 0..<3 { app.swipeDown() }
         film("codes") {
             pause(0.8); let entry = app.staticTexts["Two-factor codes"]; reach(entry); entry.tap(); wait(app.buttons["Add"]); pause(1); app.buttons["Add"].tap(); wait(app.buttons["Type a setup key"]).tap()
-            step(); let k = wait(app.textFields["Key from the site"]); k.tap(); k.typeText("GEZDGNBVGY3TQOJQ"); pause(0.6); app.buttons["Next"].tap(); wait(app.buttons["Make a new login"]); pause(1); app.buttons["Make a new login"].tap(); wait(app.buttons["Done"]); pause(1.2); step(); app.buttons["Done"].tap(); wait(app.buttons["Two-factor code"]); pause(2.6)
+            step(); let k = wait(app.textFields["Key from the site"]); wait(app.keyboards.firstMatch); pause(0.8); k.typeText("GEZDGNBVGY3TQOJQ"); pause(0.6); app.buttons["Next"].tap(); wait(app.buttons["Make a new login"]); pause(1); app.buttons["Make a new login"].tap(); wait(app.buttons["Done"]); pause(1.2); step(); app.buttons["Done"].tap(); wait(app.buttons["Two-factor code"]); pause(2.6)
         }
         upTo("Records"); for _ in 0..<3 { app.swipeDown() }
         film("cards") {
