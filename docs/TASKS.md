@@ -67,7 +67,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Privacy policy and terms open the pages on vault.mohammedsufyan.com
 - [x] Covers: a new calculator, plus Notes and Stopwatch; the Home Screen icon switches with the cover; new icons for Sums, Notes and Stopwatch. iOS doesn’t allow changing the app’s name, so Settings explains the Shortcuts way
 - [x] Website and films brought up to date with all of the above
-- [ ] Automatic checks and deploy on GitHub, modelled on the portfolio site (in progress)
+- [x] Automatic checks and deploy on GitHub, modelled on the portfolio site. Known: the deploy job shows as failed after each merge because its follow-up live check is blocked by Cloudflare; the site itself updates
 
 ## Decided: not in version 1
 - Live sync of the whole vault between a person's own devices. A mistake while merging could lose photos, and it can't be tested without real devices signed in to iCloud. A shared vault with one's own iPad covers the need, and the Guide says how.
@@ -77,8 +77,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [ ] Buy the domain; trademark search
 - [ ] Choose the security contact email for the website's Report a problem section and security.txt
 - [ ] Decide the export-compliance answer (ITSAppUsesNonExemptEncryption is NO, but the app has end-to-end encryption)
-- [ ] Album items could be encrypted under the album PIN, not only hidden by it
-- [ ] Move to a fresh public repository (no personal email in its history), so the automatic checks run free
+- [x] Album items are encrypted under the album PIN, not only hidden by it; a forgotten album PIN is removed with the recovery key (see Album PIN encryption below)
+- [x] Move to a fresh public repository (no personal email in its history), so the automatic checks run free
 - [x] Checked the whole history for secrets and personal details before going public; added a licence (all rights reserved) and a security policy
 - [ ] Paid Apple Developer account; prices; legal name and contact address
 - [ ] An email address for reports of abuse in chat, answered within a day (Apple requires it)
@@ -104,7 +104,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Private voice notes: recorded straight into the vault, written out on the phone only
 - [x] Breach alerts: the public list of breached sites compared with logins on the phone, once a day, off until chosen
 - [x] Trusted contact: recovery key sealed (post-quantum) for one checked chat; waiting time the owner chooses; refuse from the app or the email
-- [ ] Private photo map, drawn on the phone from bundled land shapes (needs Natural Earth data)
+- [x] Private photo map, drawn on the phone from bundled land shapes; the detailed Apple map is the default, with the private one a switch in Settings
 - [ ] Try on the real iPhone: voice note transcript, scanning a passport, the reminder, emergency access between two phones
 
 ## Photos-style Library (December 2026)
@@ -120,7 +120,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Detailed map from Apple (names down to streets, satellite, globe); Settings switch for the map drawn on the phone
 - [x] Guide page: demo fills the screen, live caption, How it works leads to the steps, swipe between features
 - [x] Design check in light, dark and largest text; fixes for Library date, editor buttons, Tools cards, pinned titles, bottom bar
-- [ ] Website Guide films re-recorded full screen (demo only, no words inside the phone)
+- [x] Website Guide films re-recorded full screen, as recordings of the real app in light and dark (the camera page is still a drawn demo: the simulator's camera is black)
 - [x] Every walkthrough rerun before go-live (47 of 47 pass); positive and negative tests for each new feature
 - [x] Albums wear the painted colour by default, with the same cover choices (touch and hold); a cover picked the old way still shows
 - [x] Guide demos redrawn for a phone-tall stage, so website films fill the whole screen
@@ -147,3 +147,18 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Camera page keeps its drawn demo: the simulator's camera records only a black viewfinder
 - [x] Collections rows keep a gap between icon and label at the largest text size
 - [x] The light, dark and largest-text tours now photograph a Guide page as well
+
+## Album PIN encryption (28 December 2026)
+- [x] Encryption core: an album's photos, videos and files encrypted under its PIN; things added while it is shut are locked straight away; a PIN from an older version is upgraded the next time it is entered
+- [x] Screens: recovery key first, and Forgot the PIN? (the recovery key removes the PIN and opens the album)
+- [x] Unit tests
+- [x] Backup and restore with a locked album
+- [x] Guide and website wording
+- [x] Independent security review and code review of the change; fixed: a restore now brings back things put into a shut album; a restore with a newer recovery key keeps a shut album for its PIN (it used to drop it); a removed album's key is kept while anything is still under it; a backup taken while files are changing key doesn't count them as done; setting a PIN twice at once can't leave two keys; an album counts as open only after an interrupted move is repaired; checking a backup no longer puts album keys where the app reads; shared copies don't carry the album's id; making a new recovery key warns about shut PIN albums; the PIN pad says when tries have run out
+- [ ] Album PIN tied to this phone's security chip, so it can't be guessed off the phone by someone who already has the vault's key and files (today: limited tries on the phone only; said plainly on the security page)
+- [ ] Moving or deleting several thousand items in a PIN album changes their keys on the main thread; move it off
+- [ ] A shut album whose PIN and recovery key are both lost can't be deleted
+- [ ] Decoy vault: an album PIN needs a recovery key made inside the decoy
+- [ ] Space saver originals already in the backup folder stay under the vault's key when a PIN is set later
+- [ ] Full walkthrough run
+- [ ] Install on iPhone

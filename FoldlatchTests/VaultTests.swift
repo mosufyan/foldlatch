@@ -123,18 +123,18 @@ final class VaultTests: XCTestCase {
     }
     @MainActor func testLockedAlbumHidesItems() async throws {
         Keychain.delete(Lockout.albums); defer { Keychain.delete(Lockout.albums) }
-        let (v, _) = try vault(manager()), a = try v.createAlbum("Quiet")
+        let m = manager(), (v, k) = try vault(m), a = try v.createAlbum("Quiet"); try v.setUpTravel(k, manager: m)
         let i = try await v.add(.init(url: file(Data("secretword".utf8)), name: "s.txt", type: .plainText), to: a.id)
         try await v.lockAlbum(a.id, pin: "1212")
         XCTAssertTrue(v.visible.isEmpty); XCTAssertTrue(v.search("secretword").isEmpty)
         do { try await v.openAlbum(a.id, pin: "0000"); XCTFail() } catch {}
-        XCTAssertThrowsError(try v.unlockAlbum(a.id))
+        do { try await v.unlockAlbum(a.id); XCTFail() } catch {}
         try await v.openAlbum(a.id, pin: "1212"); XCTAssertEqual(v.visible.map(\.id), [i.id])
     }
     /// Wrong album PINs are remembered outside the vault, so locking and reopening it gives no fresh tries.
     @MainActor func testAlbumGuessesSurviveReopening() async throws {
         Keychain.delete(Lockout.albums); defer { Keychain.delete(Lockout.albums) }
-        let (v, _) = try vault(manager()), a = try v.createAlbum("Quiet"); try await v.lockAlbum(a.id, pin: "121212")
+        let m = manager(), (v, k) = try vault(m), a = try v.createAlbum("Quiet"); try v.setUpTravel(k, manager: m); try await v.lockAlbum(a.id, pin: "121212")
         for _ in 0..<5 { do { try await v.openAlbum(a.id, pin: "000000"); XCTFail() } catch { XCTAssertEqual(error as? VaultError, .wrongPIN) } }
         do { try await v.openAlbum(a.id, pin: "121212"); XCTFail("even the right PIN waits") } catch { XCTAssertEqual(error as? VaultError, .lockedOut) }
         XCTAssertEqual(Lockout.load(Lockout.albums)?.failures, 5, "kept in the Keychain, not in the open vault")
@@ -302,7 +302,7 @@ final class VaultTests: XCTestCase {
         XCTAssertTrue(stopped); app.lock()
     }
     @MainActor func testAlbumPINGuessesAreLimited() async throws {
-        let (v, _) = try vault(manager()); try v.createAlbum("x"); let id = v.index.albums[0].id; try await v.lockAlbum(id, pin: "1212")
+        let m = manager(), (v, k) = try vault(m); try v.setUpTravel(k, manager: m); try v.createAlbum("x"); let id = v.index.albums[0].id; try await v.lockAlbum(id, pin: "1212")
         for _ in 0..<5 { do { try await v.openAlbum(id, pin: "0000"); XCTFail() } catch {} }
         do { try await v.openAlbum(id, pin: "1212"); XCTFail() } catch { XCTAssertEqual(error as? VaultError, .lockedOut) }
     }
@@ -351,11 +351,12 @@ final class VaultTests: XCTestCase {
     }
     /// What is made from a locked album stays behind its PIN, and goes when the first of its parts would.
     @MainActor func testWhatIsMadeFromALockedAlbumStaysThere() async throws {
-        let (v, _) = try vault(manager()); try v.createAlbum("Shut"); let album = v.index.albums[0].id
+        Keychain.delete(Lockout.albums); defer { Keychain.delete(Lockout.albums) }
+        let m = manager(), (v, k) = try vault(m); try v.setUpTravel(k, manager: m); try v.createAlbum("Shut"); let album = v.index.albums[0].id
         func photo(_ to: UUID?) async throws -> VaultItem { try await v.add(picture: XCTUnwrap(UIGraphicsImageRenderer(size: .init(width: 40, height: 40)).image { c in UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1).setFill(); c.fill(.init(x: 0, y: 0, width: 40, height: 40)) }.pngData()), name: "a.png", type: .png, to: to) }
         let free = try await photo(nil), inside = try await photo(album), soon = Date.now.addingTimeInterval(3600), later = Date.now.addingTimeInterval(9000)
-        try v.setExpiry([free.id], later); try v.setExpiry([inside.id], soon); try await v.lockAlbum(album, pin: "1212"); v.openedAlbums.insert(album)
-        let made = try await photo(nil); try v.shelter(made, for: [free, inside]); v.openedAlbums = []
+        try v.setExpiry([free.id], later); try v.setExpiry([inside.id], soon); try await v.lockAlbum(album, pin: "1212"); try await v.openAlbum(album, pin: "1212")
+        let made = try await photo(nil); try v.shelter(made, for: [free, inside]); v.closeAllAlbums()
         XCTAssertEqual(v.item(made.id)?.albumID, album); XCTAssertEqual(v.item(made.id)?.expiresAt, soon); XCTAssertFalse(v.visible.contains { $0.id == made.id })
         let plain = try await photo(nil), more = try await photo(nil); try v.shelter(more, for: [plain]); XCTAssertNil(v.item(more.id)?.albumID); XCTAssertNil(v.item(more.id)?.expiresAt)
     }

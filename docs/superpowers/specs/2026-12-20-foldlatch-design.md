@@ -29,7 +29,7 @@ No unproven security claims. Never lose a file silently.
 - **Quick cover:** turning the phone over closes the vault first, then shows a page. Keys are already gone.
 - **What can give a decoy away in use:** it refuses to turn “Need PIN and Face ID together” on or off, because only the main vault can. A recovery key made in it passes its own test but doesn’t open anything on the lock screen. Its break-in log shows times without photos. Turning the log off there really turns it off, and the main vault turns it on again and says so.
 - **Known limits:** someone who can put an older copy of the app's files back on the same phone could use the PIN from that time. From the decoy, each new decoy PIN counts as a try at the main one. A decoy's backup can be made but not restored.
-- Album PINs are an access gate, not encryption. Expiring shares can't stop a determined recipient. Videos play from memory.
+- Album PINs (since 28 December 2026) encrypt the album's photos, videos and files, and the recovery key can remove a forgotten one. Names, dates and notes stay in the vault's own encrypted list; a PIN from an older version is upgraded the next time it is entered; originals Space saver moved to the backup folder before the PIN was set stay under the vault's key there. Expiring shares can't stop a determined recipient. Videos play from memory.
 
 ## Safety tools
 Link, QR and message checks run on the phone. They report warning signs and never say "safe". Following a short link is a separate tap,

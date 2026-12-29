@@ -144,8 +144,8 @@ struct LinksView: View {
     }
     /// What a link sent, if it's still in the vault. Links made before ids were kept are matched by file name.
     private func sentItems(_ l: LinkRecord) -> [VaultItem] {
-        if let ids = l.items { return ids.compactMap { store.item($0) }.filter { $0.trashedAt == nil } }
-        let names = Set(l.names ?? [l.title]); return store.live.filter { names.contains($0.filename) }.prefix(20).map { $0 }
+        if let ids = l.items { return ids.compactMap { store.item($0) }.filter { $0.trashedAt == nil && store.isVisible($0) } }
+        let names = Set(l.names ?? [l.title]); return store.live.filter { names.contains($0.filename) && store.isVisible($0) }.prefix(20).map { $0 }
     }
     private func ended(_ l: LinkRecord) -> Bool { if let s = states[l.id] { return s == nil }; return l.expires < .now }
     private func state(_ l: LinkRecord) -> String {

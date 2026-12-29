@@ -80,6 +80,24 @@ extension BlobCipher {
     }
 }
 
+extension BlobCipher {
+    /// The right name, sizes that add up and nothing cut short. Says nothing about whether the contents were altered.
+    static func intact(_ url: URL, id: UUID) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }; defer { try? h.close() }
+        guard let p = try? h.read(upToCount: prefixSize), p.count == prefixSize, p.prefix(4) == magic, Data(p[4..<20]) == id.data, let end = try? h.seekToEnd(), let total = Int(exactly: end) else { return false }
+        let p2 = Data(p); guard Int(p2.int(at: 20, as: UInt32.self)) == chunkSize, let n = Int(exactly: p2.int(at: 24, as: UInt64.self)), n <= total else { return false }
+        return total == prefixSize + n + (n + chunkSize - 1) / chunkSize * tagSize
+    }
+    /// Brings a backup copy's key in line with the phone's, without copying the whole file again. The rest of the two files is the same.
+    static func alignPrefix(of copy: URL, to source: URL) throws {
+        let s = try FileHandle(forReadingFrom: source); defer { try? s.close() }
+        guard let a = try s.read(upToCount: prefixSize), a.count == prefixSize else { throw VaultError.damaged }
+        let c = try FileHandle(forUpdating: copy); defer { try? c.close() }
+        guard let b = try c.read(upToCount: prefixSize), b.count == prefixSize, b.prefix(headerSize) == a.prefix(headerSize) else { throw VaultError.damaged }
+        if a != b { try c.seek(toOffset: 0); try c.write(contentsOf: a); try c.synchronize() }
+    }
+}
+
 /// Random access to an encrypted file, so video can play without ever writing a decrypted copy.
 final class BlobReader: @unchecked Sendable {
     let length: Int

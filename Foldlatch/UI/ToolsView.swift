@@ -256,7 +256,10 @@ struct RecoveryTestView: View {
                 // A decoy knows only the key it made. Any other looks wrong there, just as a mistyped one would here.
                 let made = store.index.keyMade
                 let ok = try await Task.detached { let r = try s.isEmpty ? RecoveryKey(text: k) : RecoverySheets.combine(k, s), opens = try? m.unlock(recovery: r).vaultID == id; return main ? opens == true : r.digest == made }.value
-                guard ok else { throw VaultError.wrongRecoveryKey }; try store.update { $0.recoveryChecked = .now }; works = true; Haptic.unfold()
+                guard ok else { throw VaultError.wrongRecoveryKey }; try store.update { $0.recoveryChecked = .now }
+                // A key proven here is the one that can rescue an album whose PIN is forgotten, so its public half is kept.
+                if let r = try? s.isEmpty ? RecoveryKey(text: k) : RecoverySheets.combine(k, s) { try? store.setUpTravel(r, manager: m) }
+                works = true; Haptic.unfold()
             } catch { works = false; failure = .init(error) } }
     }
 }

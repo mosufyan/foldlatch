@@ -88,7 +88,9 @@ import XCTest
         film("albums") {
             pause(0.8); app.buttons["New album"].tap(); let name = wait(app.textFields["Album name"]); name.tap(); name.typeText("Trips"); pause(0.8); app.buttons["Save"].tap()
             step(); wait(app.buttons["album-Trips"]); pause(1.2); app.buttons["album-Trips"].tap(); wait(app.buttons["Album options"]); pause(0.9); step(); app.buttons["Album options"].tap(); wait(app.buttons["Set a PIN"]); pause(0.9); app.buttons["Set a PIN"].tap()
-            let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); pause(0.7); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); pause(2.2)
+            // The first album PIN asks for the recovery key.
+            let r = wait(app.textFields["album-key"]); pause(1.2); r.tap(); r.typeText(key.replacingOccurrences(of: " ", with: "")); pause(0.6); app.buttons["album-key-go"].tap()
+            let f = wait(app.alerts.secureTextFields.firstMatch, 20); f.typeText("482160"); pause(0.7); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); pause(2.2)
         }
     }
 

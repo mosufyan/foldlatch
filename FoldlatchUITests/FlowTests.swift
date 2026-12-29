@@ -84,13 +84,26 @@ import XCTest
     /// Picks a cover. iOS then says the icon changed.
     func cover(_ c: String) { let b = app.buttons["cover-\(c)"]; for _ in 0..<4 where !b.isHittable { app.swipeUp() }; b.tap(); let ok = app.alerts.buttons["OK"]; if ok.waitForExistence(timeout: 4) { ok.tap() } }
     func testRecordsAlbumPINAndEveryScreen() {
-        start(); onboard(); loaded(30); tab("Records"); wait(app.buttons["Add"]).tap(); wait(app.buttons["Login"]).tap()
+        start(); let key = onboard(); loaded(30); tab("Records"); wait(app.buttons["Add"]).tap(); wait(app.buttons["Login"]).tap()
         let t = wait(app.textFields["Title"]); t.tap(); t.typeText("Bank"); let p = app.textFields["Password"]; p.tap(); p.typeText("hunter2"); app.buttons["Save"].tap()
         wait(app.staticTexts["Bank"]).tap(); XCTAssertFalse(app.staticTexts["hunter2"].exists); wait(app.buttons["Show"]).tap(); wait(app.staticTexts["hunter2"]); shot("20-record")
         tab("Tools"); wait(app.navigationBars["Tools"]); let web = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Private browser'")).firstMatch; for _ in 0..<5 where !web.exists || !web.isHittable { app.swipeUp() }; web.tap(); wait(app.navigationBars["Browser"]); shot("21-browser"); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Library"); albums(); app.staticTexts["Papers"].firstMatch.tap(); wait(app.buttons["Album options"]).tap(); wait(app.buttons["Set a PIN"]).tap()
-        let f = wait(app.alerts.secureTextFields.firstMatch); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 20); shot("22-album-gate")
-        type("482160"); wait(app.staticTexts["An empty sheet"], 20); app.navigationBars.buttons.element(boundBy: 0).tap()
+        // The first album PIN asks for the recovery key, which is the only other way in if the PIN is forgotten. A wrong one is refused.
+        let k = key.replacingOccurrences(of: " ", with: ""), box = wait(app.textFields["album-key"]); shot("22a-recovery-first")
+        box.tap(); box.typeText("AAAA-BBBB"); app.buttons["album-key-go"].tap(); wait(app.alerts.firstMatch).buttons.firstMatch.tap()
+        box.tap(); box.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + k); app.buttons["album-key-go"].tap()
+        let f = wait(app.alerts.secureTextFields.firstMatch, 20); f.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 30); shot("22-album-gate")
+        // A wrong PIN keeps it shut, the right one opens it.
+        type("111111"); wait(app.staticTexts["That PIN didn’t match."], 20); sleep(2)
+        type("482160"); wait(app.staticTexts["An empty sheet"], 30)
+        // Forgotten: shut again, then the recovery key removes the PIN and opens the album.
+        app.buttons["Album options"].tap(); wait(app.buttons["Close album"]).tap(); wait(app.staticTexts["This album has its own PIN"]); wait(app.buttons["album-forgot"]).tap()
+        let again = wait(app.textFields["album-key"]); shot("22b-forgot"); again.tap(); again.typeText(k); app.buttons["album-key-go"].tap(); wait(app.staticTexts["An empty sheet"], 30)
+        app.buttons["Album options"].tap(); wait(app.buttons["Set a PIN"]); XCTAssertFalse(app.buttons["Remove PIN"].exists, "the PIN is gone"); shot("22c-rescued")
+        // The recovery key is known now, so a new PIN is asked for straight away.
+        app.buttons["Set a PIN"].tap(); let g = wait(app.alerts.secureTextFields.firstMatch); g.typeText("482160"); app.alerts.buttons["Set"].tap(); wait(app.staticTexts["This album has its own PIN"], 30)
+        type("482160"); wait(app.staticTexts["An empty sheet"], 30); app.navigationBars.buttons.element(boundBy: 0).tap()
         tab("Settings"); shot("23-settings")
         for (row, title) in [("Change PIN", "Change PIN"), ("Break-in log", "Break-in log"), ("Private sharing", "Private sharing"), ("Backup and space", "Backup and space"), ("Recovery key", "Recovery key"), ("How Foldlatch protects you", "Protection"), ("Crash reports", "Crash reports")] { settings(row); wait(app.navigationBars[title]); shot("24-\(title)"); app.navigationBars.buttons.element(boundBy: 0).tap(); wait(app.navigationBars["Settings"]) }
     }

@@ -37,6 +37,10 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     var restricted: Bool?
     /// A voice note's loudness over its length, in up to 72 steps, so it can be drawn without opening the recording.
     var wave: [UInt8]?
+    /// The PIN album whose key this item's files are sealed under. Nothing else can read them.
+    var sealed: UUID?
+    /// Set when it was put into that album while the album was shut: a one-off key, sealed to the album's public key.
+    var box: Data?
 
     var utType: UTType { UTType(type) ?? .data }
     /// Sound with no picture: a voice note, or an audio file brought in.
@@ -61,13 +65,26 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
     /// Strips everything the recipient has no need to see.
     func forSharing() -> VaultItem {
         var i = self
-        i.id = UUID(); i.albumID = nil; i.thumbID = nil; i.originalBlobID = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
+        i.id = UUID(); i.albumID = nil; i.sealed = nil; i.box = nil; i.thumbID = nil; i.originalBlobID = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
         i.labels = []; i.text = nil; i.note = nil; i.expiresAt = nil; i.sharedBy = nil; i.restricted = nil; i.addedAt = .now
         return i
     }
 }
 
-struct AlbumLock: Codable, Hashable, Sendable { let salt: Data, check: Data, iterations: Int }
+/// An album's PIN. Since albums got keys of their own, `keys` holds the album's key sealed under the PIN and `check` is empty,
+/// so the PIN can only be tried by opening that seal. A lock without `keys` was set before then and only shuts the album on screen.
+struct AlbumLock: Codable, Hashable, Sendable {
+    let salt: Data, check: Data, iterations: Int
+    var keys: Data? = nil
+    /// Lets something be locked into the album while it is shut.
+    var publicKey: Data? = nil
+    /// The same keys sealed to the recovery key's public half, and a mark of which recovery key that was.
+    var rescue: Data? = nil
+    var rescueMark: Data? = nil
+}
+/// The key of an album whose PIN was removed or which was deleted, kept under the vault's key until the next backup has finished,
+/// so a backup copy made while the PIN was set can still be read.
+struct RetiredKey: Codable, Hashable, Sendable { let album: UUID, sealed: Data }
 
 struct Album: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
@@ -149,6 +166,9 @@ struct VaultIndex: Codable, Sendable {
     var placed: Bool?
     /// How each year, month or collection looks. Anything missing is painted in colour.
     var covers: [String: CoverStyle]?
+    /// Files whose key changed since the last backup, so the backup's copies can be brought in line.
+    var rekeyed: [UUID]?
+    var retired: [RetiredKey]?
     /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.
     var heldFiles: [UUID] { travel?.all ?? [] }
 }

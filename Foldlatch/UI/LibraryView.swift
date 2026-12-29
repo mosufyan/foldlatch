@@ -249,6 +249,7 @@ struct Selecting: ViewModifier {
 
 struct AlbumView: View {
     @Environment(VaultStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let id: UUID
     @State private var selecting = false
@@ -259,6 +260,12 @@ struct AlbumView: View {
     @State private var show = false
     @State private var pinning = false
     @State private var pin = ""
+    /// Why the recovery key is being asked for: before a first PIN, or before an older album's contents are locked with its PIN.
+    enum Proving: Int, Identifiable { case pin, upgrade; var id: Int { rawValue } }
+    @State private var proving: Proving?
+    @State private var proved: Proving?
+    @State private var notice: String?
+    private static let prove = "This album’s photos and files will be locked with its PIN. If the PIN is ever forgotten, your recovery key is the only other way in. Type it once now, so we know you have it."
     var body: some View {
         if let a = store.album(id) {
             let shut = a.lock != nil && !store.openedAlbums.contains(id), items = shut ? [] : store.items(in: id)
@@ -269,7 +276,9 @@ struct AlbumView: View {
                 }
             }.paperBackground().navigationTitle(a.name).navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editing) { AlbumEditor(album: a) }.fullScreenCover(isPresented: $show) { SlideshowView(items: items) }
-            .alert("Album PIN", isPresented: $pinning) { SecureField("6 to 12 digits", text: $pin).keyboardType(.numberPad); Button("Set") { let p = pin; pin = ""; guard (6...12).contains(p.count), p.allSatisfy(\.isNumber) else { failure = .init("Use 6 to 12 digits."); return }; Task { do { try await store.lockAlbum(id, pin: p); Haptic.crease() } catch { failure = .init(error) } } }; Button("Cancel", role: .cancel) { pin = "" } } message: { Text("Use 6 to 12 digits, different from your vault PIN. It keeps the album shut while your vault is open. If you forget it, only restoring a backup made before the PIN was set brings the album back.") }
+            .alert("Album PIN", isPresented: $pinning) { SecureField("6 to 12 digits", text: $pin).keyboardType(.numberPad); Button("Set") { let p = pin; pin = ""; guard (6...12).contains(p.count), p.allSatisfy(\.isNumber) else { failure = .init("Use 6 to 12 digits."); return }; Task { do { try await store.lockAlbum(id, pin: p); Haptic.crease() } catch VaultError.needsRecoveryKey { proving = .pin } catch { failure = .init(error) } } }; Button("Cancel", role: .cancel) { pin = "" } } message: { Text("Use 6 to 12 digits, different from your vault PIN. This album’s photos and files are locked with this PIN, even while your vault is open. If you forget it, only your recovery key can undo it.") }
+            .sheet(item: $proving, onDismiss: { guard let p = proved else { return }; proved = nil; if p == .pin { pinning = true } else { finishUpgrade() } }) { why in RecoveryKeySheet(title: "Recovery key first", explanation: Self.prove, button: "Continue") { r in try store.setUpTravel(r, manager: model.manager); proved = why; Haptic.unfold() } }
+            .alert("One more step", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
             .confirmationDialog("Delete this album?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete album", role: .destructive) { do { try store.deleteAlbum(id); dismiss() } catch { failure = .init(error) } } } message: { Text("What’s inside goes to the trash for 30 days.") }
         }
     }
@@ -277,10 +286,16 @@ struct AlbumView: View {
         Menu("Album options", systemImage: "ellipsis") {
             Button("Play slideshow", systemImage: "play.rectangle") { show = true }.disabled(!items.contains { $0.kind == .photo })
             Button("Edit album", systemImage: "pencil") { editing = true }
-            if a.lock == nil { Button("Set a PIN", systemImage: "lock") { pinning = true } } else { Button("Close album", systemImage: "lock") { store.openedAlbums.remove(id) }; Button("Remove PIN", systemImage: "lock.open") { do { try store.unlockAlbum(id) } catch { failure = .init(error) } } }
+            if a.lock == nil { Button("Set a PIN", systemImage: "lock") { if store.index.travelKey == nil { proving = .pin } else { pinning = true } } } else {
+                Button("Close album", systemImage: "lock") { store.closeAlbum(id) }
+                if store.albumNeedsUpgrade(a) { Button("Lock contents with the PIN", systemImage: "lock.shield") { if store.index.travelKey == nil { proving = .upgrade } else { finishUpgrade() } } }
+                Button("Remove PIN", systemImage: "lock.open") { Task { do { try await store.unlockAlbum(id); Haptic.crease() } catch { failure = .init(error) } } }
+            }
             Button("Delete album", systemImage: "trash", role: .destructive) { deleting = true }
         }
     }
+    /// An album from an older version locks its contents the next time its PIN is entered, so it is closed and the PIN asked for again.
+    private func finishUpgrade() { store.closeAlbum(id); notice = "Enter the album PIN once more to finish." }
 }
 
 struct AlbumGate: View {
@@ -289,13 +304,18 @@ struct AlbumGate: View {
     @State private var pin = ""
     @State private var busy = false
     @State private var wrong = false
+    @State private var said = "That PIN didn’t match."
+    @State private var forgot = false
     var body: some View {
-        ZStack { Color.night.ignoresSafeArea(); VStack(spacing: 24) { AlbumPaper(tint: album.tint, size: 84, locked: true); Text(wrong ? "That PIN didn’t match." : "This album has its own PIN").font(.display(.title3)).foregroundStyle(.white); PINPad(pin: $pin, busy: busy) { go() } }.padding() }
+        ZStack { Color.night.ignoresSafeArea(); VStack(spacing: 24) { AlbumPaper(tint: album.tint, size: 84, locked: true); Text(wrong ? said : "This album has its own PIN").multilineTextAlignment(.center).font(.display(.title3)).foregroundStyle(.white); PINPad(pin: $pin, busy: busy) { go() }
+            Button("Forgot the PIN?") { forgot = true }.font(.subheadline).foregroundStyle(.white).frame(minHeight: 44).contentShape(.rect).disabled(busy).accessibilityIdentifier("album-forgot")
+        }.padding() }
+        .sheet(isPresented: $forgot) { RecoveryKeySheet(title: "Open with your recovery key", explanation: "This removes the album’s PIN and opens it. You can set a new PIN afterwards.", button: "Remove PIN and open") { r in try await store.rescueAlbum(album.id, with: r); Haptic.unfold() } }
     }
     private func go() {
         busy = true; let p = pin
         // The pause makes guessing by hand slow even though the vault is already open.
-        Task { defer { busy = false; pin = "" }; do { try await store.openAlbum(album.id, pin: p); Haptic.unfold() } catch { wrong = true; Haptic.refuse(); try? await Task.sleep(for: .seconds(1.5)) } }
+        Task { defer { busy = false; pin = "" }; do { try await store.openAlbum(album.id, pin: p); Haptic.unfold() } catch { said = (error as? VaultError) == .wrongPIN ? "That PIN didn’t match." : error.localizedDescription; wrong = true; Haptic.refuse(); try? await Task.sleep(for: .seconds(1.5)) } }
     }
 }
 
