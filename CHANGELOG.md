@@ -5,6 +5,11 @@ succeeds, CI publishes it under [Releases](https://github.com/mosufyan/foldlatch
 
 Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0 is kept for the App Store launch.
 
+## 0.9.2 (29 December 2026)
+
+### Fixed
+- The Privacy page says how long we keep messages to support: at most 90 days after the conversation ends
+
 ## 0.9.1 (29 December 2026)
 
 ### New

@@ -185,6 +185,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [ ] Look at real emails in Apple Mail, Gmail and Outlook
 - [ ] Stricter email rule (DMARC) for the sending address, so mail apps block fakes
 - [x] Support page: a real address, `support@contact.mohammedsufyan.com`, until Foldlatch has its own domain
+- [x] Privacy page: support messages are deleted within 90 days after the conversation ends
+- [ ] Delete old support messages every month, in the inbox and in Resend, to keep that promise
 - [ ] Move the support address to Foldlatch's own domain before launch, and add it to the app's report screen (`FoldlatchReportEmail`)
 
 ## Deploy check and monitoring (29 December 2026)
