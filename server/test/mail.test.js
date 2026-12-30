@@ -45,7 +45,7 @@ test("every email has the brand, the same links and a way to tell it's really us
     assert.ok(m.html.includes("What’s yours stays folded.") && m.html.includes('class="fold"'), "tagline and folded corner");
     for (const p of ["/security", "/privacy", "/support"]) assert.ok(m.html.includes(`href="${site}${p}"`) && m.text.includes(site + p), p);
     assert.ok([...m.html.matchAll(/href="([^"]*)"/g)].every(x => x[1] === site || x[1].startsWith(site + "/")), "links go only to our own site");
-    assert.ok(m.html.includes("We write only from codes@contact.example.com,") && m.text.includes("We write only from codes@contact.example.com,"), "the real sending address, without the name");
+    assert.ok(m.html.includes("Emails like this one come only from codes@contact.example.com,") && m.text.includes("Emails like this one come only from codes@contact.example.com,"), "the real sending address, without the name");
     assert.ok(!/<(script|form|button|iframe|input)/i.test(m.html) && !/url\(/.test(m.html), "nothing to run, fill in or fetch");
     assert.ok(Buffer.byteLength(m.html) < 100_000, "Gmail cuts off anything over about 102 KB");
   }

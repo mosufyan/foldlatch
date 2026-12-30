@@ -43,12 +43,12 @@ const mail = ({ from, to, subject, preview, body, plain, why, links = [] }) => {
   <tr><td class="card pad" style="background:#ffffff;border-radius:0 0 22px 22px;padding:34px 34px 32px">${body}</td></tr>
   <tr><td class="soft" style="padding:22px 8px 0;font:14px/1.55 ${sans};color:#565877">${why}
     <div style="padding:10px 0 8px;font:600 15px/1.4 ${sans}">${all.map(link).join("")}</div>
-    ${bold("Is this really us?")} We write only from ${esc(address(from))}, and never ask for your PIN, recovery key or codes. Not sure? Don’t tap anything. Type ${SITE.slice(8)} into your browser.
+    ${bold("Is this really us?")} Emails like this one come only from ${esc(address(from))}, and never ask for your PIN, recovery key or codes. Not sure? Don’t tap anything. Type ${SITE.slice(8)} into your browser.
   </td></tr>
 </table></td></tr></table></body></html>`;
   return {
     from, to: [to], subject, html,
-    text: `${plain}\n\n${why}\n\n${all.map(([path, name]) => `${name}: ${SITE}${path}`).join("\n")}\n\nIs this really us? We write only from ${address(from)}, and never ask for your PIN, recovery key or codes. Not sure? Don’t tap anything. Type ${SITE.slice(8)} into your browser.\n`,
+    text: `${plain}\n\n${why}\n\n${all.map(([path, name]) => `${name}: ${SITE}${path}`).join("\n")}\n\nIs this really us? Emails like this one come only from ${address(from)}, and never ask for your PIN, recovery key or codes. Not sure? Don’t tap anything. Type ${SITE.slice(8)} into your browser.\n`,
     attachments: [{ filename: "foldlatch.png", content: LOGO, content_type: "image/png", content_id: "foldlatch-logo" }],
   };
 };
