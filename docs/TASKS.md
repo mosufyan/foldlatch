@@ -75,7 +75,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 
 ## Needs the owner
 - [ ] Buy the domain; trademark search
-- [ ] Choose the security contact email for the website's Report a problem section and security.txt
+- [x] A contact address in the website's Report a problem section: the support address, until Foldlatch has its own domain
+- [ ] Add security.txt with the same address
 - [ ] Decide the export-compliance answer (ITSAppUsesNonExemptEncryption is NO, but the app has end-to-end encryption)
 - [x] Album items are encrypted under the album PIN, not only hidden by it; a forgotten album PIN is removed with the recovery key (see Album PIN encryption below)
 - [x] Move to a fresh public repository (no personal email in its history), so the automatic checks run free
