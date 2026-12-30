@@ -154,23 +154,19 @@ jobs:
     environment: { name: production, url: "https://vault.mohammedsufyan.com" }
     permissions: { contents: write }
     concurrency: { group: deploy, cancel-in-progress: false }
+    env: { WRANGLER: 4.176.2, WRANGLER_OUTPUT_FILE_PATH: "${{ github.workspace }}/deployed.jsonl", CLOUDFLARE_ACCOUNT_ID: 2712c6c88b1bcc4be94ac0315985b0e9 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24 }
       - name: Deploy
         working-directory: server
-        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}", CLOUDFLARE_ACCOUNT_ID: 2712c6c88b1bcc4be94ac0315985b0e9 }
-        run: npx --yes wrangler@4.176.2 deploy
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
+        run: npx --yes "wrangler@$WRANGLER" deploy
+      # Asks Cloudflare which version is live, then visits the pages. Being turned away as a bot is a warning, not a failure.
       - name: Check the live site
-        run: |
-          set -e
-          for p in / /privacy /terms /support /security; do
-            h=$(curl -fsS -D - -o /dev/null "https://vault.mohammedsufyan.com$p")
-            echo "$h" | grep -qi "^content-security-policy: default-src 'none'" || { echo "$p: no strict CSP"; exit 1; }
-            echo "$h" | grep -qi "^x-content-type-options: nosniff" || { echo "$p: no nosniff"; exit 1; }
-          done
-          test "$(curl -s -o /dev/null -w '%{http_code}' https://vault.mohammedsufyan.com/wrangler.jsonc)" = 404
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
+        run: node scripts/ci/live-check.mjs
       - name: Tag the release
         run: |
           git tag "site-$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}"

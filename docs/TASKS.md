@@ -185,3 +185,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [ ] Look at real emails in Apple Mail, Gmail and Outlook
 - [ ] Stricter email rule (DMARC) for the sending address, so mail apps block fakes
 - [ ] Support page: replace the "support email" placeholder with a real address
+
+## Deploy check and monitoring (29 December 2026)
+- [x] The deploy job asks Cloudflare whether the new version is live, and is no longer failed by Cloudflare's bot protection; releases are tagged again
+- [x] `/health` for an outside monitor, which reveals nothing but ok or unavailable
+- [ ] UptimeRobot account and its two monitors (the owner sets these up)

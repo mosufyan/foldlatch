@@ -8,6 +8,8 @@ import { Refused } from "./share.js"; import { Usage } from "./usage.js"; import
 export class MeterObject extends DurableObject {
   async take(max, n) { const s = this.ctx.storage; return this.ctx.blockConcurrencyWhile(() => new Meter({ get: () => s.get("r"), put: async (r, wake) => { await s.put("r", r); await s.setAlarm(wake); } }).take(max, n)); }
   async alarm() { await this.ctx.storage.deleteAll(); }
+  /** For the health page: this kind of storage answers. */
+  async ready() { await this.ctx.storage.get("r"); return true; }
 }
 /** The one record of how much file storage is used this month. */
 export class UsageObject extends DurableObject {
@@ -79,10 +81,23 @@ export class ChatObject extends DurableObject {
     return handleChat(req, kind, this.thing(kind, id), rest.join("/"), w => this.one(making ? () => make(w) : w)); }
   async alarm() { const w = await this.ctx.storage.get("what"); if (w) await this.one(() => this.thing(w.kind, w.id).tidy()); else await this.ctx.storage.deleteAll(); }
 }
+/**
+ * What an outside monitor looks at. It says only whether the parts that sharing and chat need are answering: never which one isn't, a count or a version.
+ * The answer is kept for a minute, so asking often costs nothing.
+ */
+let health = { at: 0, ok: false };
+async function healthy(env, now = Date.now()) {
+  if (now - health.at < 60e3) return health.ok;
+  let timer; const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error("slow")), 5e3); });
+  const parts = async () => { if ((env.SECRET ?? "").length < 32 || !env.MAIL_KEY) throw new Error("a secret is missing"); await Promise.all([env.METERS.get(env.METERS.idFromName("health")).ready(), env.SEALED.head("health")]); return true; };
+  const ok = await Promise.race([parts(), late]).catch(e => { console.error("health", e.message); return false; }).finally(() => clearTimeout(timer));
+  health = { at: now, ok }; return ok;
+}
 export default {
   async scheduled(_, env, ctx) { ctx.waitUntil(watch(env)); },
   async fetch(req, env) {
     const url = new URL(req.url), p = url.pathname.split("/");
+    if (url.pathname === "/health" && ["GET", "HEAD"].includes(req.method)) { const ok = await healthy(env); return new Response(req.method === "HEAD" ? null : ok ? "foldlatch ok" : "unavailable", { status: ok ? 200 : 503, headers: { ...HEADERS, "Content-Type": "text/plain; charset=utf-8" } }); }
     if (p[1] === "api" && p[2] === "shares" && ID.test(p[3] ?? "")) {
       const ip = network(req.headers.get("cf-connecting-ip") ?? ""), creating = req.method === "POST" && !p[4];
       const { success } = await (creating ? env.CREATE_LIMIT : env.VISIT_LIMIT).limit({ key: ip });
