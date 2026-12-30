@@ -21,7 +21,21 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ] || ! git cat-file -e "$BASE" 2>/dev/null; then files=$(git ls-files); else files=$(git diff --name-only "$BASE" HEAD); fi
           echo "$files" | grep -qE '^(Foldlatch|FoldlatchTests|FoldlatchUITests|FoldlatchWidgets|FoldlatchAutoFill|Shared|Core|Config|scripts/make_project.py|Foldlatch.xcodeproj)/?' && echo app=true >> "$GITHUB_OUTPUT" || echo app=false >> "$GITHUB_OUTPUT"
-          echo "$files" | grep -qE '^(website|server)/' && echo site=true >> "$GITHUB_OUTPUT" || echo site=false >> "$GITHUB_OUTPUT"
+          echo "$files" | grep -qE '^((website|server)/|CHANGELOG\.md$)' && echo site=true >> "$GITHUB_OUTPUT" || echo site=false >> "$GITHUB_OUTPUT"
+
+  # A change that will be deployed needs its own entry in CHANGELOG.md. Dependabot's test-tool updates don't.
+  # The deploy job must not wait for this one: it is skipped on main, and that would skip the deploy too.
+  notes:
+    name: Release notes
+    needs: [changes]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.site == 'true' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: node scripts/ci/release.mjs check
 
   server:
     name: Server tests and coverage
@@ -167,7 +181,6 @@ jobs:
       - name: Check the live site
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}" }
         run: node scripts/ci/live-check.mjs
-      - name: Tag the release
-        run: |
-          git tag "site-$(date -u +%Y%m%d-%H%M)-${GITHUB_SHA::7}"
-          git push origin --tags
+      - name: Publish the release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: node scripts/ci/release.mjs publish

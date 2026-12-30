@@ -189,4 +189,5 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 ## Deploy check and monitoring (29 December 2026)
 - [x] The deploy job asks Cloudflare whether the new version is live, and is no longer failed by Cloudflare's bot protection; releases are tagged again
 - [x] `/health` for an outside monitor, which reveals nothing but ok or unavailable
-- [ ] UptimeRobot account and its two monitors (the owner sets these up)
+- [x] UptimeRobot watches the website and the health page
+- [x] Each deploy publishes a numbered release with notes, taken from `CHANGELOG.md`

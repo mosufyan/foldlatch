@@ -1,0 +1,19 @@
+# What changed
+
+Each entry is a release of Foldlatch's website and sharing server. When a new entry reaches `main` and the deploy
+succeeds, CI publishes it under [Releases](https://github.com/mosufyan/foldlatch/releases). The newest goes first.
+
+Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0 is kept for the App Store launch.
+
+## 0.9.0 (29 December 2026)
+
+The first numbered release. The iPhone app isn't on the App Store yet.
+
+### New
+- Emails in Foldlatch's own design, with links and a way to tell they're really from us
+- New films of the real app on the website, in light and dark
+- A health page, so an outside monitor can tell when sharing or chat stops working
+
+### Fixed
+- Storage emails say when uploads have stopped and when they start again, and are tried again if they can't be sent
+- The check after each deploy confirms with Cloudflare that the new version is live
