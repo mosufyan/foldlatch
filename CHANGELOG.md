@@ -5,6 +5,11 @@ succeeds, CI publishes it under [Releases](https://github.com/mosufyan/foldlatch
 
 Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0 is kept for the App Store launch.
 
+## 0.9.3 (29 December 2026)
+
+### New
+- An address on the Security page for reporting a security problem
+
 ## 0.9.2 (29 December 2026)
 
 ### Fixed
