@@ -59,6 +59,13 @@ On Workers Free, going over a daily limit makes requests fail until 00:00 UTC. N
 The server also has its own daily limits per network and overall (`server/src/meter.js`), well inside these.
 Move to Workers Paid only when real use needs it. After moving, set a spending limit under Billing, Spend Management.
 
+### Is it up? (UptimeRobot)
+- CI checks each deploy: `scripts/ci/live-check.mjs` asks Cloudflare which version is live, visits the pages, then the release is tagged `site-…`. If Cloudflare's bot protection turns GitHub away, the job shows a warning and still passes.
+- Between deploys, an outside monitor watches two addresses every 5 minutes. Both are **keyword** monitors that alert when the word is **missing**:
+  - `https://vault.mohammedsufyan.com/`, word `stays folded`
+  - `https://vault.mohammedsufyan.com/health`, word `foldlatch ok`. It checks that the storage behind sharing and chat answers and the secrets are set, and says only `foldlatch ok` or `unavailable`.
+- If the monitor gets a 403 while the site opens normally, Cloudflare's bot protection is blocking it. Don't add an allow rule or turn the protection off; use a monitor the server reports to instead.
+
 ### Resend (email)
 | Plan | Price | Emails |
 |---|---|---|
