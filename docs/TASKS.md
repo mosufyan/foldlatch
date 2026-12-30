@@ -184,7 +184,8 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Every email documented with pictures in `docs/EMAILS.md`; `scripts/emails.mjs` takes them again
 - [ ] Look at real emails in Apple Mail, Gmail and Outlook
 - [ ] Stricter email rule (DMARC) for the sending address, so mail apps block fakes
-- [ ] Support page: replace the "support email" placeholder with a real address
+- [x] Support page: a real address, `support@contact.mohammedsufyan.com`, until Foldlatch has its own domain
+- [ ] Move the support address to Foldlatch's own domain before launch, and add it to the app's report screen (`FoldlatchReportEmail`)
 
 ## Deploy check and monitoring (29 December 2026)
 - [x] The deploy job asks Cloudflare whether the new version is live, and is no longer failed by Cloudflare's bot protection; releases are tagged again

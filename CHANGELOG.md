@@ -5,6 +5,15 @@ succeeds, CI publishes it under [Releases](https://github.com/mosufyan/foldlatch
 
 Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0 is kept for the App Store launch.
 
+## 0.9.1 (29 December 2026)
+
+### New
+- An address to write to for help, on the Support and Privacy pages
+
+### Fixed
+- The Support page says how to tell our answers from a stranger's
+- Our emails say which address emails like them come from, so a real answer from support doesn't look fake
+
 ## 0.9.0 (29 December 2026)
 
 The first numbered release. The iPhone app isn't on the App Store yet.
