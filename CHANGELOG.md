@@ -8,7 +8,7 @@ Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0
 ## 0.9.2 (29 December 2026)
 
 ### Fixed
-- The Privacy page says how long we keep messages to support: at most 90 days after the conversation ends
+- The Privacy page says how long we keep messages to support: at most 30 days after the conversation ends
 
 ## 0.9.1 (29 December 2026)
 
