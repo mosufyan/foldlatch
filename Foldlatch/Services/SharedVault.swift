@@ -141,7 +141,7 @@ extension PrivateRecord {
         var o = PrivateRecord(kind: r.kind, title: r.title.plain(200), fields: r.fields.prefix(100).map { .init(label: $0.label.plain(120), value: String($0.value.prefix(100_000)), secret: $0.secret, style: $0.style) })
         o.tags = r.tags.map { $0.prefix(20).map { $0.plain(60) } }; o.expires = r.expires; o.tint = r.tint; return o
     }
-    func forSharing() -> PrivateRecord { var r = self; r.id = UUID(); r.history = nil; r.favorite = nil; r.archived = nil; r.vault = nil; r.autofill = nil; r.passkeys = nil; return r }
+    func forSharing() -> PrivateRecord { var r = self; r.id = UUID(); r.history = nil; r.favorite = nil; r.archived = nil; r.vault = nil; r.autofill = nil; r.passkeys = nil; r.passwordChanged = nil; r.trashedAt = nil; return r }
     var print: Data { Data(SHA256.hash(data: Data(([kind.rawValue, title] + (tags ?? []) + ["\(tint ?? -1)", expires.map { "\($0.timeIntervalSince1970)" } ?? ""] + fields.flatMap { [$0.label, $0.value, "\($0.secret)", $0.style?.rawValue ?? ""] }).map { "\($0.utf8.count):\($0)" }.joined().utf8))) }
 }
 extension VaultItem { var print: Data { Data(SHA256.hash(data: digest + Data(filename.utf8))) } }
@@ -190,7 +190,8 @@ extension VaultStore {
     func setMembers(_ id: UUID, _ people: [SharedVault.Member]) async throws {
         guard let l = shared(id), l.role == .owner else { throw VaultError.notMember }
         let me = index.identity, members = [SharedVault.Member(card: try me.card(name: index.displayName), role: .owner)] + people.filter { $0.id != l.owner.id }.map { .init(card: $0.card, role: $0.role == .viewer ? .viewer : .editor) }
-        try await sync(id) // so nobody's finished work is left out of the accepted list
+        // So nobody's finished work is left out of the accepted list. A photo held back here must not stop someone being removed.
+        do { try await sync(id) } catch is PlaceKept {}
         guard let now = shared(id) else { throw VaultError.notFound }
         let s = try await inFolder(now) { base -> SharedVault.Snapshot in
             let old = try SharedVault.read(base, vault: id, owner: now.owner, me: me, remembered: (now.number, now.head))
@@ -247,10 +248,11 @@ extension VaultStore {
                     if let w = was, !w.gone, var ours = x.records.first(where: { $0.id == w.local }), ours.print != w.print, ours.print != v.print { ours.id = UUID(); ours.vault = nil; ours.passkeys = nil; ours.title = (ours.title + " (my version)").plain(200); x.records.append(ours) }
                     if let i = x.records.firstIndex(where: { $0.id == was?.local }) { v.id = x.records[i].id; v.favorite = x.records[i].favorite; v.passkeys = x.records[i].passkeys; v.autofill = x.records[i].autofill; v.archived = x.records[i].archived; let old = x.records[i]; for f in v.fields.indices { if let o = old.fields.first(where: { $0.label == v.fields[f].label }) { v.fields[f].id = o.id } }; x.records[i] = v.remembering(old) } else { x.records.append(v) }
                     local = v.id; print = v.print
+                case .gone where was?.gone == true: break // already gone here. What was put back since is a new thing, and stays
                 case .gone:
                     // Never erased by someone else's hand: files go to this phone's trash, records to its archive.
                     if let i = x.items.firstIndex(where: { $0.id == local }) { x.items[i].albumID = nil; if x.items[i].trashedAt == nil { x.items[i].trashedAt = .now } }
-                    if let i = x.records.firstIndex(where: { $0.id == local }) { x.records[i].vault = nil; x.records[i].archived = true }
+                    if let i = x.records.firstIndex(where: { $0.id == local }) { x.records[i].vault = nil; if x.records[i].trashedAt == nil { x.records[i].archived = true } }
                 }
                 x.shared![n].seen[t] = .init(counter: c.counter, digest: l.digest, local: local, print: print, mine: l.author == mine, gone: c.kind == .gone, blob: c.blob)
             }
@@ -261,7 +263,7 @@ extension VaultStore {
         guard role != .viewer else { try change(id) { $0.lastSync = .now }; return }
         try update { x in
             guard let n = x.shared?.firstIndex(where: { $0.id == id }) else { return }
-            let album = x.shared![n].album, taken = Set(x.shared![n].seen.values.map(\.local))
+            let album = x.shared![n].album, taken = Set(x.shared![n].seen.values.filter { !$0.gone }.map(\.local)) // something taken out and put back is shared again, as new
             for i in x.items where i.albumID == album && i.trashedAt == nil && !i.isRestricted && !taken.contains(i.id) { x.shared![n].seen[UUID()] = .init(counter: 1, digest: nil, local: i.id, print: i.print, mine: true) }
             for r in x.records where r.vault == id && !taken.contains(r.id) { x.shared![n].seen[UUID()] = .init(counter: 1, digest: nil, local: r.id, print: r.print, mine: true) }
             for (t, v) in x.shared![n].seen where !v.gone {
@@ -273,6 +275,8 @@ extension VaultStore {
             }
         }
         guard let l = shared(id) else { return }
+        let work = try Self.privateFolder(); defer { try? FileManager.default.removeItem(at: work) }
+        var kept: PlaceKept?
         for (t, v) in l.seen where v.mine && SharedVault.unsent(v.counter, v.digest, s.latest[t]) {
             guard !stop.isOn, !isClosed else { throw VaultError.closed }
             let below = s.latest[t]?.change.counter ?? 0, counter = v.counter <= below + SharedVault.maxStep ? v.counter : below + 1
@@ -280,23 +284,30 @@ extension VaultStore {
             // Something in a PIN album that's shut can't be read to send. It waits until the album is next open.
             if let a = item?.sealed, !v.gone, item?.box != nil || files.ring[a] == nil { continue }
             guard v.gone || item != nil || record != nil else { continue }
+            // Where it was taken never goes in. Something it can't be taken out of is held back, and the rest still goes.
+            var clean: (reader: BlobReader, digest: Data)?
+            if let item, !v.gone, try await inFolder(l, { base in v.blob.map { !FileManager.default.fileExists(atPath: SharedVault.blob(base, $0.id).path) } ?? true }) {
+                do { clean = try await withoutPlace(item, in: work) } catch var e as PlaceKept { e.shared = true; kept = e; continue }
+            }
+            let bare = clean
             let (digest, blob) = try await inFolder(l) { base -> (Data, SharedVault.Change.Blob?) in
                 var c = SharedVault.Change(target: t, counter: counter, kind: v.gone ? .gone : item != nil ? .item : .record), old = v.blob
                 if v.gone { if let o = old { try? FileManager.default.removeItem(at: SharedVault.blob(base, o.id)) }; old = nil }
                 else if let item {
                     if old == nil || !FileManager.default.fileExists(atPath: SharedVault.blob(base, old!.id).path) {
-                        let b = SharedVault.Change.Blob(id: UUID(), key: SymmetricKey(size: .bits256).bytes, digest: try files.reader(item.blobID).digest()), part = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString); defer { try? FileManager.default.removeItem(at: part) }
-                        try BlobCipher.encryptReader(files.reader(item.blobID), to: part, id: b.id, key: SymmetricKey(data: b.key))
+                        let b = SharedVault.Change.Blob(id: UUID(), key: SymmetricKey(size: .bits256).bytes, digest: try bare?.digest ?? files.reader(item.blobID).digest()), part = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString); defer { try? FileManager.default.removeItem(at: part) }
+                        try BlobCipher.encryptReader(bare?.reader ?? files.reader(item.blobID), to: part, id: b.id, key: SymmetricKey(data: b.key))
                         try FileManager.default.createDirectory(at: base.appending(path: "files"), withIntermediateDirectories: true)
                         try BackupService.coordinated(SharedVault.blob(base, b.id), write: true) { try FileManager.default.copyItem(at: part, to: $0) }; old = b
                     }
                     var i = item.forSharing(); if item.originalBlobID != nil { i.type = "public.heic"; i.filename = (i.filename as NSString).deletingPathExtension + ".heic" }
-                    c.item = i; c.blob = old
+                    if let b = old { i.digest = b.digest }; c.item = i; c.blob = old
                 } else { c.record = record!.forSharing() }
                 return (try SharedVault.write(c, base, s, me: me), old)
             }
             try change(id) { $0.seen[t]?.counter = counter; $0.seen[t]?.digest = digest; $0.seen[t]?.blob = blob }
         }
         try change(id) { $0.lastSync = .now }
+        if let kept { throw kept }
     }
 }

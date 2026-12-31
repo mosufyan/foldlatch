@@ -9,22 +9,23 @@ enum ExpiryReader {
     }
     struct Found: Equatable, Sendable { let date: Date; let kind: Kind }
 
-    private static var utc: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
-    static func day(_ y: Int, _ m: Int, _ d: Int) -> Date? {
+    /// The phone's own time zone. A day kept in any other would show as the day before or after in some places.
+    static var here: Calendar { Calendar(identifier: .gregorian) }
+    static func day(_ y: Int, _ m: Int, _ d: Int, _ calendar: Calendar = here) -> Date? {
         guard (1...12).contains(m), (1...31).contains(d), (1990...2099).contains(y) else { return nil }
         let c = DateComponents(year: y, month: m, day: d, hour: 12)
-        guard let date = utc.date(from: c), utc.component(.day, from: date) == d else { return nil }
+        guard let date = calendar.date(from: c), calendar.component(.day, from: date) == d else { return nil }
         return date
     }
 
-    static func find(_ text: String, monthFirst: Bool = Locale.current.region?.identifier == "US") -> Found? {
+    static func find(_ text: String, monthFirst: Bool = Locale.current.region?.identifier == "US", calendar: Calendar = here) -> Found? {
         let lines = text.uppercased().components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let kind = guess(lines)
-        if let m = machineReadable(lines) { return m }
+        if let m = machineReadable(lines, calendar) { return m }
         // A date on a line that says it is the end date, or the line after it.
         var best: Date?
         for (n, l) in lines.enumerated() where keys.contains(where: { l.contains($0) }) {
-            for d in dates(l, monthFirst: monthFirst) + (n + 1 < lines.count ? dates(lines[n + 1], monthFirst: monthFirst) : []) { best = max(best ?? d, d) }
+            for d in dates(l, monthFirst: monthFirst, calendar) + (n + 1 < lines.count ? dates(lines[n + 1], monthFirst: monthFirst, calendar) : []) { best = max(best ?? d, d) }
         }
         return best.map { Found(date: $0, kind: kind) }
     }
@@ -39,24 +40,24 @@ enum ExpiryReader {
 
     // MARK: Machine-readable lines (passports and ID cards)
 
-    static func machineReadable(_ lines: [String]) -> Found? {
+    static func machineReadable(_ lines: [String], _ calendar: Calendar = here) -> Found? {
         let mrz = lines.map { $0.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "«", with: "<") }.filter { $0.count >= 30 && $0.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber || $0 == "<") } }
         for (n, l) in mrz.enumerated() {
             // Passports and visas: two lines of 44 (or 36); the end date sits at 21 on the second.
             if (l.count == 44 || l.count == 36), n + 1 < mrz.count, l.first == "P" || l.first == "V" || l.first == "I" || l.first == "A" || l.first == "C",
-               let d = field(mrz[n + 1], 21) { return .init(date: d, kind: l.first == "P" ? .passport : .idCard) }
+               let d = field(mrz[n + 1], 21, calendar) { return .init(date: d, kind: l.first == "P" ? .passport : .idCard) }
             // ID cards: three lines of 30; the end date sits at 8 on the second.
-            if l.count == 30, n + 1 < mrz.count, mrz[n + 1].count == 30, let d = field(mrz[n + 1], 8) { return .init(date: d, kind: .idCard) }
+            if l.count == 30, n + 1 < mrz.count, mrz[n + 1].count == 30, let d = field(mrz[n + 1], 8, calendar) { return .init(date: d, kind: .idCard) }
         }
         return nil
     }
     /// Six digits (YYMMDD) and the check digit after them. Letters often misread for digits are mended first.
-    private static func field(_ line: String, _ at: Int) -> Date? {
+    private static func field(_ line: String, _ at: Int, _ calendar: Calendar) -> Date? {
         let c = Array(line); guard c.count >= at + 7 else { return nil }
         let raw = c[at..<(at + 7)].map { ch -> Character in switch ch { case "O", "D", "Q": "0"; case "I", "L": "1"; case "Z": "2"; case "S": "5"; case "B": "8"; default: ch } }
         guard raw.allSatisfy(\.isNumber), check(Array(raw.prefix(6))) == Int(String(raw[6])) else { return nil }
         let v = raw.prefix(6).map { Int(String($0))! }
-        return day(2000 + v[0] * 10 + v[1], v[2] * 10 + v[3], v[4] * 10 + v[5])
+        return day(2000 + v[0] * 10 + v[1], v[2] * 10 + v[3], v[4] * 10 + v[5], calendar)
     }
     static func check(_ s: [Character]) -> Int {
         let w = [7, 3, 1]
@@ -69,7 +70,7 @@ enum ExpiryReader {
     // MARK: Printed dates
 
     private static let months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-    static func dates(_ s: String, monthFirst: Bool) -> [Date] {
+    static func dates(_ s: String, monthFirst: Bool, _ calendar: Calendar = here) -> [Date] {
         var out: [Date] = []
         func each(_ pattern: String, _ make: ([String]) -> Date?) {
             guard let re = try? NSRegularExpression(pattern: pattern) else { return }
@@ -78,6 +79,7 @@ enum ExpiryReader {
                 if let d = make(g) { out.append(d) }
             }
         }
+        func day(_ y: Int, _ m: Int, _ d: Int) -> Date? { Self.day(y, m, d, calendar) }
         func year(_ y: String) -> Int { y.count == 2 ? 2000 + Int(y)! : Int(y)! }
         each(#"\b(\d{4})[-./](\d{1,2})[-./](\d{1,2})\b"#) { day(Int($0[0])!, Int($0[1])!, Int($0[2])!) }
         each(#"\b(\d{1,2})[-./ ](\d{1,2})[-./ ](\d{4}|\d{2})\b"#) { g in
@@ -90,7 +92,7 @@ enum ExpiryReader {
         // Cards: month and year only, valid to the end of that month.
         if out.isEmpty { each(#"\b(\d{2})\s?/\s?(\d{2})\b"#) { g in
             guard let m = Int(g[0]), (1...12).contains(m), let first = day(year(g[1]), m, 1) else { return nil }
-            return utc.date(byAdding: DateComponents(month: 1, day: -1), to: first)
+            return calendar.date(byAdding: DateComponents(month: 1, day: -1), to: first)
         } }
         return out
     }
@@ -113,7 +115,7 @@ enum ExpiryReminders {
     /// What should be scheduled: the next times for each date still to come, soonest first.
     static func plan(_ records: [PrivateRecord], now: Date = .now, calendar: Calendar = .current) -> [Plan] {
         var out: [Plan] = []
-        for r in records where r.archived != true { guard let e = r.expires else { continue }
+        for r in records where r.isActive { guard let e = r.expires else { continue }
             let end = calendar.startOfDay(for: e)
             for d in leads {
                 guard let day = calendar.date(byAdding: .day, value: -d, to: end), let at = calendar.date(bySettingHour: 9, minute: 30, second: 0, of: day), at > now else { continue }

@@ -80,6 +80,14 @@ import XCTest
         XCTAssertEqual(b.trash.count, 1); XCTAssertEqual(b.index.records.first?.archived, true); XCTAssertNil(b.index.records.first?.vault); XCTAssertTrue(try files("files").isEmpty)
         try await add(a, id, "y"); try await a.sync(id); try await b.sync(id); try b.deleteAlbum(b.shared(id)!.album); try await a.sync(id); XCTAssertEqual(names(a, id), ["y.txt"]) // leaving removes nothing for others
     }
+    /// Taken out, then put back: the others get it again, and a late word about the first removal doesn't take it away.
+    func testSomethingPutBackIsSharedAgain() async throws {
+        let (a, b, id) = try await pair(); try await add(a, id, "x"); try login(a, id, "L", "p"); try await a.sync(id); try await b.sync(id)
+        let item = a.items(in: a.shared(id)!.album)[0].id, record = a.index.records[0].id
+        try a.moveToTrash([item]); var r = a.index.records[0]; r.vault = nil; try a.save(r); try await a.sync(id); try await b.sync(id); XCTAssertEqual(names(b, id), [])
+        try a.restore([item]); try a.update { x in for i in x.items.indices { x.items[i].albumID = x.shared![0].album } }; r = a.index.records.first { $0.id == record }!; r.vault = id; try a.save(r); try await a.sync(id); try await b.sync(id); try await a.sync(id)
+        XCTAssertEqual(names(b, id), ["x.txt"]); XCTAssertEqual(names(a, id), ["x.txt"]); XCTAssertEqual(b.index.records.filter { $0.vault == id }.count, 1); XCTAssertEqual(a.index.records.filter { $0.vault == id }.count, 1)
+    }
     func testBothChangingAtOnceAgree() async throws {
         let (a, b, id) = try await pair(); try login(a, id, "L", "p"); try await a.sync(id); try await b.sync(id)
         for (v, p) in [(a, "from-ana"), (b, "from-ben")] { var r = v.index.records[0]; r.set("Password", p); try v.save(r) }

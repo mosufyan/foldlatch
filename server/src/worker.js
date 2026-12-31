@@ -1,6 +1,6 @@
 // Cloudflare entry point. Each share is its own Durable Object, so its requests are handled one at a time and guesses can't race.
 import { DurableObject } from "cloudflare:workers";
-import { Share, mac } from "./share.js"; import { DAILY, Meter, network } from "./meter.js";
+import { LIMITS, Share, mac } from "./share.js"; import { DAILY, Meter, network } from "./meter.js";
 import { alertMessage, handle, HEADERS, ID, isSite, message, refuse, SITE_HEADERS, trustMessage } from "./http.js";
 import { Refused } from "./share.js"; import { Usage } from "./usage.js"; import { CHAT, Invite, Mailbox, Media, Trust } from "./chat.js"; import { handleChat } from "./chat-http.js";
 
@@ -14,7 +14,7 @@ export class MeterObject extends DurableObject {
 /** The one record of how much file storage is used this month. */
 export class UsageObject extends DurableObject {
   usage() { const s = this.ctx.storage; return new Usage({ get: () => s.get("u"), put: u => s.put("u", u) }); }
-  async use(kind, n) { return this.ctx.blockConcurrencyWhile(() => this.usage().use(kind, n)); }
+  async use(kind, n, bytes) { return this.ctx.blockConcurrencyWhile(() => this.usage().use(kind, n, bytes)); }
   async review(stored, listed) { return this.ctx.blockConcurrencyWhile(() => this.usage().review(stored, listed)); }
   async told(what) { return this.ctx.blockConcurrencyWhile(() => this.usage().told(what)); }
 }
@@ -22,7 +22,7 @@ const usage = env => env.USAGE.get(env.USAGE.idFromName("r2"));
 /** File storage, counted against the free allowance. */
 const sealed = env => ({
   get: async k => { await usage(env).use("read"); return (await env.SEALED.get(k))?.body ?? null; },
-  put: async (k, b) => { if (!await usage(env).use("write")) throw new Refused(507, "full"); return env.SEALED.put(k, b); },
+  put: async (k, b) => { if (!await usage(env).use("write", 1, b.byteLength)) throw new Refused(507, "full"); return env.SEALED.put(k, b); },
   delete: k => env.SEALED.delete(k),
 });
 /** Every day: add up what is stored, and email the owner when anything passes 80% of the free allowance, and again when uploads stop at 95%. */
@@ -64,12 +64,13 @@ export class ShareObject extends DurableObject {
 
 const store = s => ({ get: k => s.get(k), put: (k, v) => s.put(k, v), delete: k => s.delete(k), wake: t => s.setAlarm(t), clear: async () => { await s.deleteAlarm(); await s.deleteAll(); } });
 /** One mailbox, invitation or sealed file of a chat. The address says which kind, and it never changes. */
-/** Tells the owner someone asked for emergency access. It names no one and holds nothing secret. */
+/** Tells the owner someone asked for emergency access. It names no one and holds nothing secret. True once it's on its way, false if it
+ *  should be tried again, null if this address can never be written to. Its limits are its own: link codes can't use them up. */
 async function trustMail(env, to, days) {
-  if (!env.MAIL_KEY || !/^[^@\s]{1,64}@[^@\s]{1,190}$/.test(to)) return false;
-  if (!await take(env, `mail|${to}`, DAILY.mailsPerPerson) || !await take(env, "mails", DAILY.mails)) return false;
+  if (!/^[^@\s]{1,64}@[^@\s]{1,190}$/.test(to)) return null; if (!env.MAIL_KEY) return false;
+  if (!await take(env, `trust-mail|${to}`, DAILY.trustMailsPerPerson) || !await take(env, "trust-mails", DAILY.trustMails)) return false;
   const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${env.MAIL_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify(trustMessage(env.MAIL_FROM, to, days)) });
-  if (!r.ok) console.error("trust mail failed", r.status); return r.ok;
+  if (!r.ok) console.error("trust mail failed", r.status); return r.ok ? true : r.status === 422 ? null : false;
 }
 export class ChatObject extends DurableObject {
   constructor(ctx, env) { super(ctx, env); this.queue = Promise.resolve(); }
@@ -103,6 +104,10 @@ export default {
       const { success } = await (creating ? env.CREATE_LIMIT : env.VISIT_LIMIT).limit({ key: ip });
       if (!success) return refuse(new Refused(429, "wait"));
       if (creating && (!await take(env, `net|${ip}`, DAILY.sharesPerNetwork) || !await take(env, "shares", DAILY.shares))) return refuse(new Refused(429, "wait"));
+      if (req.method === "PUT") {
+        const l = Number(req.headers.get("content-length")); if (!(l > 0) || l > LIMITS.partBytes) return refuse(new Refused(413, "size"));
+        if (!await take(env, `share-bytes|${ip}`, DAILY.shareMegabytesPerNetwork, l / 1e6)) return refuse(new Refused(429, "wait"));
+      }
       return env.SHARES.get(env.SHARES.idFromName(p[3])).fetch(req);
     }
     if (p[1] === "api" && p[2] === "chat" && ["box", "invite", "media", "trust"].includes(p[3]) && ID.test(p[4] ?? "")) {

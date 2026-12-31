@@ -16,6 +16,8 @@ struct TrustSet: Codable, Hashable, Sendable {
     var asked: Date?
     /// The ask the owner has already seen, so the warning shows once per ask.
     var noticed: Date?
+    /// They ended the chat, so their phone no longer has what it needs to ask.
+    var left: Bool?
     var opens: Date? { asked.map { $0.addingTimeInterval(Double(days) * 86_400) } }
 }
 /// What the trusted person finally receives.
@@ -44,7 +46,7 @@ extension ChatCenter {
         guard store.session.isPrimary else { throw VaultError.wrongRecoveryKey }
         let s = try manager.unlock(recovery: key)
         guard s.vaultID == store.session.vaultID, s.masterKey.bytes == store.session.masterKey.bytes else { throw VaultError.wrongRecoveryKey }
-        if let old = store.index.trusted { await store.cancelTrust(); if talk(old.talk)?.stage == .open { _ = try? await say(.untrust(old.id), in: old.talk) } }
+        await untrust()
         let gift = TrustGift(key: key.text, from: me.profile.name.plain(80), note: note.plain(600))
         let box = try PQBox.seal(JSONEncoder().encode(gift), to: them.agreementKey, info: Trusted.info)
         let tid = ChatRelay.address(), owner = ChatRelay.token(), contact = ChatRelay.token()
@@ -57,7 +59,7 @@ extension ChatCenter {
     func untrust() async {
         guard let s = store.index.trusted else { return }
         await store.cancelTrust()
-        if talk(s.talk)?.stage == .open { _ = try? await say(.untrust(s.id), in: s.talk) }
+        if store.index.trusted == nil, talk(s.talk)?.stage == .open { _ = try? await say(.untrust(s.id), in: s.talk) }
     }
 
     // MARK: The trusted person's side
@@ -83,7 +85,7 @@ extension ChatCenter {
 extension VaultStore {
     /// Asks the relay whether they've asked. Done when the vault opens.
     func checkTrust() async {
-        guard session.isPrimary, let s = index.trusted else { return }
+        guard session.isPrimary else { return }; await endTrusts(); guard let s = index.trusted else { return }
         do { let st = try await ChatRelay(server: s.server).trustStatus(s.id, owner: s.owner); if st.askedAt != s.asked { try? update { $0.trusted?.asked = st.askedAt } } }
         catch VaultError.notFound { try? update { $0.trusted = nil } } catch {}
     }
@@ -91,8 +93,14 @@ extension VaultStore {
         guard let s = index.trusted else { return }
         _ = try await ChatRelay(server: s.server).refuseTrust(s.id, owner: s.owner); try update { $0.trusted?.asked = nil; $0.trusted?.noticed = nil }
     }
-    func cancelTrust() async {
-        guard let s = index.trusted else { return }
-        await ChatRelay(server: s.server).cancelTrust(s.id, owner: s.owner); try? update { $0.trusted = nil }
+    /// Stops it here at once, then on the relay. The token that deletes the sealed key is kept until the relay says it's gone,
+    /// so stopping without a connection can't leave a key behind that nobody could take back.
+    func cancelTrust() async { dropTrust(); await endTrusts() }
+    func dropTrust() { guard let s = index.trusted else { return }; try? update { $0.trusted = nil; $0.trustEnding = ($0.trustEnding ?? []) + [s] } }
+    /// Tried again each time the vault opens.
+    func endTrusts() async {
+        for s in index.trustEnding ?? [] where await ChatRelay(server: s.server).cancelTrust(s.id, owner: s.owner) {
+            try? update { x in let rest = (x.trustEnding ?? []).filter { $0.id != s.id }; x.trustEnding = rest.isEmpty ? nil : rest }
+        }
     }
 }

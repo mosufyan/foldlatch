@@ -9,6 +9,7 @@ struct MainView: View {
     @State private var notice: String?
     @State private var failure: Failure?
     @State private var attempts = false
+    @State private var refusing = false
     @State private var seeing = false
     @State private var card: (url: URL, who: ContactCard)?
     @State private var stuck: (url: URL, why: String)?
@@ -61,9 +62,10 @@ struct MainView: View {
             if store.openedFromPrevious { notice = "The newest copy of your vault’s list was damaged, so Foldlatch opened the one before it. Your last change may be missing." }
             else if model.newAttempts > 0 { attempts = true }
         }
-        .task { if store.index.autoBackup { await autoBackup() }; try? await store.watchBreaches(); await store.checkTrust(); await store.redate(); await store.locate() }
-        .alert("Someone asked for emergency access", isPresented: .init(get: { store.index.trusted.map { $0.asked != nil && $0.noticed != $0.asked } ?? false }, set: { _ in })) {
-            Button("Refuse") { Task { try? await store.refuseTrust() } }
+        .task { await store.finishLeaving(); if store.index.autoBackup { await autoBackup() }; try? await store.watchBreaches(); await store.checkTrust(); await store.redate(); await store.locate() }
+        .alert("Someone asked for emergency access", isPresented: .init(get: { !refusing && failure == nil && store.index.trusted.map { $0.asked != nil && $0.noticed != $0.asked } ?? false }, set: { _ in })) {
+            // If it can't be refused now, that is said, and then this warning comes back.
+            Button("Refuse") { refusing = true; Task { defer { refusing = false }; do { try await store.refuseTrust() } catch { failure = .init("Emergency access wasn’t refused. \(error.localizedDescription)") } } }
             Button("Allow it", role: .cancel) { try? store.update { let a = $0.trusted?.asked; $0.trusted?.noticed = a } }
         } message: { if let s = store.index.trusted, let o = s.opens { Text("\(s.name) will get your recovery key on \(o.formatted(date: .abbreviated, time: .shortened)) unless you refuse.") } }
         .alert("Foldlatch", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
@@ -90,6 +92,7 @@ struct MainView: View {
     }
     private func act(_ a: VaultAction?) {
         guard let a else { return }; model.pendingAction = nil
+        if [.importPhotos, .camera, .scan].contains(a) { importer.album = nil }
         switch a { case .importPhotos: importer.photos = true; case .camera: importer.openCamera(); case .scan: importer.scanner = true; case .search: tab = "search"; case .chats: tab = "chats"; case .voice: settings = false; tab = "library"; importer.album = nil; importer.voice = true; default: break }
     }
     private func showNotice() {
@@ -177,8 +180,9 @@ struct ProgressSheet: View {
     func run(_ work: [(assetID: String?, load: () async throws -> VaultStore.Incoming)], into store: VaultStore) async {
         guard store.progress == nil else { failure = .init("Another import is still running."); return }
         guard Plus.shared.canAdd(work.count, to: store) else { failure = .init("The free plan keeps up to \(Plus.shared.plan.freeItems) items. Foldlatch Plus, in Settings, has no limit. Everything you already have stays yours to view and export."); return }
-        var p = ImportProgress(total: work.count), done: [String] = [], live = 0; store.progress = p; whole = []
-        let island = AppModel.shared.prefs.island && work.count > 3
+        // Where this import goes is settled now. Another button may change `album` while it runs.
+        var p = ImportProgress(total: work.count), done: [String] = [], live = 0; let album = album; store.progress = p; whole = []
+        let island = AppModel.shared.showsImport(of: work.count)
         if island { LiveStatus.start(.working(done: 0, total: work.count)) }
         for w in work {
             if store.isClosing { break }

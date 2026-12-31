@@ -98,7 +98,7 @@ struct EditorCanvas: View {
         .onChange(of: m.tool) { if m.tool == .crop { withAnimation(.snappy) { zoom = 1; held = 1; pan = .zero; from = .zero } } }
         .overlay(alignment: .top) { if m.comparing { Text("Original").font(.caption.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6).background(.black.opacity(0.7), in: .capsule).padding(10) } }
         .alert("Add words", isPresented: .init(get: { writing != nil }, set: { if !$0 { writing = nil } })) {
-            TextField("Your words", text: $words); Button("Add") { if let p = writing, !words.trimmingCharacters(in: .whitespaces).isEmpty { m.edit.marks.append(.init(kind: .text(String(words.prefix(200))), points: [p], width: m.width, colour: m.ink)); m.commit() }; words = ""; writing = nil }; Button("Cancel", role: .cancel) { words = ""; writing = nil }
+            TextField("Your words", text: $words); Button("Add") { if let p = writing, !words.trimmingCharacters(in: .whitespaces).isEmpty { m.edit.marks.append(.init(kind: .text(String(words.prefix(200))), points: [p], width: m.width, colour: m.ink, upright: m.edit.shape.isPlain ? nil : m.edit.shape)); m.commit() }; words = ""; writing = nil }; Button("Cancel", role: .cancel) { words = ""; writing = nil }
         }
     }
     @ViewBuilder private func overlay(_ b: CGSize) -> some View {

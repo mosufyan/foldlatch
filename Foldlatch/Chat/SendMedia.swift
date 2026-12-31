@@ -82,7 +82,7 @@ struct SendMedia: View {
             case .once: Text("It opens one time and is then gone. Their phone never stores it.").foregroundStyle(Color.inkSoft)
             case .brief: Picker("Seconds", selection: $seconds) { ForEach([3, 5, 10, 30, 60], id: \.self) { Text("\($0)").tag($0) } }.pickerStyle(.segmented); Text("It closes by itself after \(seconds) seconds, and opens only once.").foregroundStyle(Color.inkSoft)
             case .until: Picker("Until", selection: $days) { Text("1 hour").tag(1.0 / 24); Text("1 day").tag(1.0); Text("7 days").tag(7.0); Text("30 days").tag(30.0) }.pickerStyle(.segmented); Text("They can open it as often as they like until then, while connected. Their phone never stores it.").foregroundStyle(Color.inkSoft)
-            case .keep: Text("It stays in the chat until you take it back.").foregroundStyle(Color.inkSoft); if !isVoice { Toggle("\(name) may save a copy", isOn: $maySave); if maySave { Text("A copy they saved can’t be taken back.").font(.footnote).foregroundStyle(Color.coral) } }
+            case .keep: Text("They have 30 days to open it. Then it stays in the chat until you take it back.").foregroundStyle(Color.inkSoft); if !isVoice { Toggle("\(name) may save a copy", isOn: $maySave); if maySave { Text("A copy they saved can’t be taken back.").font(.footnote).foregroundStyle(Color.coral) } }
             }
             Label(warning.line, systemImage: "camera.metering.unknown").font(.footnote).foregroundStyle(Color.inkSoft).accessibilityIdentifier("send-reminder")
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -107,15 +107,17 @@ struct SendMedia: View {
     private func clean() { for d in dirs { try? FileManager.default.removeItem(at: d) }; for case .file(let u) in sources { try? FileManager.default.removeItem(at: u) } }
 
     private func check() { asking = nil; if !(center.me.warnedKinds ?? []).contains(kind.rawValue) { asking = .camera } else if center.talk(id)?.recording == true { asking = .recording } else { go() } }
+    /// How many of them have gone. After a dropped connection the rest are sent, never the same ones twice.
+    @State private var done = 0
     private func go() {
         part = 0; film?.player.pause(); let r = rule, n = Double(sources.count), line = caption
         Task {
             defer { part = nil }
             do {
-                for (k, s) in sources.enumerated() {
+                for (k, s) in sources.enumerated().dropFirst(done) {
                     let step: @MainActor (Double) -> Void = { part = (Double(k) + $0) / n }, words = k == 0 ? line : ""
-                    if case .voice(let d, let t, let w) = s { try await center.media(d, .voice, rule: r, duration: t, wave: w, in: id, step: step); continue }
-                    let x = try await ready(s); try await center.media(x.data, x.kind, rule: r, caption: words, size: (x.width, x.height), duration: x.duration, preview: x.preview, in: id, step: step)
+                    if case .voice(let d, let t, let w) = s { try await center.media(d, .voice, rule: r, duration: t, wave: w, in: id, step: step); done = k + 1; continue }
+                    let x = try await ready(s); try await center.media(x.data, x.kind, rule: r, caption: words, size: (x.width, x.height), duration: x.duration, preview: x.preview, in: id, step: step); done = k + 1
                 }
                 Haptic.unfold(); dismiss(); sent()
             } catch { failure = .init(error); Haptic.refuse() }

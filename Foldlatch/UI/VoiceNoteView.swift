@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct VoiceNoteView: View {
     @Environment(VaultStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scene
     var album: UUID? = nil
     @State private var recorder: AVAudioRecorder?
     @State private var file: URL?
@@ -16,6 +17,8 @@ struct VoiceNoteView: View {
     /// Every reading since the start, kept to draw the note's shape once it's saved.
     @State private var heard: [Double] = []
     @State private var paused = false
+    /// A call, Siri or another app took the microphone. What was said before it is kept.
+    @State private var cutOff = false
     @State private var time = 0.0
     @State private var saving: String?
     @State private var failure: Failure?
@@ -56,7 +59,7 @@ struct VoiceNoteView: View {
                         Button { pause() } label: { Image(systemName: paused ? "mic.fill" : "pause.fill").font(.title3).frame(width: 56, height: 56).background(Color.sheet, in: .circle) }
                             .accessibilityLabel(paused ? "Carry on recording" : "Pause").opacity(live ? 1 : 0).disabled(!live)
                     }.foregroundStyle(Color.ink).buttonStyle(.plain)
-                    Text(live ? "Tap the square to stop and save." : "Tap to start. Up to three hours.").font(.subheadline).foregroundStyle(Color.inkSoft).padding(.top, 14)
+                    Text(cutOff ? "Something else used the microphone, so recording stopped here. Tap the microphone to carry on, or the square to save." : live ? "Tap the square to stop and save." : "Tap to start. Up to three hours.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 14).accessibilityIdentifier("voice-hint")
                 }
                 Text("Saved straight into your vault and written out on this phone, so you can search what was said. Nothing is sent anywhere.").font(.footnote).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center).padding(.horizontal, 22).padding(.top, 22)
             }
@@ -67,6 +70,7 @@ struct VoiceNoteView: View {
         .interactiveDismissDisabled(live || saving != nil)
         .task(id: live) {
             while let r = recorder, !Task.isCancelled {
+                if !paused, !r.isRecording { interrupted() }
                 if !paused {
                     r.updateMeters(); let v = max(0, min(1, Double(r.averagePower(forChannel: 0)) / 50 + 1)), loud = v * v
                     withAnimation(.linear(duration: 0.08)) { levels.removeFirst(); levels.append(loud) }; heard.append(loud)
@@ -75,9 +79,28 @@ struct VoiceNoteView: View {
                 try? await Task.sleep(for: .milliseconds(80))
             }
         }
-        .onDisappear { discard() }
+        // Only while it's listening: paused, the phone may sleep as usual.
+        .onChange(of: live && !paused) { _, on in UIApplication.shared.isIdleTimerDisabled = on }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification).receive(on: DispatchQueue.main)) { n in if Self.began(n) { interrupted() } }
+        // iOS stops the microphone once the app is off the screen, and the vault may lock. What was said is saved, never thrown away.
+        .onChange(of: scene) { if scene == .background { finish() } }
+        .onDisappear { finish(); UIApplication.shared.isIdleTimerDisabled = false }
     }
-    private func pause() { guard let r = recorder else { return }; if paused { r.record() } else { r.pause() }; paused.toggle(); Haptic.tap() }
+    static func began(_ n: Notification) -> Bool { (n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init) == .began }
+    private func interrupted() {
+        guard let r = recorder, !paused else { return }
+        r.pause(); paused = true; cutOff = true; Haptic.refuse(); AccessibilityNotification.Announcement("Recording paused").post()
+    }
+    private func pause() {
+        guard let r = recorder else { return }
+        if paused {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            // A recorder that iOS stopped for good would start its file again from nothing, so that one can only be saved.
+            guard r.currentTime > 0 else { failure = .init("This recording can’t carry on. Tap the square to save it, then start another."); return }
+            guard r.record() else { failure = .init("The microphone is still in use. Try again in a moment, or tap the square to save what you have."); return }
+        } else { r.pause() }
+        paused.toggle(); cutOff = false; Haptic.tap()
+    }
     /// The whole recording's loudness in at most 72 steps: the loudest moment of each stretch, so a short word still shows.
     static func shape(_ heard: [Double], steps: Int = 72) -> [UInt8] {
         guard !heard.isEmpty else { return [] }
@@ -88,6 +111,7 @@ struct VoiceNoteView: View {
     private func start() {
         Task {
             guard await AVAudioApplication.requestRecordPermission() else { refused = true; return }
+            guard !store.isClosing, recorder == nil else { return } // locked while iOS was asking
             do {
                 let s = AVAudioSession.sharedInstance(); try s.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP]); try s.setActive(true)
                 let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -95,21 +119,25 @@ struct VoiceNoteView: View {
                 let u = dir.appending(path: "voice.m4a")
                 let r = try AVAudioRecorder(url: u, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44100, AVNumberOfChannelsKey: 1, AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue])
                 r.isMeteringEnabled = true; guard r.record() else { throw VaultError.unsupported }
-                file = u; recorder = r; Haptic.crease()
+                // Counts as work, so a vault that locks now waits for this recording to be sealed.
+                store.beginWork(); file = u; recorder = r; Haptic.crease()
             } catch { failure = .init(error); quiet() }
         }
     }
     private func finish() {
         guard let r = recorder, let u = file else { return }
-        let length = r.currentTime, shape = Self.shape(heard); r.stop(); recorder = nil; paused = false; quiet(); Haptic.unfold()
+        let length = max(time, r.currentTime), shape = Self.shape(heard), store = store, album = album
+        r.stop(); recorder = nil; paused = false; cutOff = false; quiet(); if scene == .active { Haptic.unfold() }
         saving = "Sealing…"
         Task {
-            defer { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); file = nil; saving = nil }
+            var working = true; @MainActor func rest() { if working { working = false; store.endWork() } }
+            defer { rest(); try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); file = nil; saving = nil }
             do {
                 let name = "Voice note \(Date.now.formatted(.dateTime.year().month(.abbreviated).day().hour().minute())).m4a".replacingOccurrences(of: ":", with: ".")
                 var incoming = VaultStore.Incoming(url: u, name: name, type: .mpeg4Audio); incoming.deleteAfter = false
                 let item = try await store.add(incoming, to: album)
                 try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == item.id }) { x.items[k].wave = shape; if x.items[k].duration == nil { x.items[k].duration = length } } }
+                rest(); guard !store.isClosing else { return } // locked meanwhile: the note is safe, and the vault can close
                 saving = "Writing it out…"
                 if let words = try? await Captions.make(u, in: u.deletingLastPathComponent()).map(\.text).joined(separator: " "), !words.isEmpty {
                     try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == item.id }) { x.items[k].text = words } }
@@ -118,7 +146,7 @@ struct VoiceNoteView: View {
             } catch { failure = .init(error) }
         }
     }
-    private func discard() { if let r = recorder { r.stop(); r.deleteRecording(); recorder = nil; quiet() }; if let u = file, saving == nil { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); file = nil } }
+    private func discard() { cutOff = false; if let r = recorder { r.stop(); r.deleteRecording(); recorder = nil; quiet(); store.endWork() }; if let u = file, saving == nil { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); file = nil } }
     private func quiet() { try? AVAudioSession.sharedInstance().setCategory(.playback); try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
 }
 

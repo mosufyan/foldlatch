@@ -11,7 +11,7 @@ struct PasskeysView: View {
     /// Passkeys on logins that aren't archived, by site and then account. A search matches the site, the account or the login's name.
     static func entries(_ records: [PrivateRecord], matching query: String = "") -> [Entry] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return records.filter { $0.archived != true }
+        return records.filter(\.isActive)
             .flatMap { r in (r.passkeys ?? []).map { Entry(record: r, key: $0) } }
             .filter { e in q.isEmpty || e.key.site.lowercased().contains(q) || e.key.user.lowercased().contains(q) || e.record.title.lowercased().contains(q) }
             .sorted { ($0.key.site, $0.key.user.lowercased(), $0.key.made) < ($1.key.site, $1.key.user.lowercased(), $1.key.made) }
@@ -20,7 +20,7 @@ struct PasskeysView: View {
     static func tint(_ site: String) -> Int { site.utf8.reduce(0) { ($0 &* 31 &+ Int($1)) & 0xFFFF } }
 
     var body: some View {
-        let all = Self.entries(store.index.records), shown = Self.entries(store.index.records, matching: query)
+        let all = Self.entries(store.records), shown = Self.entries(store.records, matching: query)
         PaperList {
             if all.isEmpty { empty } else {
                 Section {
@@ -91,7 +91,7 @@ struct PasskeysView: View {
 struct PasskeysEntry: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let n = PasskeysView.entries(store.index.records).count
+        let n = PasskeysView.entries(store.records).count
         NavigationLink(value: RecordsView.Page.passkeys) { SheetCard { HStack(spacing: 16) {
             Image(systemName: "person.badge.key").font(.title2).foregroundStyle(Color.coral).frame(width: 54, height: 46).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text("Passkeys").font(.headline); Text(n == 0 ? "Sign in with your face, no password" : .inflect("^[\(n) passkey](inflect: true)")).font(.subheadline).foregroundStyle(Color.inkSoft) }

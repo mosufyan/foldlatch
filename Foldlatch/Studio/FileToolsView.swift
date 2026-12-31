@@ -40,9 +40,20 @@ struct PDFStudio: View {
     @State private var finishing = false
     @State private var saved: String?
     @State private var locked: (item: Int, data: Data)?
+    /// The file whose password was wrong, asked for again once that's been read.
+    @State private var again: (item: Int, data: Data)?
     @State private var password = ""
     @State private var failure: Failure?
     @State private var busy = true
+    /// Set once every chosen file is in. Until then there's no saving, so a document is never missing files without a word.
+    @State private var start: Start?
+    @State private var leaving = false
+    @State private var last: (output: PDFOutput, extras: PDFWork.Extras, locked: Bool)?
+    @State private var missing: Missing?
+    private struct Start: Equatable { let name: String, kind: PDFWork.Kind, pages: [PDFWork.Page] }
+    /// A finished document waiting for a decision, because some words to black out weren't in it.
+    private struct Missing { let words: [String], data: Data, output: PDFOutput, extras: PDFWork.Extras }
+    private var changed: Bool { start.map { $0 != Start(name: name, kind: kind, pages: pages) } ?? false }
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -52,8 +63,15 @@ struct PDFStudio: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 16)], spacing: 20) { ForEach(Array(pages.enumerated()), id: \.element.id) { n, p in card(n, p) } }
                 }.padding()
             }.foregroundStyle(Color.ink).paperBackground().navigationTitle(String.inflect("^[\(pages.count) page](inflect: true)")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { finishing = true }.disabled(pages.isEmpty || busy) } }
-            .sheet(isPresented: $finishing) { PDFSaveSheet(pages: pages.count) { o, x in save(o, x) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { if changed { leaving = true } else { dismiss() } } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { finishing = true }.disabled(pages.isEmpty || busy || start == nil) } }
+            .sheet(isPresented: $finishing) { PDFSaveSheet(pages: pages.count, cropped: pages.count { $0.crop != nil }, last: last) { o, x in save(o, x) } }
+            .confirmationDialog("Leave without saving?", isPresented: $leaving, titleVisibility: .visible) { Button("Discard changes", role: .destructive) { dismiss() }; Button("Keep editing", role: .cancel) {} }
+
+            .alert("Some words weren’t found", isPresented: .init(get: { missing != nil }, set: { if !$0 { missing = nil } }), presenting: missing) { m in
+                Button("Go back", role: .cancel) { finishing = true }
+                Button("Save anyway") { busy = true; Task { await keep(m.data, m.output, m.extras) } }
+            } message: { m in Text("Nothing was blacked out for \(m.words.map { "“\($0)”" }.formatted(.list(type: .and))). Nothing is saved yet. Check the spelling, or look for it on the pages and cover it with Hide something.") }
+            .onChange(of: failure == nil) { if failure == nil, let a = again { again = nil; Task { try? await Task.sleep(for: .milliseconds(350)); locked = a } } } // once the first message has left the screen
             .fullScreenCover(item: $signing) { p in PDFSign(image: { await picture(p, 1800) }, marks: p.marks) { m in if let k = at(p) { pages[k].marks = m } } }
             .fullScreenCover(item: $cropping) { p in PDFCrop(image: { await picture(p, 1800) }, crop: p.crop ?? CGRect(x: 0, y: 0, width: 1, height: 1)) { c in if let k = at(p) { withAnimation(.snappy) { pages[k].crop = c } } } }
             .overlay(alignment: .bottom) { if let saved { Label(saved, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.semibold)).padding(.horizontal, 18).padding(.vertical, 12).glassEffect(in: .capsule).padding(.bottom, 24).transition(.move(edge: .bottom).combined(with: .opacity)) } }
@@ -92,39 +110,49 @@ struct PDFStudio: View {
             let photos = items.allSatisfy { $0.kind == .photo }; if photos, items.count > 0, from == 0 { name = "Photos \(Date.now.formatted(date: .abbreviated, time: .omitted))" } else if let f = items.first, from == 0 { name = (f.filename as NSString).deletingPathExtension }
             for k in from..<items.count {
                 let d = try await store.data(items[k])
-                if items[k].kind == .photo { guard let p = await MediaTools.work({ PDFWork.pages(from: [d]) })?.first, let f = PDFDocument(data: p) else { throw VaultError.unsupported }; add(f) }
-                else if PDFWork.isOffice(items[k].utType) { let pdf = try await store.withCopy(of: items[k]) { u, _ in try await OfficePrinter.pdf(u) }; guard let f = PDFDocument(data: pdf) else { throw VaultError.unsupported }; add(f) }
-                else if PDFWork.isLocked(d) { locked = (k, d); return } else if let f = PDFWork.open(d) { add(f) } else { throw VaultError.unsupported }
+                if items[k].kind == .photo { guard let p = await MediaTools.work({ PDFWork.pages(from: [d]) })?.first, let f = PDFDocument(data: p) else { throw unread(items[k]) }; add(f) }
+                else if PDFWork.isOffice(items[k].utType) { let pdf = try await store.withCopy(of: items[k]) { u, _ in try await OfficePrinter.pdf(u) }; guard let f = PDFDocument(data: pdf) else { throw unread(items[k]) }; add(f) }
+                else if PDFWork.isLocked(d) { locked = (k, d); return } else if let f = PDFWork.open(d) { add(f) } else { throw unread(items[k]) }
             }
+            start = Start(name: name, kind: kind, pages: pages)
         } catch { failure = .init(error) }
     }
+    private func unread(_ i: VaultItem) -> Failure.Problem { .init("“\(i.filename)” couldn’t be read, so this document can’t be saved. Start again without it.") }
     private func add(_ f: PDFDocument) { files.append(f); pages += (0..<f.pageCount).map { .init(file: files.count - 1, page: $0) } }
-    private func unlock() { guard let l = locked else { return }; let p = password; password = ""; locked = nil; if let f = PDFWork.open(l.data, password: p) { add(f); Task { await load(l.item + 1) } } else { failure = .init("That password didn’t open it."); Task { try? await Task.sleep(for: .seconds(0.6)); if failure == nil { locked = l } } } }
+    private func unlock() { guard let l = locked else { return }; let p = password; password = ""; locked = nil; if let f = PDFWork.open(l.data, password: p) { add(f); Task { await load(l.item + 1) } } else { again = l; failure = .init("That password didn’t open it. Try again.") } }
     private func save(_ output: PDFOutput, _ x: PDFWork.Extras) {
-        busy = true; let p = pages, f = files, k = kind, base = name.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-"), n = base.isEmpty ? "Document" : base, album = items.first?.albumID
+        busy = true; let p = pages, f = files, k = kind
         Task {
             defer { busy = false }
-            do {
-                guard let made = await MediaTools.work({ PDFWork.build(p, f, k).flatMap { PDFWork.decorate($0, p, x) } }) else { throw VaultError.unsupported }
-                let lock = { (d: Data) throws -> Data in x.password.isEmpty ? d : try PDFWork.protect(d, password: x.password) ?? { throw VaultError.unsupported }() }
-                var new: [VaultItem] = []
-                switch output {
-                case .one: new.append(try await store.add(.init(file: TemporaryCopy.write(try lock(made), "x.pdf"), name: "\(n).pdf"), to: album))
-                case .pages:
-                    guard let parts = await MediaTools.work({ PDFWork.split(made) }) else { throw VaultError.unsupported }
-                    for (i, d) in parts.enumerated() { new.append(try await store.add(.init(file: TemporaryCopy.write(try lock(d), "x.pdf"), name: "\(n) page \(i + 1).pdf"), to: album)) }
-                case .pictures:
-                    guard let pics = await MediaTools.work({ PDFWork.pictures(made) }) else { throw VaultError.unsupported }
-                    for (i, d) in pics.enumerated() { new.append(try await store.add(picture: d, name: "\(n) page \(i + 1).jpg", type: .jpeg, to: album)) }
-                case .words:
-                    let t = await MediaTools.work { PDFWork.text(made) }; guard !t.isEmpty else { throw Failure.Problem("No words were found on these pages.") }
-                    new.append(try await store.add(.init(file: TemporaryCopy.write(Data(t.utf8), "x.txt"), name: "\(n).txt"), to: album))
-                }
-                for m in new { try store.shelter(m, for: items) }
-                Haptic.unfold(); withAnimation(.snappy) { saved = new.count == 1 ? "Saved to your vault" : "\(new.count) files saved to your vault" }
-                try? await Task.sleep(for: .seconds(1.1)); dismiss()
-            } catch { failure = .init(error) }
+            guard let made = await MediaTools.work({ PDFWork.build(p, f, k).flatMap { PDFWork.finish($0, p, x, k) } }) else { failure = .init(VaultError.unsupported); return }
+            guard made.missing.isEmpty else {
+                try? await Task.sleep(for: .milliseconds(500)) // the sheet has to be gone before a message can show
+                var kept = x; kept.password = ""; last = (output, kept, !x.password.isEmpty); Haptic.refuse(); missing = .init(words: made.missing, data: made.data, output: output, extras: x); return
+            }
+            await keep(made.data, output, x)
         }
+    }
+    private func keep(_ made: Data, _ output: PDFOutput, _ x: PDFWork.Extras) async {
+        defer { busy = false }; let base = name.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/", with: "-"), n = base.isEmpty ? "Document" : base, album = items.first?.albumID
+        do {
+            let lock = { (d: Data) throws -> Data in x.password.isEmpty ? d : try PDFWork.protect(d, password: x.password) ?? { throw VaultError.unsupported }() }
+            var new: [VaultItem] = []
+            switch output {
+            case .one: new.append(try await store.add(.init(file: TemporaryCopy.write(try lock(made), "x.pdf"), name: "\(n).pdf"), to: album))
+            case .pages:
+                guard let parts = await MediaTools.work({ PDFWork.split(made) }) else { throw VaultError.unsupported }
+                for (i, d) in parts.enumerated() { new.append(try await store.add(.init(file: TemporaryCopy.write(try lock(d), "x.pdf"), name: "\(n) page \(i + 1).pdf"), to: album)) }
+            case .pictures:
+                guard let pics = await MediaTools.work({ PDFWork.pictures(made) }) else { throw VaultError.unsupported }
+                for (i, d) in pics.enumerated() { new.append(try await store.add(picture: d, name: "\(n) page \(i + 1).jpg", type: .jpeg, to: album)) }
+            case .words:
+                let t = await MediaTools.work { PDFWork.text(made) }; guard !t.isEmpty else { throw Failure.Problem("No words were found on these pages.") }
+                new.append(try await store.add(.init(file: TemporaryCopy.write(Data(t.utf8), "x.txt"), name: "\(n).txt"), to: album))
+            }
+            for m in new { try store.shelter(m, for: items) }
+            Haptic.unfold(); withAnimation(.snappy) { saved = new.count == 1 ? "Saved to your vault" : "\(new.count) files saved to your vault" }
+            try? await Task.sleep(for: .seconds(1.1)); dismiss()
+        } catch { failure = .init(error) }
     }
 }
 
@@ -254,7 +282,7 @@ struct VideoStudio: View {
         case .trim: c.start > 0.05 || c.end < length - 0.05 || c.size != .same
         case .looks: c.grade.look != .none
         case .adjust: Self.adjusts.contains { c.grade[$0] != 0 }
-        case .crop: c.frame != .original || c.turns % 4 != 0 || c.mirror
+        case .crop: c.frame != .original || c.box != nil || c.turns % 4 != 0 || c.mirror
         case .speed: c.speed != 1
         case .faces: c.faces
         case .text: !c.words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -398,23 +426,23 @@ struct VideoStudio: View {
         Task {
             defer { saving = nil }
             do {
-                let out = try await store.withCopy(of: item) { u, _ in let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), to = dir.appending(path: "x.mp4"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete]); try await VideoWork.export(u, to: to, c); return to }
+                let out = try await store.withCopy(of: item) { u, _ in let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), to = dir.appending(path: "x.mp4"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.protectionKey: FileProtectionType.complete]); do { try await VideoWork.export(u, to: to, c) } catch { try? FileManager.default.removeItem(at: dir); throw error }; return to }
                 defer { try? FileManager.default.removeItem(at: out.deletingLastPathComponent()) }
                 let new = try await store.add(.init(file: out, name: replace ? "\(base).mp4" : "\(base) edited.mp4"), to: item.albumID); try store.inherit(new.id, from: item, replacing: replace); Haptic.unfold(); dismiss()
             } catch { failure = .init(error) }
         }
     }
-    /// The frame on screen, with every change, as a photo. It carries nothing from the video file.
+    /// The frame on screen, with every change, as a photo. Drawn afresh, because while cropping the screen shows the parts being cut off too. It carries nothing from the video file.
     private func saveFrame() {
         guard let p = player?.player, let a = p.currentItem?.asset else { return }
-        p.pause(); playing = false; saving = "Saving this frame"; let at = p.currentTime(), comp = p.currentItem?.videoComposition, base = (item.filename as NSString).deletingPathExtension
+        p.pause(); playing = false; saving = "Saving this frame"; let at = p.currentTime(), c = c, still = grader.twin(c), base = (item.filename as NSString).deletingPathExtension
         Task {
             defer { saving = nil }
             do {
-                let g = AVAssetImageGenerator(asset: a); g.appliesPreferredTrackTransform = true; g.videoComposition = comp; g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+                let g = AVAssetImageGenerator(asset: a); g.appliesPreferredTrackTransform = true; g.videoComposition = try await VideoWork.composition(a, still, c); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
                 let i = CIImage(cgImage: try await g.image(at: at).image).settingProperties([:])
                 guard let d = PhotoRenderer.context.heifRepresentation(of: i, format: .RGBA8, colorSpace: PhotoRenderer.wide, options: [CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String): 0.93]) else { throw VaultError.unsupported }
-                _ = try await store.add(picture: d, name: "\(base) frame.heic", type: .heic, to: item.albumID); Haptic.unfold(); show("Saved to your library")
+                let new = try await store.add(picture: d, name: "\(base) frame.heic", type: .heic, to: item.albumID); try store.inherit(new.id, from: item, replacing: false); Haptic.unfold(); show("Saved to your library")
             } catch { failure = .init(error) }
         }
     }
@@ -475,13 +503,15 @@ struct ShrinkView: View {
             }.paperBackground().navigationTitle("Smaller copies").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() }.disabled(done != nil && result == nil) } }
         }.failureAlert($failure).interactiveDismissDisabled(done != nil && result == nil)
     }
+    /// "Original" keeps every pixel. Only a photo of more than 80 million is made smaller, so it can't run the phone out of memory.
+    nonisolated static func side(_ chosen: Int, _ s: CGSize) -> CGFloat { chosen < 100_000 ? CGFloat(chosen) : (max(s.width, s.height) * min(1, sqrt(80_000_000 / max(1, s.width * s.height)))).rounded(.down) }
     private func go() {
-        done = 0; let side = CGFloat(side), t = format, limit = limit
+        done = 0; let side = side, t = format, limit = limit
         Task {
             var a = 0, b = 0
             do {
                 for (n, i) in items.enumerated() {
-                    let d = try await store.data(i); guard let o = await MediaTools.work({ PhotoRenderer(data: d)?.picture(.init(), max: min(side, 8000)).flatMap { limit > 0 ? ImageWork.fit($0, under: limit, type: t) : MediaTools.encode($0, type: t, quality: t == .png ? 1 : 0.8) } }) else { throw VaultError.unsupported }
+                    let d = try await store.data(i); guard let o = await MediaTools.work({ PhotoRenderer(data: d).flatMap { $0.picture(.init(), max: Self.side(side, $0.size)) }.flatMap { limit > 0 ? ImageWork.fit($0, under: limit, type: t) : MediaTools.encode($0, type: t, quality: t == .png ? 1 : 0.8) } }) else { throw VaultError.unsupported }
                     let real = MediaTools.imageType(o) ?? .jpeg; try await store.add(picture: o, name: "\((i.filename as NSString).deletingPathExtension) \(limit > 0 || side < 100_000 ? "small" : "copy").\(real.preferredFilenameExtension ?? "jpg")", type: real, from: i); a += d.count; b += o.count; done = n + 1
                 }
                 result = (a, b); Haptic.unfold()

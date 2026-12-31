@@ -75,12 +75,12 @@ final class VaultStore {
         if dates { let r = next.records, on = next.remind == true; Task { await ExpiryReminders.schedule(r, on: on) } }
         if held != nil { held! += late } else { for s in late { _ = files.shift(s.file, from: s.from, to: s.to) } }
     }
-    nonisolated static func dated(_ r: [PrivateRecord]) -> [UUID: Date] { Dictionary(r.compactMap { x in x.archived == true ? nil : x.expires.map { (x.id, $0) } }, uniquingKeysWith: { a, _ in a }) }
+    nonisolated static func dated(_ r: [PrivateRecord]) -> [UUID: Date] { Dictionary(r.compactMap { x in x.isActive ? x.expires.map { (x.id, $0) } : nil }, uniquingKeysWith: { a, _ in a }) }
     private func refreshAutoFill() throws { if let k = index.autofill, session.isPrimary { try AutoFillBox.write(Self.logins(index.records), k); try AutoFillBox.writeCards(index.fillCards == true ? Self.cards(index.records) : [], k); suggest() } }
-    /// Cards the owner hasn't hidden from AutoFill, and that have a number. Archived cards stay out.
+    /// Cards the owner hasn't hidden from AutoFill, and that have a number. Archived and deleted cards stay out.
     nonisolated static func cards(_ records: [PrivateRecord]) -> [AutoFillBox.Card] {
         records.compactMap { r in
-            guard r.kind == .card, r.archived != true, r.autofill != false, r.value("Number").filter(\.isNumber).count >= 12 else { return nil }
+            guard r.kind == .card, r.isActive, r.autofill != false, r.value("Number").filter(\.isNumber).count >= 12 else { return nil }
             return .init(id: r.id, title: r.title.isEmpty ? "Card" : r.title, name: r.value("Name on card"), number: r.value("Number"), expires: r.value("Expires"), code: r.value("Security code"))
         }
     }
@@ -88,7 +88,7 @@ final class VaultStore {
     nonisolated static func logins(_ records: [PrivateRecord]) -> [AutoFillBox.Login] {
         records.compactMap { r in
             let hosts = r.fields.filter { $0.style == .url }.compactMap { AutoFillBox.host($0.value) }, code = r.fields.first { $0.style == .code && !$0.value.isEmpty }?.value
-            guard r.kind == .login, r.archived != true, r.autofill != false, !r.value("Password").isEmpty || code != nil || r.passkeys?.isEmpty == false else { return nil }
+            guard r.kind == .login, r.isActive, r.autofill != false, !r.value("Password").isEmpty || code != nil || r.passkeys?.isEmpty == false else { return nil }
             return .init(id: r.id, title: r.title.isEmpty ? hosts.first ?? "Login" : r.title, hosts: hosts, username: r.value("Username"), password: r.value("Password"), code: code, passkeys: r.passkeys)
         }
     }
@@ -125,24 +125,25 @@ final class VaultStore {
     /// Never overwrites a login unless its owner chose Update, and then the old password stays in the login's history.
     nonisolated static func merging(_ records: [PrivateRecord], _ saved: [AutoFillBox.Saved]) -> [PrivateRecord] {
         var out = records
-        func at(_ r: PrivateRecord, _ s: AutoFillBox.Saved) -> Bool { r.kind == .login && r.fields.contains { $0.style == .url && AutoFillBox.host($0.value) == s.host } }
+        // A login in Recently Deleted is left alone: what was saved since is a new one.
+        func at(_ r: PrivateRecord, _ s: AutoFillBox.Saved) -> Bool { r.kind == .login && r.trashedAt == nil && r.fields.contains { $0.style == .url && AutoFillBox.host($0.value) == s.host } }
         let done = Set(saved.filter { !$0.pending }.map { [$0.session, $0.host, $0.password] })
         for s in saved.sorted(by: { $0.date < $1.date }) where !(s.pending && done.contains([s.session, s.host, s.password])) {
             if let k = s.passkey {
                 // A passkey joins the login it was made for. Making another for the same account replaces the first, as it does on the site.
                 guard !out.contains(where: { $0.passkeys?.contains { $0.id == k.id } == true }) else { continue }
-                if let i = out.firstIndex(where: { $0.id == s.updates }) ?? out.firstIndex(where: { $0.vault == nil && $0.archived != true && at($0, s) && !k.user.isEmpty && $0.value("Username").caseInsensitiveCompare(k.user) == .orderedSame }) { out[i].passkeys = (out[i].passkeys ?? []).filter { !($0.site == k.site && $0.handle == k.handle) } + [k]; out[i].updatedAt = s.date }
+                if let i = out.firstIndex(where: { $0.id == s.updates && $0.trashedAt == nil }) ?? out.firstIndex(where: { $0.vault == nil && $0.archived != true && at($0, s) && !k.user.isEmpty && $0.value("Username").caseInsensitiveCompare(k.user) == .orderedSame }) { out[i].keepPasswordDate(); out[i].passkeys = (out[i].passkeys ?? []).filter { !($0.site == k.site && $0.handle == k.handle) } + [k]; out[i].updatedAt = s.date }
                 else { var r = PrivateRecord.blank(.login); r.id = s.id; r.updatedAt = s.date; r.title = k.site; r.set("Website", "https://" + k.site); r.set("Username", k.user.plain(200)); r.passkeys = [k]; out.append(r) }
                 continue
             }
             if let u = s.updates, let i = out.firstIndex(where: { $0.id == u && at($0, s) }) { var r = out[i]; r.set("Password", s.password); r.updatedAt = s.date; out[i] = r.remembering(out[i], now: s.date); continue }
             // The same password again: a repeat, or the sign-up that a suggested password was waiting for.
             if let i = out.firstIndex(where: { at($0, s) && $0.value("Password") == s.password && ($0.value("Username") == s.username || $0.value("Username").isEmpty || s.username.isEmpty) }) {
-                if out[i].value("Username").isEmpty, !s.username.isEmpty { out[i].set("Username", s.username); if out[i].value("Notes") == suggested { out[i].set("Notes", "") } }; continue
+                if out[i].value("Username").isEmpty, !s.username.isEmpty { out[i].keepPasswordDate(); out[i].set("Username", s.username); if out[i].value("Notes") == suggested { out[i].set("Notes", "") } }; continue
             }
             guard !out.contains(where: { $0.id == s.id }) else { continue }
             var r = PrivateRecord.blank(.login); r.id = s.id; r.updatedAt = s.date; r.title = (s.title ?? "").plain(80); if r.title.isEmpty { r.title = s.host }
-            r.set("Website", "https://" + s.host); r.set("Username", s.username.plain(200)); r.set("Password", s.password)
+            r.set("Website", "https://" + s.host); r.set("Username", s.username.plain(200)); r.set("Password", s.password); r.passwordChanged = s.date
             if s.pending { r.set("Notes", suggested) }
             out.append(r)
         }
@@ -226,9 +227,11 @@ final class VaultStore {
         }
     }
 
-    /// Exact copies share a digest; near copies have hashes within a few bits.
-    func duplicates() -> [[VaultItem]] {
-        var left = visible.sorted { $0.addedAt < $1.addedAt }, groups: [[VaultItem]] = []
+    func duplicates() -> [[VaultItem]] { Self.duplicates(in: visible) }
+    /// Exact copies share a digest; near copies have hashes within a few bits. Every item is compared with the rest, so a large library
+    /// is looked through off the main thread.
+    nonisolated static func duplicates(in items: [VaultItem]) -> [[VaultItem]] {
+        var left = items.sorted { $0.addedAt < $1.addedAt }, groups: [[VaultItem]] = []
         while let first = left.first {
             left.removeFirst()
             let same = left.filter { o in
@@ -238,7 +241,7 @@ final class VaultStore {
         }
         return groups
     }
-    private func zipHash(_ a: VaultItem, _ b: VaultItem) -> Bool {
+    private nonisolated static func zipHash(_ a: VaultItem, _ b: VaultItem) -> Bool {
         // Flat images hash to all zeros or ones and would all look alike.
         guard let x = a.visualHash, let y = b.visualHash, x != 0, x != .max else { return false }
         return (x ^ y).nonzeroBitCount <= 4
@@ -375,6 +378,7 @@ final class VaultStore {
         let cutoff = now.addingTimeInterval(-Double(Self.trashDays) * 86_400)
         let ids = index.items.filter { ($0.trashedAt.map { $0 < cutoff } ?? false) || ($0.expiresAt.map { $0 <= now } ?? false) }.map(\.id)
         if !ids.isEmpty { try? deleteForever(Set(ids)) }
+        try? deleteRecordsForever(Set(index.records.filter { $0.trashedAt.map { $0 < cutoff } ?? false }.map(\.id)))
     }
     /// Removes files left behind by an interrupted import.
     private func sweep() {
@@ -384,22 +388,38 @@ final class VaultStore {
 
     func setExpiry(_ ids: Set<UUID>, _ date: Date?) throws { try edit(ids.filter { item($0)?.isRestricted == false }.asSet) { $0.expiresAt = date } }
     func save(_ record: PrivateRecord) throws {
-        var r = record; r.updatedAt = .now; if let old = index.records.first(where: { $0.id == r.id }) { r = r.remembering(old) }
+        var r = record; r.updatedAt = .now; if let old = index.records.first(where: { $0.id == r.id }) { r = r.remembering(old) } else if r.passwordChanged == nil, r.mainPassword != nil { r.passwordChanged = .now }
         try update { x in if let i = x.records.firstIndex(where: { $0.id == r.id }) { x.records[i] = r } else { x.records.append(r) } }
     }
+    /// Every record in use or archived. Anything that shows, counts, fills in or sends records starts here, not from the index.
+    var records: [PrivateRecord] { index.records.filter { $0.trashedAt == nil } }
+    var trashedRecords: [PrivateRecord] { index.records.filter { $0.trashedAt != nil }.sorted { $0.trashedAt! > $1.trashedAt! } }
+    /// Moves it to Recently Deleted, where it can be put back for 30 days. There it belongs to no shared vault.
     func deleteRecord(_ id: UUID) throws {
         try update { x in
             // A record shared with others is marked, so the next sync removes it for them too.
             for n in x.shared?.indices ?? 0..<0 { for (t, v) in x.shared![n].seen where v.local == id && !v.gone && x.shared![n].role != .viewer { x.shared![n].seen[t]!.gone = true; x.shared![n].seen[t]!.counter += 1; x.shared![n].seen[t]!.digest = nil; x.shared![n].seen[t]!.mine = true } }
-            x.records.removeAll { $0.id == id }
+            if let i = x.records.firstIndex(where: { $0.id == id }) { x.records[i].vault = nil; x.records[i].trashedAt = .now }
         }
+    }
+    func restoreRecords(_ ids: Set<UUID>) throws { try update { x in for i in x.records.indices where ids.contains(x.records[i].id) { x.records[i].trashedAt = nil } } }
+    /// For good, with its earlier passwords and its passkeys. Only what is already in Recently Deleted.
+    func deleteRecordsForever(_ ids: Set<UUID>) throws {
+        let gone = Set(trashedRecords.map(\.id)).intersection(ids); guard !gone.isEmpty else { return }
+        try update { x in
+            x.records.removeAll { gone.contains($0.id) }; x.breached = x.breached?.filter { !gone.contains($0.key) }; if x.breached?.isEmpty == true { x.breached = nil }
+            x.activity = VaultEvent.adding(.deleted, .inflect("^[\(gone.count) record](inflect: true)"), to: x.activity ?? [])
+        }
+        leaked.subtract(gone)
+        // Saved once more, so the spare copy of the index no longer holds them either. A spare copy still needed for a rescue is left alone.
+        if index.needsRescue != true { try? update { _ in } }
     }
 
     func edit(_ id: UUID, _ change: (inout PrivateRecord) -> Void) throws { try update { x in if let i = x.records.firstIndex(where: { $0.id == id }) { change(&x.records[i]) } } }
     /// Skips anything already here, so importing the same file twice does no harm.
     func add(_ new: [PrivateRecord]) throws -> Int {
         func mark(_ r: PrivateRecord) -> [String] { [r.kind.rawValue, r.title] + r.fields.filter { !$0.value.isEmpty }.map { $0.label + "\u{0}" + $0.value }.sorted() + (r.passkeys ?? []).map { $0.id.base64EncodedString() }.sorted() }
-        var seen = Set(index.records.map(mark)); let fresh = new.filter { seen.insert(mark($0)).inserted }
+        var seen = Set(records.map(mark)); let fresh = new.filter { seen.insert(mark($0)).inserted }
         try update { $0.records += fresh }; return fresh.count
     }
 
@@ -443,12 +463,25 @@ final class VaultStore {
     struct Exported { var urls: [URL] = [], films: [URL] = [], smaller = 0 }
     /// Keeps the photo and lets its moving half go.
     func dropMotion(_ id: UUID) throws { guard let m = item(id)?.motion else { return }; try update { x in if let i = x.items.firstIndex(where: { $0.id == id }) { x.items[i].motion = nil } }; files.remove(m.id) }
-    /// Writes decrypted copies one at a time, so thousands of items don't fill memory.
-    func export(_ items: [VaultItem], to folder: URL, moving: Bool = false, step: (Int) -> Void = { _ in }) async throws -> Exported {
+    /// A name every disk accepts, cut between letters if it's too long.
+    nonisolated static func fit(_ s: String, _ bytes: Int) -> String {
+        var out = "", n = 0
+        for c in s { n += String(c).decomposedStringWithCanonicalMapping.utf8.count; if n > bytes { break }; out.append(c) }
+        return out
+    }
+    /// Writes decrypted copies one at a time, so thousands of items don't fill memory. Whatever stops it, the copies already made are
+    /// in the activity record. With `noted` false, the caller records them.
+    func export(_ items: [VaultItem], to folder: URL, moving: Bool = false, noted: Bool = true, step: (Int) -> Void = { _ in }) async throws -> Exported {
+        guard !isClosed else { throw VaultError.closed }
+        // If the vault locks, the file being written is finished and recorded before it closes.
+        beginWork(); defer { endWork() }
+        var made = 0; defer { if noted, made > 0 { note(.exported, .inflect("^[\(made) file](inflect: true)")) } }
+        /// Part of a plain copy is never left lying about.
+        func write(_ u: URL, _ body: @escaping @Sendable () throws -> Void) async throws { do { try await Task.detached(operation: body).value } catch { try? FileManager.default.removeItem(at: u); throw error } }
         var out = Exported(), names = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
         for (n, i) in items.enumerated() where !i.isRestricted {
-            guard !isClosed else { throw VaultError.closed }
-            let safe = i.filename.replacingOccurrences(of: "/", with: "-"), base = (safe as NSString).deletingPathExtension, ext = (safe as NSString).pathExtension
+            guard !isClosing else { throw VaultError.closed }
+            let safe = i.filename.replacingOccurrences(of: "/", with: "-"), base = Self.fit((safe as NSString).deletingPathExtension, 200), ext = Self.fit((safe as NSString).pathExtension, 20)
             func unique(_ base: String, _ ext: String) -> String {
                 var name = ext.isEmpty ? base : "\(base).\(ext)", k = 2
                 while names.contains(name) { name = ext.isEmpty ? "\(base) \(k)" : "\(base) \(k).\(ext)"; k += 1 }
@@ -458,29 +491,37 @@ final class VaultStore {
             var url = folder.appending(path: name); let files = files, blob = i.blobID
             if i.originalBlobID != nil {
                 do { try await BackupService.exportOriginal(i, in: self, to: url) } catch {
+                    try? FileManager.default.removeItem(at: url)
                     // The backup folder is out of reach, so say plainly that this is the smaller copy.
                     url = folder.appending(path: unique("\(base) (smaller copy)", "heic")); out.smaller += 1; let u = url
-                    try await Task.detached { try files.reader(blob).copy(to: u) }.value
+                    try await write(u) { _ = try files.reader(blob).copy(to: u) }
                 }
-            } else { let u = url; try await Task.detached { try files.reader(blob).copy(to: u) }.value }
-            out.urls.append(url)
-            if moving, let m = i.motion { let u = folder.appending(path: unique((url.lastPathComponent as NSString).deletingPathExtension, "mov")); try await Task.detached { try files.reader(m.id).copy(to: u) }.value; out.films.append(u) }
+            } else { let u = url; try await write(u) { _ = try files.reader(blob).copy(to: u) } }
+            out.urls.append(url); made += 1
+            if moving, let m = i.motion { let u = folder.appending(path: unique((url.lastPathComponent as NSString).deletingPathExtension, "mov")); try await write(u) { _ = try files.reader(m.id).copy(to: u) }; out.films.append(u) }
             step(n + 1)
         }
-        if !out.urls.isEmpty { note(.exported, .inflect("^[\(out.urls.count) file](inflect: true)")) }
         return out
     }
 
-    func share(_ items: [VaultItem], to contact: ContactCard, expiresAt: Date?) async throws -> URL {
+    /// Where things were taken stays behind unless `place` says otherwise. If it can't be taken out of one of them, nothing is sent.
+    func share(_ items: [VaultItem], to contact: ContactCard, expiresAt: Date?, place: Bool = false) async throws -> URL {
         let allowed = items.filter { !$0.isRestricted }
         guard !allowed.isEmpty else { throw VaultError.unsupported }
         let url = FileManager.default.temporaryDirectory.appending(path: "Private share \(UUID().uuidString.prefix(4)).foldlatch")
         let files = files, me = index.identity, name = index.displayName
+        beginWork(); defer { endWork() }
+        let work = try Self.privateFolder(); defer { try? FileManager.default.removeItem(at: work) }
+        var clean: [UUID: (reader: BlobReader, digest: Data)] = [:]
+        if !place { for i in allowed { guard !isClosing else { throw VaultError.closed }; clean[i.id] = try await withoutPlace(i, in: work) } }
+        let sending = clean
         try await Task.detached {
             try SecureShare.write(items: allowed.map { i in
                 var s = i; if i.originalBlobID != nil { s.type = UTType.heic.identifier; s.filename = (i.filename as NSString).deletingPathExtension + ".heic" }
-                return (s, try files.reader(i.blobID))
-            }, from: me, name: name, to: contact, expiresAt: expiresAt, output: url)
+                // The mark of the vault's own file would let someone check a guess at the place.
+                if let c = sending[i.id] { s.digest = c.digest; s.byteCount = c.reader.length }
+                return (s, try sending[i.id]?.reader ?? files.reader(i.blobID))
+            }, place: place, from: me, name: name, to: contact, expiresAt: expiresAt, output: url)
         }.value
         return url
     }

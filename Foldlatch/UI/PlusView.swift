@@ -20,6 +20,7 @@ struct PlusView: View {
     @State private var chosen: Product?
     @State private var busy = false
     @State private var asked = false
+    @State private var managing = false
     @State private var trials: Set<String> = []
     @State private var failure: Failure?
     var body: some View {
@@ -30,10 +31,11 @@ struct PlusView: View {
                 SheetCard { VStack(alignment: .leading, spacing: 12) { ForEach(plus.active ? Perk.allCases : plus.missing, id: \.self) { Label($0.title, systemImage: $0.icon) } } }
                 Text("Free keeps up to \(plus.plan.freeItems) items. Every security feature is free, and so is viewing, exporting and deleting what you have.").font(.subheadline).foregroundStyle(Color.inkSoft)
                 if !plus.active { offers }
+                if plus.active { Button("Manage subscription") { managing = true }.font(.subheadline).frame(minHeight: 44) }
                 HStack { Button("Restore purchases") { Task { do { try await AppStore.sync(); await plus.refresh() } catch { failure = .init(error) } } }; Spacer(); Link("Terms", destination: Links.terms); Link("Privacy", destination: Links.privacy) }.font(.subheadline).frame(minHeight: 44)
             }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
         }.foregroundStyle(Color.ink).paperBackground().navigationTitle("Foldlatch Plus").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden(presented && perk != nil).toolbar { ToolbarItem(placement: .cancellationAction) { if presented, perk != nil { Button("Not now", role: .cancel) { dismiss() } } } }
-        .task { await load() }.failureAlert($failure)
+        .task { await load() }.failureAlert($failure).manageSubscriptionsSheet(isPresented: $managing)
     }
     @ViewBuilder private var offers: some View {
         if plus.products.isEmpty { if asked { VStack(alignment: .leading, spacing: 8) { Text("The App Store didn’t answer."); Button("Try again") { Task { await load() } } } } else { ProgressView().frame(maxWidth: .infinity) } }

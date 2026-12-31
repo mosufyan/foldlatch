@@ -15,7 +15,7 @@ extension Data {
 
 enum VaultError: LocalizedError, Equatable {
     case wrongPIN, eraseRequested, wrongRecoveryKey, needsRecoveryKey, albumShut, pinUnavailable, pinTooShort, damaged, deviceKeyMissing, stillMoving
-    case chatBusy, beingRecorded, ownInvite, alreadyChatting, mustWait, busy, incompleteBackup(Int), originalsMissing(Int), restoreIncomplete(Int, of: Int), lockedOut, offline, badEmail, tooBig, lockedExport, faceNeeded, rolledBack, notMember, unknownOwner, closed, notFound, notForYou, expired, badSignature, backupUnavailable, unsupported, keychain(Int32)
+    case weakLinkPassword, chatBusy, beingRecorded, ownInvite, alreadyChatting, mustWait, busy, incompleteBackup(Int), originalsMissing(Int), restoreIncomplete(Int, of: Int), lockedOut, offline, badEmail, tooBig, lockedExport, faceNeeded, rolledBack, notMember, unknownOwner, closed, notFound, notForYou, expired, badSignature, backupUnavailable, unsupported, keychain(Int32)
 
     var errorDescription: String? {
         switch self {
@@ -28,6 +28,7 @@ enum VaultError: LocalizedError, Equatable {
         case .pinTooShort: "Use at least 6 digits."
         case .damaged: "This file is damaged or was changed, so Foldlatch won’t open it."
         case .deviceKeyMissing: "This vault was moved from another device. Use your recovery key to open it."
+        case .weakLinkPassword: "This link needs a password that’s hard to guess. Tap Make one that’s easy to say."
         case .chatBusy: "Too much is waiting to be sent. Try again in a minute."
         case .beingRecorded: "Your screen is being recorded or shared, so this stays shut. It hasn’t been used up."
         case .ownInvite: "That’s your own invitation. Send it to the other person."

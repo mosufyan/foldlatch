@@ -18,6 +18,7 @@ struct TrustSection: View {
             let mine = store.index.trusted?.talk == id ? store.index.trusted : nil
             Section {
                 if let c = t.trust { theirs(t, c) }
+                ForEach((store.index.trustEnding ?? []).filter { $0.talk == id }, id: \.id) { _ in TrustEnding(name: t.name) }
                 if let s = mine {
                     Label("\(t.name) is your trusted contact", systemImage: "person.badge.shield.checkmark").foregroundStyle(Color.ink)
                     if let a = s.asked, let o = s.opens {
@@ -30,7 +31,7 @@ struct TrustSection: View {
                 }
             } header: { Text("Emergency access") } footer: { Text(footer(t, mine)) }
             .confirmationDialog("Ask for access?", isPresented: $asking, titleVisibility: .visible) { Button("Ask now") { ask() } } message: { Text(String.inflect("\(t.name) will be told. If they don’t refuse within ^[\(t.trust?.days ?? 1) day](inflect: true), you’ll get their recovery key.")) }
-            .confirmationDialog("Stop trusting \(t.name)?", isPresented: $stopping, titleVisibility: .visible) { Button("Stop", role: .destructive) { Task { await center.untrust() } } } message: { Text("The sealed key is deleted, and they’re told.") }
+            .confirmationDialog("Stop trusting \(t.name)?", isPresented: $stopping, titleVisibility: .visible) { Button("Stop", role: .destructive) { Task { await center.untrust() } } } message: { Text("The sealed key is deleted, and they’re told. Without a connection, that happens the next time Foldlatch opens online.") }
             .confirmationDialog("Refuse this time?", isPresented: $refusing, titleVisibility: .visible) { Button("Refuse") { Task { do { try await store.refuseTrust() } catch { failure = .init(error) } } } } message: { Text("They won’t get your key now. They can still ask again later.") }
             .task(id: t.trust?.id) { if t.trust != nil { await center.refreshAccess(id) } }
             .failureAlert($failure)
@@ -128,6 +129,17 @@ struct TrustGiftView: View {
     }
 }
 
+/// Shown while the relay hasn't yet confirmed that a stopped contact's key is gone. Until then they could still ask for it.
+struct TrustEnding: View {
+    @Environment(VaultStore.self) private var store
+    let name: String
+    @State private var busy = false
+    var body: some View {
+        Label("\(name)’s sealed key isn’t deleted yet, because our server couldn’t be reached. Until it is, they could still ask for it. Foldlatch tries again each time it opens.", systemImage: "exclamationmark.triangle").foregroundStyle(Color.orange)
+        Button(busy ? "Trying…" : "Try now", systemImage: "arrow.clockwise") { busy = true; Task { defer { busy = false }; await store.endTrusts(); if store.index.trustEnding == nil { Haptic.crease() } else { Haptic.refuse() } } }.disabled(busy).accessibilityIdentifier("trust-ending")
+    }
+}
+
 /// Settings, Trusted contact: who it is, and refusing or stopping, without going to the chat.
 struct TrustStatusView: View {
     @Environment(VaultStore.self) private var store
@@ -136,7 +148,9 @@ struct TrustStatusView: View {
     @State private var failure: Failure?
     var body: some View {
         PaperForm {
+            ForEach(store.index.trustEnding ?? [], id: \.id) { s in Section { TrustEnding(name: s.name) } }
             if let s = store.index.trusted {
+                if s.left == true { Section { Label("\(s.name) ended the chat, so they can no longer ask for your key. Choose someone else.", systemImage: "exclamationmark.triangle").foregroundStyle(Color.orange) } }
                 Section {
                     LabeledContent("Trusted contact", value: s.name)
                     LabeledContent("Time to refuse", value: String.inflect("^[\(s.days) day](inflect: true)"))
@@ -148,7 +162,7 @@ struct TrustStatusView: View {
                         Button("Refuse", systemImage: "hand.raised") { refusing = true }
                     }
                 }
-                Section { Button("Stop trusting \(s.name)", role: .destructive) { stopping = true } } footer: { Text("The sealed key is deleted from our server at once.") }
+                Section { Button("Stop trusting \(s.name)", role: .destructive) { stopping = true } } footer: { Text("The sealed key is deleted from our server.") }
             } else {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {

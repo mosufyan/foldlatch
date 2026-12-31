@@ -99,7 +99,7 @@ struct ChangePINView: View {
         }.keyboardType(.numberPad).paperBackground().navigationTitle("Change PIN").failureAlert($failure)
     }
     private func go() {
-        guard !WeakPIN.isWeak(new) else { failure = .init("That one is easy to guess. Try something less regular."); return }
+        guard !WeakPIN.isWeak(new) else { failure = .init(WeakPIN.refusal); return }
         busy = true; let s = store.session, o = old, n = new
         Task { defer { busy = false }; do { try await model.changePIN(from: o, to: n, for: s); Haptic.unfold(); dismiss() } catch { failure = .init(error); Haptic.refuse() } }
     }
@@ -131,7 +131,7 @@ struct DecoyView: View {
         // Asking for the current PIN keeps this screen from being used to guess the main one.
         busy = true; let m = model.manager, p = pin, c = current; Task { defer { busy = false }; do {
             try await model.confirm(pin: c, for: store.session)
-            guard c != p else { throw VaultError.pinUnavailable }
+            guard c != p else { throw VaultError.pinUnavailable }; try WeakPIN.check(p)
             guard store.session.isPrimary else { try store.update { $0.decoyVaultID = UUID() }; pin = ""; again = ""; current = ""; return }
             let s = try await Task.detached { try m.createDecoy(pin: p) }.value; do { try store.update { $0.decoyVaultID = s.vaultID } } catch { try? m.removeDecoy(); throw error }; pin = ""; again = ""; current = ""; Haptic.crease() } catch { failure = .init(error) } } }
     private func remove() { guard let id = store.index.decoyVaultID else { return }; do { if store.session.isPrimary { try model.manager.removeDecoy() }; try? FileManager.default.removeItem(at: VaultFiles.directory(root: model.manager.root, id: id)); try store.update { $0.decoyVaultID = nil } } catch { failure = .init(error) } }
@@ -163,14 +163,14 @@ struct EraseView: View {
             }
             Section {
                 Picker("Erase after wrong PINs", selection: after) { Text("Never").tag(0); ForEach([10, 15, 20], id: \.self) { Text("\($0) in a row").tag($0) } }.accessibilityIdentifier("erase-after")
-            } footer: { Text("Only PINs typed on the lock screen’s keypad count, and your main PIN resets the count. Waits grow after the fifth wrong PIN, so reaching this takes hours. While a wait is showing, no PIN works, the erase PIN included.") }
+            } footer: { Text("Only PINs typed on the lock screen’s keypad count, and your main PIN resets the count. Waits grow after the fifth wrong PIN, so reaching this takes hours. While a wait is showing, no PIN works, the erase PIN included." + (model.manager.needsFace ? " While PIN and \(Biometrics.name) are needed together, a PIN typed without \(Biometrics.name) counts as wrong." : "")) }
             Section("Good to know") { Text("Erasing can’t be undone, and your recovery key won’t bring anything back. Keep a backup somewhere safe if what’s here matters to you.").font(.subheadline) }
         }.keyboardType(.numberPad).paperBackground().navigationTitle("Emergency erase").failureAlert($failure)
     }
     private func set() {
         busy = true; let m = model.manager, p = pin, c = current; Task { defer { busy = false }; do {
             try await model.confirm(pin: c, for: store.session)
-            guard c != p else { throw VaultError.pinUnavailable }
+            guard c != p else { throw VaultError.pinUnavailable }; try WeakPIN.check(p)
             if store.session.isPrimary { try await Task.detached { try m.createErase(pin: p) }.value }
             do { try store.update { $0.eraseSet = true } } catch { if store.session.isPrimary { try? m.removeErase() }; throw error }
             pin = ""; again = ""; current = ""; Haptic.crease() } catch { failure = .init(error) } } }
@@ -281,10 +281,12 @@ struct NewRecoveryView: View {
     @State private var shut = false
     private func make() { busy = true; let s = store.session, p = pin; Task { defer { busy = false }; do { try await model.confirm(pin: p, for: s); key = RecoveryKey(); store.note(.recoveryShown) } catch { failure = .init(error); pin = "" } } }
     var body: some View {
-        if let key { RecoveryKeyView(key: key) { do { try model.manager.setRecoveryKey(key, for: store.session); let main = store.session.isPrimary; try store.update { $0.recoveryUnconfirmed = nil; if !main { $0.keyMade = key.digest } }; try store.adoptRecovery(key); dismiss() } catch { failure = .init(error) } }.background(Color.paper).toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() } } }.navigationBarBackButtonHidden().failureAlert($failure) } else {
+        if let key { RecoveryKeyView(key: key) { do { try store.replaceRecovery(key, manager: model.manager); let store = store; Task { await store.cancelTrust() }; dismiss() } catch { failure = .init(error) } }.background(Color.paper).toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Cancel") { dismiss() } } }.navigationBarBackButtonHidden().failureAlert($failure) } else {
             PaperForm {
                 Section { SecureField("Your PIN", text: $pin).keyboardType(.numberPad) } footer: { Text("The old key and its sheets keep working until you confirm the new one, then stop. Back up again afterwards: older backups still need the old key.") }
-                Button("Make a new recovery key") { if store.shutPINAlbums.isEmpty { make() } else { shut = true } }.disabled(busy || pin.count < 6)
+                // This vault's own contact. A decoy never has one, so nothing here speaks of another vault.
+                if let t = store.index.trusted { Section { Label("\(t.name) will no longer get in with emergency access. It ends when you confirm the new key, because it holds the old one. Set it up again with the new key afterwards.", systemImage: "person.badge.shield.checkmark").foregroundStyle(Color.coral) } }
+                Button("Make a new recovery key") { if store.index.travel != nil { failure = .init(VaultStore.leftBehind) } else if store.shutPINAlbums.isEmpty { make() } else { shut = true } }.disabled(busy || pin.count < 6)
             }.paperBackground().navigationTitle("Recovery key").failureAlert($failure)
             .alert("Open your PIN albums first?", isPresented: $shut) { Button("Make the key anyway") { make() }; Button("Cancel", role: .cancel) {} } message: { Text("\(store.shutPINAlbums.map(\.name).formatted(.list(type: .and))) \(store.shutPINAlbums.count == 1 ? "has its own PIN and is" : "have their own PINs and are") shut. Until you next enter the PIN there, only the old recovery key can remove it. Open \(store.shutPINAlbums.count == 1 ? "it" : "them") first and the new key takes over straight away.") }
         }
@@ -328,7 +330,7 @@ struct BackupView: View {
         }
     }
     private func backup() { work("Backing up…") { try await BackupService.run(store, envelope: model.manager.header().recovery) { n, t in status = "Backing up \(n) of \(t)" }; return "Backup finished." } }
-    private func slim() { work("Making room…") { var saved = 0; for i in store.live { saved += try await BackupService.slim(i, in: store) }; return saved == 0 ? "Nothing worth shrinking." : "Freed \(saved.formatted(.byteCount(style: .file)))." } }
+    private func slim() { work("Making room…") { let (saved, waiting) = try await BackupService.slimAll(in: store); return (saved > 0 ? "Freed \(saved.formatted(.byteCount(style: .file)))." : waiting > 0 ? "Nothing freed yet." : "Nothing worth shrinking.") + (waiting > 0 ? .inflect(" ^[\(waiting) photo](inflect: true) not in your backup yet. Back up, then try again.") : "") } }
     private func work(_ s: String, _ f: @escaping () async throws -> String) { busy = true; status = s; Task { defer { busy = false }; do { status = try await f(); Haptic.unfold() } catch { status = nil; failure = .init(error) } } }
 }
 
@@ -372,17 +374,22 @@ struct SendView: View {
     @State private var date = Date.now.addingTimeInterval(86_400)
     @State private var busy = false
     @State private var out: URL?
+    /// Something chosen says where it was taken, or might.
+    @State private var placed = false
+    @State private var place = false
     @State private var failure: Failure?
     var body: some View {
         PaperForm {
             if store.index.contacts.isEmpty { Section { Text("Add someone first: ask for their Foldlatch card, then open it on this phone.") } }
             Section("Send to") { ForEach(store.index.contacts) { c in Button { to = c } label: { HStack { VStack(alignment: .leading) { Text(c.name); if !store.isVerified(c) { Text("Safety number not compared").font(.caption).foregroundStyle(Color.inkSoft) } }; Spacer(); if to == c { Image(systemName: "checkmark") } } }.foregroundStyle(Color.ink) } }
             Section { Toggle("Stop working after", isOn: $limit); if limit { DatePicker("Date", selection: $date, in: Date.now...) } } footer: { Text("Foldlatch removes the items after that date and won’t export them. It can’t stop someone photographing their screen.") }
+            if placed { Section { Toggle("Include where it was taken", isOn: $place).accessibilityIdentifier("send-place") } footer: { Text(place ? "They’ll be able to see where it was taken." : "The place is left out of the copy you send. Yours keeps it.") } }
             Button(busy ? "Sealing…" : "Seal and send") { go() }.disabled(to == nil || busy)
         }.paperBackground().navigationTitle("Send privately").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
+        .task { for i in items where !i.isRestricted && !placed { if Task.isCancelled { return }; if i.place != nil { placed = true; break }; if await store.looksPlaced(i) != .no { placed = true } } }
         .sheet(isPresented: .init(get: { out != nil }, set: { if !$0 { out = nil } })) { if let out { ShareSheet(urls: [out]) { try? FileManager.default.removeItem(at: out); dismiss() } } }.failureAlert($failure)
     }
-    private func go() { guard let to else { return }; busy = true; Task { defer { busy = false }; do { out = try await store.share(items, to: to, expiresAt: limit ? date : nil); Haptic.crease() } catch { failure = .init(error) } } }
+    private func go() { guard let to else { return }; busy = true; Task { defer { busy = false }; do { out = try await store.share(items, to: to, expiresAt: limit ? date : nil, place: place); Haptic.crease() } catch { failure = .init(error) } } }
 }
 
 struct SecurityNotes: View {

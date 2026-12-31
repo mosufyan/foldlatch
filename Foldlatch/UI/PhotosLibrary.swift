@@ -48,7 +48,7 @@ struct LibraryView: View {
                 CameraButton(); AddMenu()
             }
         }
-        .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { spans } }
+        .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { VStack(spacing: 8) { if BackupReminder.due(store.index) { BackupReminder(failure: $failure) }; spans } } }
         .navigationDestination(for: UUID.self) { AlbumView(id: $0) }
         .onChange(of: importer.show, initial: true) { _, s in if s == "collections" { span = .collections; importer.show = nil } }
         .navigationDestination(for: Place.self) { p in switch p { case .duplicates: DuplicatesView(); case .map: PhotoMapView(); default: CollectionView(place: p) } }

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Everything about one person: who they are, and every way to take things back.
 struct PersonPage: View {
+    @Environment(VaultStore.self) private var store
     @Environment(ChatCenter.self) private var center
     @Environment(\.dismiss) private var dismiss
     let id: UUID, left: () -> Void
@@ -32,7 +33,7 @@ struct PersonPage: View {
                 case .leave: Button("Take back everything, then end", role: .destructive) { go(true) { try await center.leave(id, everything: true) } }; Button("Only end the chat", role: .destructive) { go(true) { try await center.leave(id, everything: false) } }
                 case .block: Button("Take back everything, then block", role: .destructive) { go(true) { try await center.block(id, everything: true) } }; Button("Only block", role: .destructive) { go(true) { try await center.block(id, everything: false) } }
                 }
-            } message: { a in Text(a == .back ? "This can’t be undone." : "The chat is deleted from this phone. \(t.name) is told that it ended.") }
+            } message: { a in Text(a == .back ? "This can’t be undone." : "The chat is deleted from this phone. \(t.name) is told that it ended." + (store.index.trusted?.talk == id ? " They also stop being your trusted contact, and can’t ask for your recovery key." : "")) }
             .sheet(isPresented: $reporting) { ReportView(id: id) }.failureAlert($failure)
             .sheet(item: $trustSheet) { s in switch s { case .setUp: TrustSetUpView(id: id); case .gift(let g): TrustGiftView(gift: g) } }
         } }.foregroundStyle(Color.ink)
@@ -70,7 +71,7 @@ struct RecordChooser: View {
     @Environment(\.dismiss) private var dismiss
     let pick: (PrivateRecord) -> Void
     var body: some View {
-        let all = store.index.records.filter { $0.archived != true }
+        let all = store.records.filter { $0.archived != true }
         NavigationStack { ScrollView { if all.isEmpty { EmptyFold(title: "No records yet", message: "Add a password, card or note under Records first.").padding(.top, 60) } else { VStack(spacing: 12) { Text("They get their own copy. Passkeys and old passwords stay with you.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center); ForEach(all) { r in Button { pick(r) } label: { RecordRow(record: r) }.buttonStyle(.plain).accessibilityIdentifier("record-\(r.id)") } }.padding(18) } }
             .foregroundStyle(Color.ink).paperBackground().navigationTitle("Share a record").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } } }
     }

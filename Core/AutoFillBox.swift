@@ -101,6 +101,12 @@ enum AutoFillBox {
         guard !t.isEmpty, let c = URLComponents(string: t.contains("://") ? t : "https://" + t), let h = c.host, c.user == nil, h.contains("."), !h.hasPrefix("."), !h.hasSuffix(".") else { return nil }
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
+    /// A site's name as it is safe to show: one with letters from other alphabets is written in its xn-- form,
+    /// because "аpple.com" with a Cyrillic а looks exactly like the real one.
+    static func shown(_ host: String) -> String {
+        guard !host.allSatisfy(\.isASCII) else { return host }
+        return URLComponents(string: "https://" + host)?.encodedHost.flatMap { $0.allSatisfy(\.isASCII) ? $0 : nil } ?? "an address written to look like another"
+    }
     /// Nothing is filled into, or saved from, a page that anyone on the network could have changed.
     static func secureHost(_ s: String) -> String? { s.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("http://") ? nil : host(s) }
     /// Never by "contains" or "ends with": evil-example.com, example.com.evil.org and a sub-site someone else controls must all miss.

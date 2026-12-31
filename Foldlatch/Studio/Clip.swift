@@ -65,12 +65,12 @@ enum ClipSource: Sendable { case photo(@Sendable () -> CGImage?), film(URL) }
 /// Draws any moment of a clip. The same code draws the preview, the video and the GIF.
 final class ClipPainter {
     let clip: Clip, size: CGSize, starts: [Double], total: Double
-    private var base: CIImage, cells: [Int: CGRect] = [:], title: CIImage?
+    private var base: CIImage, cells: [Int: CGRect] = [:], title: CIImage?, band: CIImage?, soft: CIImage?
     private var kept: [Int: CIImage] = [:], focus: [Int: CGPoint] = [:]
     init(_ c: Clip, _ s: CGSize) {
         clip = c; size = s; starts = c.starts; total = c.total; let full = CGRect(origin: .zero, size: s)
         base = CIImage(color: CIColor(color: UIColor(hex: c.sheet?.paper ?? 0x111111))).cropped(to: full)
-        if let sheet = c.sheet { cells = sheet.cells(s); if !sheet.caption.isEmpty { let b = sheet.band(s); base = Self.words(Collage.words(sheet.caption, b, dark: sheet.paperIsLight), s, y: s.height - b / 2, shade: false).composited(over: base) } }
+        if let sheet = c.sheet { cells = sheet.cells(s); if !sheet.caption.isEmpty { let b = sheet.band(s); band = Self.words(Collage.words(sheet.caption, b, dark: sheet.isLight), s, y: s.height - b / 2, shade: false); base = band!.composited(over: base) } }
         else if !c.title.isEmpty { title = Self.words(Collage.words(c.title, min(s.width, s.height) * 0.2, dark: false), s, y: s.height * 0.82, shade: true) }
     }
     private static func words(_ t: NSAttributedString, _ s: CGSize, y: CGFloat, shade: Bool) -> CIImage {
@@ -91,6 +91,10 @@ final class ClipPainter {
     func frame(_ t: Double, image: (Int, Double) -> CIImage?) -> CIImage? {
         let full = CGRect(origin: .zero, size: size); var out = base; let on = active(t)
         if let sheet = clip.sheet {
+            if sheet.soft {
+                if soft == nil { guard let s = backdrop(sheet, on, image) else { return nil }; soft = band?.composited(over: s) ?? s }
+                out = soft ?? out
+            }
             for (k, c) in cells.sorted(by: { $0.key < $1.key }) {
                 let n = sheet.order[k]; guard let which = clip.pieces.firstIndex(where: { $0.item == n }), let i = image(which, on[which].1), i.extent.width > 0 else { return nil }; var f = sheet.frames[n]; if clip.drift, !clip.pieces[which].film { f.zoom = max(1, f.zoom) * (1 + 0.07 * (0.5 - 0.5 * cos(t / max(total, 0.1) * 2 * .pi))) }
                 let r = Collage.place(i.extent.size, in: c, f), box = CGRect(x: c.minX, y: size.height - c.maxY, width: c.width, height: c.height)
@@ -113,6 +117,14 @@ final class ClipPainter {
         }
         if let title { let a = min(ease(t / 0.4), ease((3.2 - t) / 0.6)); if a > 0 { let m = CIFilter.colorMatrix(); m.inputImage = title; m.aVector = CIVector(x: 0, y: 0, z: 0, w: a); out = (m.outputImage ?? title).composited(over: out) } }
         return out.cropped(to: full)
+    }
+    /// The first piece, soft and dimmed, behind the others, as the still collage has it. Drawn once: a video gives its opening picture.
+    private func backdrop(_ sheet: Collage, _ on: [(Int, Double)], _ image: (Int, Double) -> CIImage?) -> CIImage? {
+        guard let n = sheet.order.first, let which = clip.pieces.firstIndex(where: { $0.item == n }), let i = image(which, on[which].1), i.extent.width > 0 else { return nil }
+        let k = min(1, 160 / max(i.extent.width, i.extent.height)), s = i.transformed(by: .init(scaleX: k, y: k)), r = s.extent.integral
+        guard let p = PhotoRenderer.context.createCGImage(s.clampedToExtent().cropped(to: r), from: r, format: .RGBA8, colorSpace: PhotoRenderer.wide), let b = Collage.backdrop(p, size) else { return nil }
+        let full = CGRect(origin: .zero, size: size), big = CIImage(cgImage: b).clampedToExtent().transformed(by: .init(scaleX: size.width / CGFloat(b.width), y: size.height / CGFloat(b.height))).cropped(to: full)
+        guard let done = PhotoRenderer.context.createCGImage(big, from: full, format: .RGBA8, colorSpace: PhotoRenderer.wide) else { return nil }; return CIImage(cgImage: done)
     }
     /// Fills the screen when that loses little. Otherwise the whole picture shows, on a soft copy of itself.
     private func picture(_ k: Int, _ at: Double, _ image: (Int, Double) -> CIImage?) -> CIImage? {

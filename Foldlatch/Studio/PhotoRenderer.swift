@@ -31,8 +31,10 @@ final class PhotoRenderer: @unchecked Sendable {
 
     func picture(_ e: PhotoEdit, _ stage: Stage = .finished, max side: CGFloat? = nil) -> CGImage? {
         var i = render(e, stage); let long = max(i.extent.width, i.extent.height)
-        if let side, long > side { i = i.transformed(by: .init(scaleX: side / long, y: side / long)) }
-        let r = i.extent.integral; return Self.context.createCGImage(i.cropped(to: r), from: r, format: .RGBA8, colorSpace: Self.wide)
+        var r = i.extent.integral
+        // Weighs every pixel when making it smaller. Plain scaling skips some, which leaves small print and fine patterns jagged on an iPhone.
+        if let side, long > side { let k = side / long; r = i.extent.applying(.init(scaleX: k, y: k)).integral; i = i.clampedToExtent().applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1]) }
+        return Self.context.createCGImage(i.cropped(to: r), from: r, format: .RGBA8, colorSpace: Self.wide)
     }
     /// The finished file. It carries no place, camera, date or any other note.
     func file(_ e: PhotoEdit, quality: Double = 0.93) -> (Data, String)? {
@@ -204,16 +206,17 @@ final class PhotoRenderer: @unchecked Sendable {
     private func ink(_ i: CIImage, _ marks: [Mark]) -> CIImage {
         marks.reduce(i) { i, m in
             let long = max(size.width, size.height), w = m.width * long, p = m.points.map { CGPoint(x: $0.x * size.width, y: $0.y * size.height) }; guard let first = p.first else { return i }
-            var words: NSAttributedString?, area = p.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -w * 5, dy: -w * 5)
+            var words: NSAttributedString?, area = p.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -w * 5, dy: -w * 5), upright = CGAffineTransform.identity
             if case .text(let t) = m.kind {
                 let s = NSShadow(); s.shadowColor = UIColor.black.withAlphaComponent(0.45); s.shadowBlurRadius = w * 0.5; let para = NSMutableParagraphStyle(); para.alignment = .center
                 let a = NSAttributedString(string: t, attributes: [.font: UIFont.systemFont(ofSize: w * 6, weight: .semibold), .foregroundColor: UIColor(hex: m.colour), .shadow: s, .paragraphStyle: para]), b = a.size(); words = a
-                area = CGRect(x: first.x - b.width / 2, y: first.y - b.height / 2, width: b.width, height: b.height).insetBy(dx: -w, dy: -w)
+                if let g = m.upright, !g.isPlain { upright = g.undone }
+                area = CGRect(x: -b.width / 2, y: -b.height / 2, width: b.width, height: b.height).insetBy(dx: -w, dy: -w).applying(upright).offsetBy(dx: first.x, dy: first.y)
             }
             area = area.integral.intersection(CGRect(origin: .zero, size: size)); guard area.width >= 1, area.height >= 1, !area.isNull else { return i }
             let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = false; f.preferredRange = .standard
             let layer = UIGraphicsImageRenderer(size: area.size, format: f).image { c in
-                let g = c.cgContext; g.translateBy(x: -area.minX, y: -area.minY); if let words { let b = words.size(); words.draw(in: CGRect(x: first.x - b.width / 2, y: first.y - b.height / 2, width: b.width, height: b.height)); return }
+                let g = c.cgContext; g.translateBy(x: -area.minX, y: -area.minY); if let words { let b = words.size(); g.translateBy(x: first.x, y: first.y); g.concatenate(upright); words.draw(in: CGRect(x: -b.width / 2, y: -b.height / 2, width: b.width, height: b.height)); return }
                 g.setLineCap(m.kind == .highlighter ? .butt : .round); g.setLineJoin(.round); g.setStrokeColor(UIColor(hex: m.colour).cgColor); g.setLineWidth(m.kind == .highlighter ? w * 3 : w)
                 if m.kind == .arrow, let last = p.last, last != first {
                     let a = atan2(last.y - first.y, last.x - first.x), h = w * 4; g.move(to: first); g.addLine(to: last)

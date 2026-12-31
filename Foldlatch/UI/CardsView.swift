@@ -56,7 +56,7 @@ struct CardsView: View {
     @Environment(VaultStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var editing: PrivateRecord?
-    private func all(_ k: PrivateRecord.Kind) -> [PrivateRecord] { store.index.records.filter { $0.kind == k && $0.archived != true }.sorted { ($0.favorite == true ? 0 : 1, $0.title.lowercased()) < ($1.favorite == true ? 0 : 1, $1.title.lowercased()) } }
+    private func all(_ k: PrivateRecord.Kind) -> [PrivateRecord] { store.records.filter { $0.kind == k && $0.archived != true }.sorted { ($0.favorite == true ? 0 : 1, $0.title.lowercased()) < ($1.favorite == true ? 0 : 1, $1.title.lowercased()) } }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
@@ -85,7 +85,7 @@ struct CardsView: View {
 struct CardsEntry: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let list = store.index.records.filter { $0.isMoney && $0.archived != true }
+        let list = store.records.filter { $0.isMoney && $0.archived != true }
         NavigationLink(value: RecordsView.Page.cards) { SheetCard { HStack(spacing: 16) {
             ZStack { ForEach(Array((list.isEmpty ? [4, 0] : list.prefix(3).map { $0.tint ?? ($0.kind == .card ? 4 : 3) }).enumerated()), id: \.offset) { n, t in FoldedSheet(fold: 9, radius: 5).fill(Color.tint(t).back).overlay { FoldFlap(fold: 9).fill(Color.tint(t).front) }.frame(width: 44, height: 29).rotationEffect(.degrees(Double(n) * 9 - 9)).offset(y: Double(n) * 3 - 3) } }.frame(width: 54, height: 46).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text("Cards and banking").font(.headline); Text(list.isEmpty ? "Credit, debit and accounts" : .inflect("^[\(list.count) saved](inflect: true)")).font(.subheadline).foregroundStyle(Color.inkSoft) }; Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.inkSoft).accessibilityHidden(true)

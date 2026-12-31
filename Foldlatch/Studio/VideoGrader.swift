@@ -10,7 +10,9 @@ final class VideoGrader: @unchecked Sendable {
     private let lock = NSLock()
     private var change: VideoWork.Change
     private var renderer: PhotoRenderer?
-    private var seen: (time: Double, boxes: [CGRect])?
+    /// Each face hidden lately, where it was and when it was last found.
+    private var seen: [Face] = []
+    struct Face: Equatable { var box: CGRect, time: Double }
     private var label: (key: String, image: CIImage)?, said: (key: String, image: CIImage)?
     /// The saved film starts at the trim and runs at its speed; the preview plays the original's own time.
     private let trimmed: Bool
@@ -22,7 +24,9 @@ final class VideoGrader: @unchecked Sendable {
     /// While cropping, the whole turned picture shows so the frame can be dragged over it.
     private var whole = false
     func showWhole(_ on: Bool) { lock.withLock { whole = on } }
-    func set(_ c: VideoWork.Change) { lock.withLock { if c.faces != change.faces { seen = nil }; change = c } }
+    func set(_ c: VideoWork.Change) { lock.withLock { if c.faces != change.faces { seen = [] }; change = c } }
+    /// Another one for the same moment, which remembers the faces this one is still hiding. For a still of what's on screen.
+    func twin(_ c: VideoWork.Change) -> VideoGrader { let g = VideoGrader(c, faces: finder, trimmed: trimmed); g.seen = lock.withLock { seen }; return g }
 
     /// The finished size: turned, then cut to the chosen shape around the middle. Always even, as video needs.
     static func size(_ shown: CGSize, _ c: VideoWork.Change, whole: Bool = false) -> CGSize {
@@ -38,7 +42,7 @@ final class VideoGrader: @unchecked Sendable {
     func frame(_ source: CIImage, at t: Double) -> CIImage {
         let (c, whole) = lock.withLock { (change, self.whole) }, e = source.extent, size = e.size
         var i = source.transformed(by: .init(translationX: -e.minX, y: -e.minY))
-        if c.faces { i = hide(i, size, at: t) }
+        if c.faces { i = hide(i, size, at: trimmed ? t * min(4, max(0.25, c.speed)) : t) }
         if c.grade != PhotoEdit() { i = grader(size).grade(i, c.grade) }
         let q = (c.turns % 4 + 4) % 4
         if c.mirror || q != 0 {
@@ -74,9 +78,20 @@ final class VideoGrader: @unchecked Sendable {
         let q = VNDetectFaceRectanglesRequest(); try? VNImageRequestHandler(ciImage: small).perform([q])
         return (q.results ?? []).map(\.boundingBox)
     }
+    /// Follows each face by itself. One the phone has just lost stays hidden where it was last seen, whoever else is still in view.
+    /// A face counts as followed only when a new box is close to its old place; anything less certain stays hidden too.
+    static func follow(_ before: [Face], _ now: [CGRect], at t: Double) -> [Face] {
+        var lost = before.filter { abs(t - $0.time) <= hold }
+        let near = now.indices.flatMap { n in lost.indices.map { k in (n, k, hypot(now[n].midX - lost[k].box.midX, now[n].midY - lost[k].box.midY)) } }
+            .filter { n, k, far in far <= 0.6 * max(now[n].width, now[n].height, lost[k].box.width, lost[k].box.height) }.sorted { $0.2 < $1.2 }
+        var taken: Set<Int> = [], found: Set<Int> = []
+        for (n, k, _) in near where !taken.contains(n) && !found.contains(k) { taken.insert(n); found.insert(k) }
+        lost = lost.indices.filter { !found.contains($0) }.map { lost[$0] }
+        return now.map { Face(box: $0, time: t) } + lost
+    }
+    /// `t` is the original film's own time, so slow motion hides a lost face for as many frames as the preview does.
     private func hide(_ i: CIImage, _ size: CGSize, at t: Double) -> CIImage {
-        var boxes = finder(i)
-        lock.withLock { if boxes.isEmpty { if let s = seen, abs(t - s.time) <= Self.hold { boxes = s.boxes } } else { seen = (t, boxes) } }
+        let now = finder(i), boxes = lock.withLock { seen = Self.follow(seen, now, at: t); return seen.map(\.box) }
         guard !boxes.isEmpty else { return i }
         let whole = CGRect(origin: .zero, size: size)
         let areas: [CGRect] = boxes.map { (b: CGRect) -> CGRect in

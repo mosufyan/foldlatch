@@ -74,6 +74,8 @@ enum CredentialTransfer {
         return made.map { r in
             var r = r; r.title = i.title.plain(200); if r.title.isEmpty { r.title = r.website.flatMap(PrivateRecord.host) ?? "" }
             r.favorite = i.favorite ? true : nil; r.tags = tags.isEmpty ? nil : tags; if let m = i.lastModified { r.updatedAt = min(m, .now) }
+            // The other app says when the login was made, not when its password last changed, so any breach since then is shown.
+            if r.mainPassword != nil { r.passwordChanged = min(i.created ?? .distantPast, .now) }; r.dateCard()
             return r
         }
     }
@@ -158,7 +160,7 @@ struct LeavingView: View {
     @State private var busy = false
     @State private var sent = false
     @State private var failure: Failure?
-    private var mine: [PrivateRecord] { store.index.records.filter { $0.vault == nil } }
+    private var mine: [PrivateRecord] { store.records.filter { $0.vault == nil } }
     var body: some View {
         PaperForm {
             Section {

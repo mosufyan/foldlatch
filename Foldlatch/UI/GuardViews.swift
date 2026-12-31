@@ -73,11 +73,11 @@ struct CoverPage: View {
     @State private var b = Browser(guarded: false)
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) { Image(systemName: "lock.fill").font(.caption); Text(b.web.url?.host() ?? url.host() ?? "").font(.subheadline).lineLimit(1) }
+            HStack(spacing: 8) { Image(systemName: "lock.fill").font(.caption); Text(b.committed?.host() ?? url.host() ?? "").font(.subheadline).lineLimit(1) }
                 .foregroundStyle(Color(uiColor: .label)).padding(.horizontal, 18).frame(maxWidth: .infinity, minHeight: 42).background(Color(uiColor: .secondarySystemBackground), in: .capsule).padding(.horizontal, 14).padding(.vertical, 6)
                 .contentShape(.rect).onLongPressGesture(minimumDuration: 1) { model.uncover() }.accessibilityElement(children: .combine).accessibilityIdentifier("cover-address").accessibilityAction(named: "Go back") { model.uncover() }
             Web(web: b.web)
-            HStack { Button("Back", systemImage: "chevron.left") { b.web.goBack() }.disabled(!b.canBack); Spacer(); Button("Forward", systemImage: "chevron.right") { b.web.goForward() }.disabled(!b.canForward); Spacer(); Button("Reload", systemImage: "arrow.clockwise") { b.web.reload() } }.labelStyle(.iconOnly).font(.title3).tint(Color(uiColor: .systemBlue)).padding(.horizontal, 34).padding(.vertical, 12)
-        }.background(Color(uiColor: .systemBackground)).onAppear { b.save = { u, _ in try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }; b.address = url.absoluteString; b.go() }
+            HStack { Button("Back", systemImage: "chevron.left") { b.stepBack() }.disabled(!b.canBack); Spacer(); Button("Forward", systemImage: "chevron.right") { b.stepForward() }.disabled(!b.canForward); Spacer(); Button("Reload", systemImage: "arrow.clockwise") { b.web.reload() } }.labelStyle(.iconOnly).font(.title3).tint(Color(uiColor: .systemBlue)).padding(.horizontal, 34).padding(.vertical, 12)
+        }.background(Color(uiColor: .systemBackground)).onAppear { b.address = url.absoluteString; b.go() }
     }
 }

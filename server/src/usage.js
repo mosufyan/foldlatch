@@ -7,10 +7,10 @@ export class Usage {
   /** store: get/put of one record. */
   constructor(store, now = Date.now) { this.store = store; this.now = now; }
   async read() { const m = month(this.now()); let r = await this.store.get(); if (!r || r.month !== m) r = { month: m, writes: 0, reads: 0, stored: r?.stored ?? 0, warned: [] }; return r; }
-  /** Counts one use. A write is refused once anything is near the free limit. */
-  async use(kind, n = 1) {
+  /** Counts one use. A write is refused once anything is near the free limit. Its bytes count at once, so a busy day can't pass the limit; the daily check then puts in what is really stored. */
+  async use(kind, n = 1, bytes = 0) {
     const r = await this.read(); if (kind === "write" && this.over(r, STOP).length) return false;
-    r[kind === "write" ? "writes" : "reads"] += n; await this.store.put(r); return true;
+    r[kind === "write" ? "writes" : "reads"] += n; r.stored += bytes; await this.store.put(r); return true;
   }
   over(r, share) { return Object.keys(FREE).filter(k => r[k] >= FREE[k] * share); }
   /** Once a day, with what is really stored. Returns what the owner hasn't been told yet: past 80% (`fresh`), and past 95%, where uploads stop (`halted`). */

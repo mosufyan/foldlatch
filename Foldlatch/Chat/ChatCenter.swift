@@ -41,7 +41,8 @@ import Observation
     /// Memory changes only after the disk did, so a chat's keys can never run ahead of what is saved.
     func change(_ id: UUID, _ f: (inout Talk) throws -> Void) throws {
         guard !store.isClosed else { throw VaultError.closed }; guard let i = talks.firstIndex(where: { $0.id == id }) else { throw VaultError.notFound }
-        var t = talks[i]; try f(&t); try files.save(t); talks[i] = t
+        var t = talks[i]; let was = t.stage; try f(&t); try files.save(t); talks[i] = t
+        if was != .ended, t.stage == .ended, store.index.trusted?.talk == id { try? store.update { $0.trusted?.left = true } }
     }
     #if DEBUG
     /// For tests that play the relay's part.
@@ -138,7 +139,7 @@ import Observation
         case .seen(let d): t.readUpTo = max(t.readUpTo ?? .distantPast, min(d, now))
         case .taken(let ids): t.owed.removeAll { ids.contains($0.id) }
         case .missed: break
-        case .bye: t.stage = .ended; t.ratchet = nil; t.recording = false; t.notes.append(.init(mine: false, at: at, content: .event(.ended), sent: true))
+        case .bye: t.trust = nil; t.trustAsk = nil; t.stage = .ended; t.ratchet = nil; t.recording = false; t.notes.append(.init(mine: false, at: at, content: .event(.ended), sent: true))
         }
         return drop
     }
@@ -238,8 +239,10 @@ import Observation
     /// The chat is gone from here at once. What others still have to hear is kept, sealed, and sent as soon as it can be.
     func leave(_ id: UUID, everything: Bool) async throws {
         guard talk(id) != nil else { return }; var dropped: [UUID?] = []
+        // Whoever I end a chat with can't go on waiting for my recovery key. Written down first, whatever the network does.
+        let trusted = store.index.trusted.flatMap { $0.talk == id ? $0 : nil }; if trusted != nil { store.dropTrust(); Task { await store.endTrusts() } }
         try change(id) { t in
-            let before = t.outbox.count; if t.stage == .open || t.stage == .asking { if everything { try? t.queue(.takeBack([], upTo: t.said), limit: .max) }; try? t.queue(.bye, limit: .max) }
+            let before = t.outbox.count; if t.stage == .open || t.stage == .asking { if everything { try? t.queue(.takeBack([], upTo: t.said), limit: .max) }; if let trusted { try? t.queue(.untrust(trusted.id), limit: .max) }; try? t.queue(.bye, limit: .max) }
             if everything { _ = t.erase { _ in true }; t.farewell = Array(t.outbox.dropFirst(before)); t.farewellAt = .now }
             dropped = t.notes.map { if case .media(let m) = $0.content { m.local } else { nil } }
             t.notes = []; t.ratchet = nil; t.recent = []; t.owed = []; t.due = .init(); t.stage = .ended; t.leftAt = .now; t.statuses = []; t.profile = .init(); t.words = []
@@ -325,6 +328,17 @@ enum ChatSticker {
 }
 
 extension String {
+    /// Long text cut into messages, at line ends where it can be, so nothing is lost. The limits are the ones the other phone applies.
+    func messages(characters: Int = 4000, lines: Int = 400) -> [String] {
+        var out: [String] = [], part: [Substring] = [], size = 0
+        func close() { let s = part.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines); if !s.isEmpty { out.append(s) }; part = []; size = 0 }
+        for l in split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            var l = l; if size + l.count + 1 > characters || part.count >= lines { close() }
+            while l.count > characters { let cut = l.prefix(characters), at = cut.lastIndex(where: \.isWhitespace).flatMap { cut.distance(from: cut.startIndex, to: $0) > characters / 2 ? $0 : nil } ?? cut.endIndex; part = [l[..<at]]; close(); l = l[at...] }
+            part.append(l); size += l.count + 1
+        }
+        close(); return out
+    }
     /// Like `plain`, but keeps line breaks.
     func lines(_ limit: Int) -> String { String(split(separator: "\n", omittingEmptySubsequences: false).prefix(400).map { String($0).plain(limit) }.joined(separator: "\n").prefix(limit)).trimmingCharacters(in: .whitespacesAndNewlines) }
 }

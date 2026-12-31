@@ -127,7 +127,7 @@ final class StudioTests: XCTestCase {
         let d = try XCTUnwrap(PDFWork.build([p], [halfPage()], .keep)), out = try XCTUnwrap(PDFWork.decorate(d, [p], .init())), page = try XCTUnwrap(PDFDocument(data: out)?.page(at: 0))
         XCTAssertEqual(page.bounds(for: .mediaBox).size.width, 300, accuracy: 1); XCTAssertEqual(page.bounds(for: .mediaBox).size.height, 800, accuracy: 1)
         let i = try XCTUnwrap(PDFWork.image(page, side: 400)); near(at(i, 0.8, 0.5), [255, 0, 0], 40); near(at(i, 0.2, 0.9), [255, 0, 0], 40)
-        XCTAssertTrue(page.string?.contains("9026") == true, "words that could be selected still can")
+        XCTAssertFalse(page.string?.contains("9026") == true, "a cropped page is a picture, so nothing cut off is left in the file")
         // Turned a quarter clockwise, the red half is on top. Keeping the top half keeps red.
         var t = PDFWork.Page(file: 0, page: 0, turns: 1); t.crop = CGRect(x: 0, y: 0, width: 1, height: 0.5)
         let td = try XCTUnwrap(PDFWork.build([t], [halfPage()], .keep)), tp = try XCTUnwrap(PDFDocument(data: try XCTUnwrap(PDFWork.decorate(td, [t], .init())))?.page(at: 0)), ti = try XCTUnwrap(PDFWork.image(tp, side: 400))

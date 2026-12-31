@@ -27,7 +27,7 @@ struct CheckUpView: View {
     @Environment(AppModel.self) private var model
     var body: some View {
         @Bindable var prefs = model.prefs
-        let items = CheckUp.items(store.index, passcode: LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil), breakIn: prefs.breakIn, faceDown: prefs.faceDown, problems: SecretCheck.run(store.index.records, leaked: store.leaked).count)
+        let items = CheckUp.items(store.index, passcode: LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil), breakIn: prefs.breakIn, faceDown: prefs.faceDown, problems: SecretCheck.run(store.records, leaked: store.leaked, breached: store.breachedNow).count)
         let score = CheckUp.score(items), todo = items.filter { !$0.ok }
         PaperList {
             Section {

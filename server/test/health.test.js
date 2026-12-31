@@ -7,7 +7,7 @@ const ask = (e, method = "GET") => worker.fetch(new Request("https://x.test/heal
 
 test("health says ok, or only that something isn't, and remembers it for a minute", async t => {
   let at = Date.now(); t.mock.method(Date, "now", () => at); t.mock.method(console, "error", () => {}); const later = () => { at += 61e3; };
-  const e = env(); let r = await ask(e); assert.equal(r.status, 200); assert.equal(await r.text(), "foldlatch ok"); assert.equal(r.headers.get("cache-control"), "no-store"); assert.equal(r.headers.get("content-security-policy"), HEADERS["Content-Security-Policy"]);
+  const e = env(); let r = await ask(e); assert.equal(r.status, 200); assert.equal(await r.text(), "foldlatch ok"); assert.equal(r.headers.get("cache-control"), "no-store, no-transform"); assert.equal(r.headers.get("content-security-policy"), HEADERS["Content-Security-Policy"]);
   for (let n = 0; n < 50; n++) await ask(e); assert.deepEqual(e.asked, { meter: 1, files: 1 }, "asking often costs nothing");
   r = await ask(e, "HEAD"); assert.equal(r.status, 200); assert.equal(await r.text(), "");
   const broken = { files: { SEALED: { head: async () => { throw new Error("bucket foldlatch-sealed"); } } }, storage: { METERS: { idFromName: n => n, get: () => ({ ready: async () => { throw new Error("down"); } }) } }, secret: { SECRET: "short" }, mail: { MAIL_KEY: undefined } };

@@ -95,3 +95,29 @@ test("the owner sees counts of codes asked, strangers and full loads, and nothin
   v = await st(); assert.deepEqual([v.asked, v.strangers, v.loaded, v.opened.length], [1, 1, 1, 1]);
   assert.equal(JSON.stringify(v).includes("mallory"), false); assert.equal(JSON.stringify(v).includes("ana@"), false);
 });
+
+const ask = async (s, email) => { const n = x.mails.length; assert.equal((await api(s.i, "/code", "POST", { access: s.k.access, email })).status, 200); return x.mails.length > n ? x.mails.at(-1).code : null; };
+const two = ["ana@example.com", "ben@example.com"], tokenOf = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+test("two people can use one link at the same time without ending each other's code or visit", async () => {
+  const s = await make({ set: { emails: two } }), a = await ask(s, two[0]), b = await ask(s, two[1]);
+  assert.equal((await open(s, a, two[1])).status, 403, "a code belongs to one person"); const A = await open(s, a, two[0]); assert.equal(A.status, 200);
+  assert.equal((await api(s.i, "/parts/0", "GET", null, A.session)).status, 200); const B = await open(s, b, two[1]); assert.equal(B.status, 200);
+  for (const o of [A, B]) for (let n = 0; n < o.parts; n++) assert.equal((await api(s.i, `/parts/${n}`, "GET", null, o.session)).status, 200);
+});
+test("opens only once means once for each person, and everything goes after the last", async () => {
+  const s = await make({ set: { emails: two, once: true } }), A = await open(s, await ask(s, two[0]), two[0]); assert.equal(A.status, 200);
+  const sent = x.mails.length; assert.equal(await ask(s, two[0]), null, "no second code"); assert.equal(x.mails.length, sent); assert.equal((await open(s, "12345678", two[0])).status, 403);
+  assert.equal((await api(s.i, "", "GET", null, s.owner)).used, false); clock += LIMITS.session + 1; assert.equal((await api(s.i, "/parts/0", "GET", null, A.session)).status, 403);
+  const B = await open(s, await ask(s, two[1]), two[1]); assert.equal(B.status, 200, "the second person still has theirs"); assert.equal((await api(s.i, "", "GET", null, s.owner)).used, true);
+  assert.equal((await api(s.i, "/code", "POST", { access: s.k.access, email: two[1] })).status, 404); clock += LIMITS.session + 1; assert.equal((await api(s.i, "/parts/0", "GET", null, B.session)).status, 404); assert.ok(![...x.files.keys()].some(k => k.startsWith(s.i)), "erased");
+});
+test("a lost answer doesn't use up a link that opens once, and nobody else can use that", async () => {
+  const s = await make({ set: { once: true } }), c = await code(s), session = tokenOf(), go = (session, email = "ana@example.com") => api(s.i, "/open", "POST", { access: s.k.access, email, code: c, session });
+  assert.equal((await go("short")).status, 400); const first = await go(session); assert.equal(first.status, 200); assert.equal(first.session, session);
+  const again = await go(session); assert.equal(again.status, 200); assert.equal((await api(s.i, "", "GET", null, s.owner)).opened.length, 1, "counted once");
+  assert.equal((await go(tokenOf())).status, 404); assert.equal((await go(session, "eve@example.com")).status, 404); clock += LIMITS.session + 1; assert.equal((await go(session)).status, 404);
+});
+test("a link made before this version still opens", async () => {
+  const s = await make(), r = x.share(s.i), old = await r.store.get(); for (const k of ["codes", "sessions", "done"]) delete old[k]; old.code = null; old.session = null; await r.store.put(old);
+  const o = await open(s, await code(s)); assert.equal(o.status, 200); assert.equal((await api(s.i, "/parts/0", "GET", null, o.session)).status, 200);
+});

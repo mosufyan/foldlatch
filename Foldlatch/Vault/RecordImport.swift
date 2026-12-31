@@ -4,7 +4,14 @@ import Foundation
 /// Reads files exported by other password apps. Everything happens on the phone.
 enum RecordImport {
     static let maxBytes = 64 << 20, maxTable = 8 << 20, maxRecords = 20_000
-    static func read(_ data: Data) throws -> [PrivateRecord] {
+    static func read(_ data: Data) throws -> [PrivateRecord] { try open(data).map(finished) }
+    /// A file rarely says when a password was last changed. Then it counts as old, so a breach is shown rather than missed.
+    private static func finished(_ r: PrivateRecord) -> PrivateRecord {
+        var r = r; r.dateCard()
+        r.passwordChanged = r.mainPassword == nil ? nil : min(r.passwordChanged ?? r.history?.map(\.date).max() ?? .distantPast, .now)
+        return r
+    }
+    private static func open(_ data: Data) throws -> [PrivateRecord] {
         guard data.count <= maxBytes else { throw VaultError.unsupported }
         if data.starts(with: [0x50, 0x4b]) { return try onePassword(Zip.file("export.data", in: data)) }
         if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { return try bitwarden(o) }
@@ -29,21 +36,59 @@ enum RecordImport {
         row.append(cell); if row != [""] { rows.append(row) }
         return rows
     }
+    /// Columns that describe the export itself, not anything a person keeps.
+    private static let housekeeping: Set<String> = ["type", "reprompt", "guid", "formactionorigin", "timecreated", "timelastused", "timepasswordchanged", "createtime", "modifytime", "autofillurls"]
+    /// People delete the file afterwards, so a column this doesn't know is kept as a hidden detail, never dropped.
     static func table(_ rows: [[String]]) throws -> [PrivateRecord] {
-        guard let head = rows.first?.map({ $0.lowercased().trimmingCharacters(in: .whitespaces) }) else { throw VaultError.unsupported }
-        func col(_ names: String...) -> Int? { names.lazy.compactMap { head.firstIndex(of: $0) }.first }
-        let title = col("title", "name"), url = col("url", "login_uri", "website"), user = col("username", "login_username"), pass = col("password", "login_password"), code = col("otpauth", "login_totp", "totp")
-        let notes = col("notes", "note", "extra"), tags = col("tags", "folder", "collections", "grouping"), fav = col("favorite", "fav"), arch = col("archived"), type = col("type")
+        guard let names = rows.first?.map({ $0.trimmingCharacters(in: .whitespaces) }) else { throw VaultError.unsupported }
+        let head = names.map { $0.lowercased() }; var known = Set(head.indices.filter { housekeeping.contains(head[$0]) })
+        func col(_ names: String...) -> Int? { let i = names.lazy.compactMap { head.firstIndex(of: $0) }.first; if let i { known.insert(i) }; return i }
+        let title = col("title", "name"), url = col("url", "login_uri", "website"), more = col("additional_urls"), user = col("username", "login_username"), email = col("email"), pass = col("password", "login_password"), code = col("otpauth", "login_totp", "totp", "otpurl", "otpsecret")
+        let notes = col("notes", "note", "extra"), tags = col("tags", "folder", "collections", "grouping", "category", "vault"), fav = col("favorite", "fav"), arch = col("archived"), fields = col("fields"), changed = head.firstIndex(of: "timepasswordchanged")
+        let card = col("cardnumber"), holder = col("cardholdername"), cvc = col("cvc"), pin = col("pin"), ends = col("expirydate")
         guard pass != nil, title != nil || url != nil else { throw VaultError.unsupported }
         return rows.dropFirst().compactMap { r in
             func v(_ i: Int?) -> String { i.flatMap { $0 < r.count ? r[$0] : nil } ?? "" }
             func yes(_ i: Int?) -> Bool { ["1", "true", "yes"].contains(v(i).lowercased()) }
-            if v(type).lowercased() == "note" { var n = PrivateRecord.blank(.note); n.title = v(title); n.set("Note", v(notes)); return n }
-            var l = login(v(title), [v(url)], v(user), v(pass), v(code), v(notes)); l.favorite = yes(fav) ? true : nil; l.archived = yes(arch) ? true : nil
+            // LastPass gives every secure note this address.
+            let sites = v(url).lowercased().hasSuffix("://sn") ? [] : addresses(v(url)) + addresses(v(more)), who = v(user).isEmpty ? v(email) : v(user)
+            var l: PrivateRecord, extra: [(String, String)] = []
+            if !v(card).isEmpty {
+                l = .blank(.card); l.title = v(title); l.set("Name on card", v(holder)); l.set("Number", v(card)); l.set("Security code", v(cvc)); l.set("PIN", v(pin)); l.set("Expires", v(ends)); l.set("Notes", v(notes))
+                extra = [("Website", sites.joined(separator: ", ")), ("Username", who), ("Password", v(pass)), ("One-time code", v(code))]
+            } else {
+                if sites.isEmpty, who.isEmpty, v(pass).isEmpty, v(code).isEmpty { l = .blank(.note); l.title = v(title); l.set("Note", v(notes)) } else { l = login(v(title), sites, who, v(pass), v(code), v(notes)) }
+                extra = [("Name on card", v(holder)), ("Security code", v(cvc)), ("PIN", v(pin)), ("Expires", v(ends))]
+            }
+            if v(email) != who { extra.append(("Email", v(email))) }
+            for i in r.indices where !known.contains(i) { extra.append((i < names.count && !names[i].isEmpty ? words(names[i].replacingOccurrences(of: "_", with: " ")) : "Detail", r[i])) }
+            l.fields += (details(v(fields)) + extra).filter { !$0.1.isEmpty }.map { .init(label: $0.0, value: $0.1, secret: true) }
+            l.favorite = yes(fav) ? true : nil; l.archived = yes(arch) ? true : nil
+            if let ms = Double(v(changed)), ms > 0 { l.passwordChanged = Date(timeIntervalSince1970: ms / 1000) }
             let t = v(tags).split(whereSeparator: { ",;".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }; l.tags = t.isEmpty ? nil : t
-            return l.title.isEmpty && l.value("Password").isEmpty && l.value("Username").isEmpty ? nil : l
+            return l.title.isEmpty && l.fields.allSatisfy(\.value.isEmpty) ? nil : l
         }
     }
+    /// One cell can hold several addresses: a list in brackets, or with commas between. A comma inside an address stays.
+    private static func addresses(_ s: String) -> [String] {
+        if s.hasPrefix("["), let a = try? JSONSerialization.jsonObject(with: Data(s.utf8)) as? [String] { return a.filter { !$0.isEmpty } }
+        var out: [String] = []
+        for p in s.split(separator: ",") { let t = p.trimmingCharacters(in: .whitespaces)
+            if out.isEmpty || t.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) != nil || (!out.last!.contains("/") && AutoFillBox.host(t) != nil) { out.append(t) } else { out[out.count - 1] += "," + p }
+        }
+        return out.filter { !$0.isEmpty }
+    }
+    /// Bitwarden's own details, one to a line as "name: value". A line without a name belongs to the value above it.
+    private static func details(_ s: String) -> [(String, String)] {
+        var out: [(String, String)] = []
+        for l in s.components(separatedBy: "\n") where !l.isEmpty {
+            if let c = l.range(of: ": ", options: .backwards) { out.append((l[..<c.lowerBound].isEmpty ? "Detail" : String(l[..<c.lowerBound]), String(l[c.upperBound...]))) }
+            else if out.isEmpty { out.append(("Detail", l)) } else { out[out.count - 1].1 += "\n" + l }
+        }
+        return out
+    }
+    /// "2024-01-01T00:00:00.000Z", with or without the thousandths.
+    private static func moment(_ s: String) -> Date? { try? Date(s.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression), strategy: .iso8601) }
     private static func login(_ title: String, _ urls: [String], _ user: String, _ pass: String, _ code: String, _ notes: String) -> PrivateRecord {
         var r = PrivateRecord.blank(.login); let u = urls.filter { !$0.isEmpty }
         r.title = title.isEmpty ? u.first.flatMap(PrivateRecord.host) ?? "" : title
@@ -72,7 +117,9 @@ enum RecordImport {
             }
             r.title = r.title.isEmpty ? name : r.title; if r.kind != .login, r.kind != .note { r.set("Notes", notes) }
             for f in (i["fields"] as? [[String: Any]]) ?? [] where !s(f, "value").isEmpty { r.fields.append(.init(label: s(f, "name"), value: s(f, "value"), secret: f["type"] as? Int == 1)) }
-            r.history = ((i["passwordHistory"] as? [[String: Any]]) ?? []).compactMap { h in let p = s(h, "password"); return p.isEmpty ? nil : .init(label: "Password", value: p, date: (try? Date(s(h, "lastUsedDate"), strategy: .iso8601)) ?? .now) }.nonEmpty
+            r.history = ((i["passwordHistory"] as? [[String: Any]]) ?? []).compactMap { h in let p = s(h, "password"); return p.isEmpty ? nil : .init(label: "Password", value: p, date: moment(s(h, "lastUsedDate")) ?? .now) }.nonEmpty
+            // A password that was never changed is as old as the login.
+            r.passwordChanged = moment(s(i["login"] as? [String: Any], "passwordRevisionDate")) ?? r.history?.map(\.date).max() ?? moment(s(i, "creationDate"))
             r.favorite = i["favorite"] as? Bool == true ? true : nil; r.tags = (i["folderId"] as? String).flatMap { folders[$0] }.map { [$0] }
             return r
         }
@@ -81,6 +128,8 @@ enum RecordImport {
 
     // MARK: 1Password (.1pux)
 
+    /// 1Password's names for what is on a card, and ours, which filling in and the drawn card look for.
+    private static let cardWords = ["cardholder": "Name on card", "cardholder name": "Name on card", "ccnum": "Number", "number": "Number", "cvv": "Security code", "verification number": "Security code", "expiry": "Expires", "expiry date": "Expires", "pin": "PIN"]
     static func onePassword(_ data: Data) throws -> [PrivateRecord] {
         guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let accounts = o["accounts"] as? [[String: Any]] else { throw VaultError.unsupported }
         let kinds: [String: PrivateRecord.Kind] = ["001": .login, "005": .login, "002": .card, "003": .note, "004": .identity, "100": .license, "101": .bank, "102": .database, "103": .identity, "104": .identity, "105": .membership, "106": .identity, "107": .membership, "108": .identity, "109": .wifi, "110": .server, "111": .login, "112": .apiKey, "114": .sshKey]
@@ -103,10 +152,12 @@ enum RecordImport {
                 default: raw as? String ?? (raw as? NSNumber)?.stringValue ?? "" }
                 guard !value.isEmpty else { continue }
                 if type == "totp", kind == .login { r.set("One-time code", value); continue }
-                r.fields.append(.init(label: (f["title"] as? String).flatMap { $0.isEmpty ? nil : $0.capitalizedFirst } ?? "Detail", value: value, secret: ["concealed", "totp", "creditCardNumber", "sshKey"].contains(type), style: type == "totp" ? .code : type == "url" ? .url : type == "sshKey" ? .long : nil))
+                let named = (f["title"] as? String).flatMap { $0.isEmpty ? nil : $0.capitalizedFirst } ?? "Detail"
+                r.fields.append(.init(label: kind == .card ? cardWords[f["id"] as? String ?? ""] ?? cardWords[named.lowercased()] ?? named : named, value: value, secret: ["concealed", "totp", "creditCardNumber", "sshKey"].contains(type), style: type == "totp" ? .code : type == "url" ? .url : type == "sshKey" ? .long : nil))
             } }
             if let n = d["notesPlain"] as? String, !n.isEmpty { if r.kind == .login { r.set("Notes", n) } else { r.fields.append(.init(label: r.kind == .note ? "Note" : "Notes", value: n, style: .long)) } }
             r.history = ((d["passwordHistory"] as? [[String: Any]]) ?? []).compactMap { h in (h["value"] as? String).map { .init(label: "Password", value: $0, date: Date(timeIntervalSince1970: h["time"] as? Double ?? 0)) } }.nonEmpty
+            r.passwordChanged = r.history?.map(\.date).max() ?? (i["createdAt"] as? Double).map { Date(timeIntervalSince1970: $0) }
             r.tags = (over["tags"] as? [String])?.nonEmpty; r.favorite = (i["favIndex"] as? Int ?? 0) > 0 ? true : nil; r.archived = i["state"] as? String == "archived" ? true : nil
             return r
         }

@@ -284,7 +284,7 @@ struct AlbumView: View {
                 }
             }.disabled(removing).paperBackground().navigationTitle(a.name).navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $editing) { AlbumEditor(album: a) }.fullScreenCover(isPresented: $show) { SlideshowView(items: items) }
-            .alert("Album PIN", isPresented: $pinning) { SecureField("6 to 12 digits", text: $pin).keyboardType(.numberPad); Button("Set") { let p = pin; pin = ""; guard (6...12).contains(p.count), p.allSatisfy(\.isNumber) else { failure = .init("Use 6 to 12 digits."); return }; Task { do { try await store.lockAlbum(id, pin: p); Haptic.crease() } catch VaultError.needsRecoveryKey { proving = .pin } catch { failure = .init(error) } } }; Button("Cancel", role: .cancel) { pin = "" } } message: { Text("Use 6 to 12 digits, different from your vault PIN. This album’s photos and files are locked with this PIN, even while your vault is open. If you forget it, only your recovery key can undo it.") }
+            .alert("Album PIN", isPresented: $pinning) { SecureField("6 to 12 digits", text: $pin).keyboardType(.numberPad); Button("Set") { let p = pin; pin = ""; guard (6...12).contains(p.count), p.allSatisfy(\.isNumber) else { failure = .init("Use 6 to 12 digits."); return }; guard !WeakPIN.isWeak(p) else { failure = .init(WeakPIN.refusal); return }; Task { do { try await store.lockAlbum(id, pin: p); Haptic.crease() } catch VaultError.needsRecoveryKey { proving = .pin } catch { failure = .init(error) } } }; Button("Cancel", role: .cancel) { pin = "" } } message: { Text("Use 6 to 12 digits, different from your vault PIN. This album’s photos and files are locked with this PIN, even while your vault is open. If you forget it, only your recovery key can undo it.") }
             .sheet(item: $proving, onDismiss: { guard let p = proved else { return }; proved = nil; if p == .pin { pinning = true } else { finishUpgrade() } }) { why in RecoveryKeySheet(title: "Recovery key first", explanation: Self.prove, button: "Continue", made: { proved = why }) { r in try store.setUpTravel(r, manager: model.manager); proved = why; Haptic.unfold() } }
             .alert("One more step", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
             .confirmationDialog("Delete this album?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete album", role: .destructive) { remove() } } message: { Text("What’s inside goes to the trash for 30 days.") }
@@ -339,7 +339,7 @@ struct AlbumGate: View {
     private func go() {
         busy = true; let p = pin
         // The pause makes guessing by hand slow even though the vault is already open.
-        Task { defer { busy = false; pin = "" }; do { try await store.openAlbum(album.id, pin: p); Haptic.unfold() } catch { said = (error as? VaultError) == .wrongPIN ? "That PIN didn’t match." : error.localizedDescription; wrong = true; Haptic.refuse(); try? await Task.sleep(for: .seconds(1.5)) } }
+        Task { defer { busy = false; pin = "" }; do { try await store.openAlbum(album.id, pin: p); Haptic.unfold() } catch { said = (error as? VaultError) == .wrongPIN ? "That PIN didn’t match." : error.localizedDescription; wrong = true; Haptic.refuse(); AccessibilityNotification.Announcement(said).post(); try? await Task.sleep(for: .seconds(1.5)) } }
     }
 }
 
@@ -373,11 +373,16 @@ struct DuplicatesView: View {
             if let groups {
                 if groups.isEmpty { EmptyFold(title: "No duplicates", message: "Every photo here is one of a kind.").padding(.top, 60) }
                 LazyVStack(spacing: 16) { ForEach(groups, id: \.first!.id) { g in SheetCard { VStack(alignment: .leading, spacing: 12) {
-                    ScrollView(.horizontal) { HStack { ForEach(g) { i in VStack { Thumb(item: i).frame(width: 110, height: 110).clipShape(.rect(cornerRadius: 10)); Text(i.id == best(g).id ? "Keep" : i.byteCount.formatted(.byteCount(style: .file))).font(.caption.weight(.medium)) } } } }
+                    ScrollView(.horizontal) { HStack { ForEach(g) { i in VStack { Thumb(item: i).frame(width: 110, height: 110).clipShape(.rect(cornerRadius: 10)); Text(i.id == best(g).id ? "Keep" : i.byteCount.formatted(.byteCount(style: .file))).font(.caption.weight(.medium)) }.accessibilityElement(children: .ignore).accessibilityAddTraits(.isImage).accessibilityLabel(label(i, in: g)) } } }
                     Button(String.inflect("Trash ^[\(g.count - 1) extra copy](inflect: true)")) { do { try store.moveToTrash(Set(g.map(\.id)).subtracting([best(g).id])); withAnimation { self.groups?.removeAll { $0 == g } }; Haptic.crease() } catch { failure = .init(error) } }.frame(minHeight: 44)
                 } } } }.padding()
             } else { ProgressView().padding(80) }
-        }.paperBackground().navigationTitle("Duplicates").task { groups = store.duplicates() }.failureAlert($failure)
+        }.paperBackground().navigationTitle("Duplicates").task { let all = store.visible, found = await Task.detached(priority: .userInitiated) { VaultStore.duplicates(in: all) }.value; if !Task.isCancelled { groups = found } }.failureAlert($failure)
+    }
+    /// What a listener needs to tell the copies apart: what it shows, when, how large, and which one stays.
+    private func label(_ i: VaultItem, in g: [VaultItem]) -> String {
+        let what = i.labels.isEmpty ? i.filename : i.labels.prefix(3).joined(separator: ", ")
+        return [i.id == best(g).id ? "Keep" : "Extra copy", what, i.createdAt.formatted(date: .abbreviated, time: .shortened), i.byteCount.formatted(.byteCount(style: .file))].joined(separator: ", ")
     }
     private func best(_ g: [VaultItem]) -> VaultItem { g.max { ($0.originalBlobID != nil ? 1 : 0, $0.favorite ? 1 : 0, $0.byteCount) < ($1.originalBlobID != nil ? 1 : 0, $1.favorite ? 1 : 0, $1.byteCount) }! }
 }
@@ -392,7 +397,7 @@ struct SearchView: View {
             if query.isEmpty { EmptyFold(title: "Search inside your vault", message: "Try “beach”, “receipt”, a month, or words that appear in a photo. It all happens on this device.").padding(.top, 60) }
             else if results.isEmpty, records.isEmpty { ContentUnavailableView.search(text: query).padding(.top, 60) } else { LazyVStack(spacing: 14) { ForEach(records) { r in NavigationLink { RecordView(id: r.id) } label: { RecordRow(record: r) }.buttonStyle(.plain) } }.padding(.horizontal).foregroundStyle(Color.ink); ItemGrid(items: results, selecting: false, selection: .constant([])) }
         }.paperBackground().navigationTitle("Search").searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Things, words, places, months")
-        .task(id: query) { try? await Task.sleep(for: .milliseconds(180)); if !Task.isCancelled { results = store.search(query); let w = query.lowercased().split(separator: " "); records = w.isEmpty ? [] : store.index.records.filter { $0.archived != true && $0.matches(w) } } }
+        .task(id: query) { try? await Task.sleep(for: .milliseconds(180)); if !Task.isCancelled { results = store.search(query); let w = query.lowercased().split(separator: " "); records = w.isEmpty ? [] : store.records.filter { $0.archived != true && $0.matches(w) } } }
     }
 }
 

@@ -2,14 +2,19 @@ import SwiftUI
 
 struct LockScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scene
     @State private var showPad = false
     var body: some View {
-        switch showPad ? .none : model.prefs.cover {
-        case .calculator: CalculatorCover { showPad = true }
-        case .notes: NotesCover { showPad = true }
-        case .stopwatch: StopwatchCover { showPad = true }
-        case .none: LockView()
+        Group {
+            switch showPad ? .none : model.prefs.cover {
+            case .calculator: CalculatorCover { showPad = true }
+            case .notes: NotesCover { showPad = true }
+            case .stopwatch: StopwatchCover { showPad = true }
+            case .none: LockView()
+            }
         }
+        // The cover is back the next time anyone looks. Not while a recovery key is being typed, which may mean a trip to another app for it.
+        .onChange(of: scene) { _, p in if p == .background, model.keysShown == 0 { showPad = false } }
     }
 }
 
@@ -50,8 +55,10 @@ struct LockView: View {
     }
     private func go() {
         let p = pin; guard model.lockedFor <= 0 else { pin = ""; shake += 1; Haptic.refuse(); return }
-        Task { do { try await model.unlock(pin: p) } catch { pin = ""; shake += 1; Haptic.refuse(); message = error.localizedDescription; AccessibilityNotification.Announcement(message!).post() } }
+        Task { do { try await model.unlock(pin: p) } catch { pin = ""; shake += 1; Haptic.refuse(); message = said(error); AccessibilityNotification.Announcement(message!).post() } }
     }
+    /// With both needed, the words are the same whichever was wrong, so they say nothing about a guessed PIN.
+    private func said(_ e: Error) -> String { e as? VaultError == .wrongPIN && model.manager.needsFace ? "Your PIN or \(Biometrics.name) didn’t match. If you changed the one enrolled on this device, use Forgot PIN." : e.localizedDescription }
     private func face() { Task { do { try await model.unlockWithBiometrics() } catch { message = "Enter your PIN" } } }
 }
 

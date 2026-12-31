@@ -12,6 +12,10 @@
 - [ ] An independent cryptography review and penetration test before advertising the security strongly.
 - [ ] AutoFill needs the paid account: add the AutoFill Credential Provider capability and the app group `group.com.foldlatch.app` to the app and the extension.
 - [ ] Ask a domestic-abuse technology specialist to review the decoy, break-in log, quick cover, access check and threat help. Some features can help an abuser or alert one.
+- [ ] Age rating. Answer Apple's questions truthfully: the private browser is unrestricted web access, which [gives 16+](https://developer.apple.com/help/app-store-connect/reference/age-ratings), and chat has to be declared. Answer the questions about shared location and dating too.
+- [ ] Age-check laws (Texas since June 2026, California from January 2027, [Apple's page](https://developer.apple.com/support/age-assurance)). Ask the lawyer whether Foldlatch has to use Apple's age range request.
+- [ ] Chat safety, [guideline 1.2](https://developer.apple.com/app-store/review/guidelines/). Blocking, reporting and rules are built. Apple also expects a published contact and, since October 2026, active steps against intimate pictures shared without consent. Decide on Apple's Sensitive Content Analysis, which needs an entitlement.
+- [ ] Fill in the accessibility labels in App Store Connect from the last largest-text, VoiceOver and contrast check.
 - [ ] EU sales: complete Apple's trader details. The address and phone number become public.
 
 ## App Review notes to paste
@@ -19,6 +23,10 @@ Foldlatch has optional features reviewers should know about. Settings, Privacy c
 separate vault), a disguise (alternate icons and a working calculator shown before the PIN screen; hold the display to reach
 the PIN pad), and a break-in log (off by default; states on the lock screen that failed attempts are photographed). No account
 is needed. Create a vault with any PIN of 6 to 12 digits.
+
+Settings, Privacy also has an erase PIN: typing it deletes everything in the vault, after a warning when it is set up. Private chat is
+one to one, by invitation only, with blocking, reporting and take-back in the person's details. The owner can move some optional tools
+from the free plan to Foldlatch Plus with at least 30 days' notice, never a security feature and never for people who already have them.
 
 **Risk:** Apple requires alternate icons to resemble the main one (2.3.8) and bars undocumented features (2.5.19). The calculator
 cover and disguise icons may be rejected. Both can be removed without affecting anything else.

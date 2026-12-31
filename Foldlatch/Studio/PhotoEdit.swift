@@ -113,6 +113,8 @@ struct Mark: Equatable, Sendable, Identifiable {
     var points: [CGPoint]
     var width = 0.008
     var colour: UInt32 = 0xFF5A4A
+    /// How the photo was turned when words were added. They're drawn against it, so they read the right way up where they were written. Nil for a photo as it was taken.
+    var upright: Geometry? = nil
     /// The box between the first two points.
     var box: CGRect { points.count < 2 ? .zero : CGRect(x: min(points[0].x, points[1].x), y: min(points[0].y, points[1].y), width: abs(points[0].x - points[1].x), height: abs(points[0].y - points[1].y)) }
 }
@@ -129,6 +131,11 @@ struct Geometry: Equatable, Sendable {
     mutating func turn() { turns = (turns + (flip ? 3 : 1)) % 4; crop = CGRect(x: 1 - crop.maxY, y: crop.minX, width: crop.height, height: crop.width); (horizontal, vertical) = (-vertical, horizontal) }
     mutating func mirror() { flip.toggle(); straighten = -straighten; horizontal = -horizontal; crop.origin.x = 1 - crop.maxX }
 
+    /// Undoes the turn, mirror and tilt for something drawn around a point, with y pointing down.
+    var undone: CGAffineTransform {
+        let q: [CGAffineTransform] = [.identity, .init(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0), .init(a: -1, b: 0, c: 0, d: -1, tx: 0, ty: 0), .init(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)]
+        return q[turns % 4].concatenating(.init(scaleX: flip ? -1 : 1, y: 1)).concatenating(.init(rotationAngle: straighten * .pi / 180)).inverted()
+    }
     func canvas(_ s: CGSize) -> CGSize { turns % 2 == 0 ? s : CGSize(width: s.height, height: s.width) }
     /// From a pixel of the original to a pixel of the turned, tilted canvas. Grows the picture just enough that no empty corner shows.
     func matrix(_ s: CGSize) -> simd_double3x3 {

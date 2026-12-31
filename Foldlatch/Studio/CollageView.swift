@@ -19,6 +19,9 @@ import UniformTypeIdentifiers
     var pieces: [Clip.Piece] = []
     var extra = 1.0
     var clip: Clip { Clip(pieces: pieces, sheet: c, extra: extra) }
+    /// The clip as it was first laid out, to know whether leaving would lose anything.
+    @ObservationIgnored private var start: Clip?
+    var changed: Bool { start.map { $0 != clip } ?? false || desk?.sound != nil }
     func isFilm(_ k: Int) -> Bool { items[k].kind == .video }
     init(_ i: [VaultItem], moving: Bool = false) { desk = moving ? ClipDesk(i) : nil; items = i; c = Collage(cut: .photo(0), order: Array(i.indices), frames: i.map { _ in .init() }) }
     func load(_ store: VaultStore) async throws {
@@ -34,7 +37,7 @@ import UniformTypeIdentifiers
             let d = try await store.data(i); guard let r = await MediaTools.work({ MediaTools.downsample(d, max: 1000).map(PhotoRenderer.init) }) else { throw VaultError.unsupported }
             small[k] = r; shown[k] = await MediaTools.work { r.picture(.init()) }
         }
-        fresh(); ready = true; if desk == nil { await tiles() }
+        fresh(); ready = true; start = clip; if desk == nil { await tiles() }
     }
     private func ratio(_ k: Int) -> Double { shown[k].map { Double($0.width) / Double($0.height) } ?? 1 }
     /// New layouts for the photos as they now are.
@@ -76,6 +79,7 @@ struct CollageView: View {
     @State private var tab: Int
     @State private var failure: Failure?
     @State private var saving = false
+    @State private var leaving = false
     @State private var made: VaultItem?
     @State private var editing: Int?
     @State private var draft: ClipDraft?
@@ -88,9 +92,10 @@ struct CollageView: View {
             }
             .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).tint(.studio)
             .navigationTitle(m.swapping ? "Tap the one to swap with" : m.desk != nil ? "Moving collage" : "Collage").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; if let desk = m.desk { ToolbarItem(placement: .topBarTrailing) { Button("Play", systemImage: "play.fill") { play(desk) }.disabled(!m.ready) }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: m.clip.total) { save(desk, gif: $0) }.disabled(!m.ready || desk.progress != nil) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { if m.changed { leaving = true } else { dismiss() } } }; if let desk = m.desk { ToolbarItem(placement: .topBarTrailing) { Button("Play", systemImage: "play.fill") { play(desk) }.disabled(!m.ready) }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: m.clip.total) { save(desk, gif: $0) }.disabled(!m.ready || desk.progress != nil) } }
                 else { ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!m.ready || saving) } } }
             .overlay { if saving || !m.ready { ZStack { Color.black.opacity(0.7).ignoresSafeArea(); VStack(spacing: 14) { ProgressView().controlSize(.large).tint(.white); Text(saving ? "Sealing it in your vault" : "Laying out your sheet").foregroundStyle(.white) } } }; if let desk = m.desk { ClipProgress(desk: desk) } }
+            .confirmationDialog("Leave without saving?", isPresented: $leaving, titleVisibility: .visible) { Button("Discard changes", role: .destructive) { dismiss() }; Button("Keep editing", role: .cancel) {} }
             .fullScreenCover(item: $draft) { ClipPlayer(url: $0.url) }
             .fullScreenCover(item: $editing) { k in EditorView(item: m.items[k], start: m.c.frames[k].edit, use: { m.touchUp(k, $0) }) }
             .navigationDestination(item: $made) { i in CollageDone(item: i, clip: m.desk != nil) { dismiss() } }

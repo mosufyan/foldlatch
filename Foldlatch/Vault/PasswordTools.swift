@@ -21,7 +21,7 @@ enum PasswordStrength: Int, Comparable, Sendable {
     case weak, fair, strong
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
     var name: String { switch self { case .weak: "Weak"; case .fair: "Fair"; case .strong: "Strong" } }
-    private static let common = "password qwerty letmein welcome admin login iloveyou monkey dragon football baseball sunshine princess abc123 master shadow michael superman batman trustno passw0rd secret hello freedom whatever starwars asdf zxcv 1q2w3e changeme default root test summer winter spring autumn".split(separator: " ").map(String.init)
+    private static let common = "password qwerty letmein welcome admin login iloveyou monkey dragon football baseball sunshine princess abc123 master shadow michael superman batman trustno passw0rd secret hello freedom whatever starwars asdf zxcv 1q2w3e changeme default root test summer winter spring autumn christopher jennifer elizabeth alexander charlotte jessica michelle nicholas liverpool manchester barcelona arsenal chelsea chocolate computer internet butterfly samsung pokemon".split(separator: " ").map(String.init)
     /// Estimates how many guesses a password takes, after shrinking the parts attackers try first: common words, runs and repeats.
     static func bits(_ p: String) -> Double {
         var s = p.lowercased().replacingOccurrences(of: "@", with: "a").replacingOccurrences(of: "$", with: "s").replacingOccurrences(of: "0", with: "o").replacingOccurrences(of: "3", with: "e"), extra = 0.0
@@ -33,7 +33,10 @@ enum PasswordStrength: Int, Comparable, Sendable {
         let variety = Double(Set(s).count) / Double(max(1, min(s.count, 12)))
         return useful * log2(max(2, pool)) * min(1, 0.35 + variety) + extra
     }
-    static func of(_ p: String) -> PasswordStrength { let b = bits(p); return b < 45 ? .weak : b < 70 ? .fair : .strong }
+    /// One unbroken run of small letters, perhaps with a capital first and a few digits or signs after it. It may be words or names
+    /// run together, which this estimate can't tell from chance, so it is never called strong.
+    static func maybeWords(_ p: String) -> Bool { p.range(of: "^[A-Z]?[a-z]+[^A-Za-z]{0,6}$", options: .regularExpression) != nil }
+    static func of(_ p: String) -> PasswordStrength { let b = bits(p); return b < 45 ? .weak : b < 70 || maybeWords(p) ? .fair : .strong }
 }
 
 /// Problems worth fixing. All found on the phone, except leaks, which are looked up only when the owner asks.
@@ -49,7 +52,7 @@ struct SecretCheck: Sendable {
 
     static func run(_ records: [PrivateRecord], leaked: Set<UUID> = [], breached: Set<UUID> = [], now: Date = .now) -> SecretCheck {
         var c = SecretCheck(), users: [String: [UUID]] = [:]
-        for r in records where r.archived != true {
+        for r in records where r.isActive {
             let passwords = r.fields.filter { $0.secret && $0.style == nil && $0.label.localizedCaseInsensitiveContains("password") && !$0.value.isEmpty }.map(\.value)
             for p in Set(passwords) { users[p, default: []].append(r.id) }
             if passwords.contains(where: { PasswordStrength.of($0) == .weak }) { c.found[.weak, default: []].append(r.id) }
@@ -82,7 +85,7 @@ enum LeakCheck {
     }
     static func run(_ records: [PrivateRecord], fetch: @escaping Fetch = fetch) async throws -> Set<UUID> {
         var seen: [String: Bool] = [:], out = Set<UUID>()
-        for r in records where r.archived != true { for f in r.fields where f.secret && f.style == nil && f.label.localizedCaseInsensitiveContains("password") && !f.value.isEmpty {
+        for r in records where r.isActive { for f in r.fields where f.secret && f.style == nil && f.label.localizedCaseInsensitiveContains("password") && !f.value.isEmpty {
             try Task.checkCancellation()
             if seen[f.value] == nil { seen[f.value] = try await isLeaked(f.value, fetch: fetch) }
             if seen[f.value] == true { out.insert(r.id) }
@@ -122,18 +125,57 @@ enum BreachWatch {
         let (d, status) = try await fetch(r); guard status == 200 else { throw VaultError.offline }
         return try parse(d)
     }
-    /// When this login's password last changed: the newest replaced password, or the record's last change if it never has.
+    /// When this login's password last changed. Records from before that was kept use the newest replaced password, or their last edit.
     static func changed(_ r: PrivateRecord) -> Date {
-        (r.history ?? []).filter { $0.label.localizedCaseInsensitiveContains("password") }.map(\.date).max() ?? r.updatedAt
+        r.passwordChanged ?? (r.history ?? []).filter { $0.label.localizedCaseInsensitiveContains("password") }.map(\.date).max() ?? r.updatedAt
     }
     /// Logins whose site was breached, made public after their password last changed, with the breach's name.
     static func match(_ records: [PrivateRecord], _ breaches: [Breach]) -> [UUID: String] {
         var out: [UUID: String] = [:]
-        for r in records where r.archived != true && r.kind == .login {
+        for r in records where r.isActive && r.kind == .login {
             guard let h = r.website.flatMap(PrivateRecord.host)?.lowercased(), r.fields.contains(where: { $0.secret && $0.label.localizedCaseInsensitiveContains("password") && !$0.value.isEmpty }) else { continue }
             let site = h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
             if let b = breaches.filter({ site == $0.Domain || site.hasSuffix("." + $0.Domain) }).max(by: { $0.AddedDate < $1.AddedDate }), b.AddedDate > changed(r) { out[r.id] = b.Title }
         }
         return out
+    }
+}
+
+/// Finds the page where a site lets people change their password. Many sites answer at one agreed address, which sends the visitor on to
+/// it (W3C, "A Well-Known URL for Changing Passwords"). Nothing is asked until the owner taps, and only the saved site is asked.
+enum PasswordChange {
+    /// The last answer's status, after any redirects.
+    typealias Status = @Sendable (URL) async throws -> Int
+
+    /// The home page of the site a login is saved for, always encrypted. Nil without a public site to go to.
+    static func site(_ r: PrivateRecord) -> URL? {
+        guard r.kind == .login, r.mainPassword != nil, let t = r.website?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let c = URLComponents(string: t.contains("://") ? t : "https://" + t), let scheme = c.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = c.encodedHost?.lowercased(), !host.isEmpty, host.allSatisfy(\.isASCII), !LinkCheck.isPrivate(host) else { return nil }
+        // Built from the name alone, so a user name, path or code saved with the address is never sent. A port for http isn't one for https.
+        var u = URLComponents(); u.scheme = "https"; u.encodedHost = host; if scheme == "https" { u.port = c.port }; u.path = "/"
+        return u.url
+    }
+    /// The change page if the site has one, otherwise its home page. Some sites answer yes to every address, so one that can't exist is asked for too.
+    static func page(_ site: URL, status: @escaping Status = status) async -> URL {
+        // The browser stops at a dangerous site and says why, so it isn't asked anything first.
+        guard !LinkCheck.findings(site).contains(where: { $0.level == .danger }) else { return site }
+        let change = site.appending(path: ".well-known/change-password"), none = site.appending(path: ".well-known/resource-that-should-not-exist-whose-status-code-should-not-be-200")
+        async let a = try? status(change); async let b = try? status(none)
+        guard let yes = await a, let no = await b, (200..<300).contains(yes), !(200..<300).contains(no) else { return site }
+        return change
+    }
+    /// Follows a site only to other encrypted, public addresses.
+    private final class Careful: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ s: URLSession, task: URLSessionTask, willPerformHTTPRedirection r: HTTPURLResponse, newRequest: URLRequest) async -> URLRequest? {
+            guard let u = newRequest.url, u.scheme?.lowercased() == "https", let h = u.host(), !LinkCheck.isPrivate(h) else { return nil }; return newRequest
+        }
+    }
+    /// No cookies, no saved logins, nothing kept, and the page itself isn't read.
+    static let status: Status = { u in
+        let c = URLSessionConfiguration.ephemeral; c.httpCookieStorage = nil; c.httpShouldSetCookies = false; c.urlCredentialStorage = nil; c.urlCache = nil; c.timeoutIntervalForRequest = 8; c.timeoutIntervalForResource = 8
+        let s = URLSession(configuration: c, delegate: Careful(), delegateQueue: nil); defer { s.invalidateAndCancel() }
+        var r = URLRequest(url: u); r.httpShouldHandleCookies = false; r.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        let (_, a) = try await s.bytes(for: r); return (a as? HTTPURLResponse)?.statusCode ?? 0
     }
 }

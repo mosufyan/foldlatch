@@ -94,12 +94,13 @@ export class Trust {
   async refuse(token) { const h = await this.who(token, "owner"); if (h.asked !== null) { h.asked = null; h.refused = this.now(); await this.save(h); } return this.view(h); }
   async cancel(token) { await this.who(token, "owner"); await this.store.clear(); return { closed: true }; }
   async seen(token) { return this.view(await this.who(token, "contact")); }
-  /** Starts the waiting time. Asking again while waiting changes nothing. */
+  /** Starts the waiting time. Asking again while waiting changes nothing. If the owner left an address, the time starts only once
+   *  the email to them is on its way: whatever keeps it from being sent must never shorten their chance to refuse. */
   async ask(token) {
     const h = await this.who(token, "contact"); if (h.asked !== null) return this.view(h);
-    h.asked = this.now(); await this.save(h);
-    if (h.mail) { try { const raw = Uint8Array.from(atob(h.mail), c => c.charCodeAt(0)); const to = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await mailKey(token), raw.slice(12))); await this.mail(to, h.days); } catch { /* a bad sealed address only means no email */ } }
-    return this.view(h);
+    let to = null; if (h.mail) try { const raw = Uint8Array.from(atob(h.mail), c => c.charCodeAt(0)); to = new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, await mailKey(token), raw.slice(12))); } catch { /* a bad sealed address only means no email */ }
+    if (to !== null && await this.mail(to, h.days).catch(() => false) === false) throw new Refused(503, "mail");
+    h.asked = this.now(); await this.save(h); return this.view(h);
   }
   async open(token) {
     const h = await this.who(token, "contact");

@@ -77,6 +77,22 @@ final class SecretTests: XCTestCase {
         for n in [1, 4096, 5000, 70_000, 1 << 20, 99_999_999] { let q = Padding.size(n); XCTAssertGreaterThanOrEqual(q, n); if n > 65_536 { XCTAssertLessThan(Double(q), Double(n) * 1.12) } }
     }
     final class Parts: @unchecked Sendable { var data = Data(), count = 0 }
+    func testLinksNeedAPasswordThatIsHardToGuess() {
+        XCTAssertNil(LinkShare.weakness(of: "", records: false), "photos may go without one, after a warning")
+        XCTAssertEqual(LinkShare.weakness(of: "", records: true), .missing, "passwords and cards may not")
+        for p in ["password", "Password1!", "12345678", "aaaaaaaaaaaa", "qwerty2026", "short"] { for r in [true, false] { XCTAssertEqual(LinkShare.weakness(of: p, records: r), .guessable, p) } }
+        for _ in 0..<200 { let p = PasswordMaker.make(.init(memorable: true, words: 4)); XCTAssertNil(LinkShare.weakness(of: p, records: true), p) }
+        XCTAssertNil(LinkShare.weakness(of: "maple river 4471", records: true)); XCTAssertNil(LinkShare.weakness(of: "नमस्ते दुनिया सुरक्षित ४४७१", records: true))
+    }
+    /// Refused before anything is prepared or sent, whatever the screen allows.
+    @MainActor func testARecordNeverLeavesByLinkWithoutAPassword() async throws {
+        let root = URL.temporaryDirectory.appending(path: UUID().uuidString); defer { try? FileManager.default.removeItem(at: root) }
+        let id = try Identity(), m = KeyManager(root: root, iterations: 1000), (s, _) = try m.create(pin: "135790", inboxPublicKey: id.agreement().publicKey.rawRepresentation), store = try VaultStore(root: m.root, session: s, identity: id); var r = PrivateRecord.blank(.login); r.set("Password", "p")
+        for p in ["", "password"] {
+            do { _ = try await LinkShare.create(items: [], records: [r], options: .init(people: ["ben@example.com"], lifetime: 3600, password: p), in: store, server: URL(string: "http://127.0.0.1:9")!); XCTFail("made a link") } catch { XCTAssertEqual(error as? VaultError, .weakLinkPassword) }
+        }
+        XCTAssertTrue((store.index.links ?? []).isEmpty)
+    }
     func testSharedCardsLeaveOutCodeSetup() { var r = PrivateRecord.blank(.login); r.set("Password", "p"); r.set("One-time code", "GEZDGNBV"); XCTAssertEqual(LinkShare.card(r).fields.map(\.name), ["Password"]) }
     func testCardsAndAccounts() {
         for (n, w) in [("4111 1111 1111 1111", "Visa"), ("5555555555554444", "Mastercard"), ("2223003122003222", "Mastercard"), ("378282246310005", "American Express"), ("6011111111111117", "Discover"), ("3530111333300000", "JCB")] { XCTAssertTrue(PaymentTools.isCard(n), n); XCTAssertEqual(PaymentTools.network(n), w) }

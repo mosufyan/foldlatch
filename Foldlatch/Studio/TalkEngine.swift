@@ -6,9 +6,9 @@ enum Listener {
     typealias Words = [(text: String, at: Double, length: Double)]
     struct Heard: Sendable { var words: [(text: String, at: Double, length: Double)]; var sure: Double }
     enum Problem: LocalizedError {
-        case unsupported(TalkLanguage), silent, unheard, noTranslation(TalkLanguage), noVoice(TalkLanguage), broken
+        case unsupported(TalkLanguage), silent, unheard, noTranslation(TalkLanguage), noVoice(TalkLanguage), broken, unreached
         /// Whether trying again could help.
-        var passes: Bool { switch self { case .noTranslation, .broken: true; default: false } }
+        var passes: Bool { switch self { case .noTranslation, .broken, .unreached: true; default: false } }
         var errorDescription: String? {
             switch self {
             case .unsupported(let l): "This iPhone can’t recognise \(l.plain) speech on its own, so this video can’t be translated."
@@ -17,6 +17,7 @@ enum Listener {
             case .noTranslation(let l): "\(l.plain) translation isn’t ready on this iPhone. Allow its download when asked, or check that iOS is up to date."
             case .noVoice(let l): "The \(l.plain) voice isn’t on this iPhone. You can add it in Settings, Accessibility, Read & Speak."
             case .broken: "Translation stopped working. Try again."
+            case .unreached: "Foldlatch couldn’t hear this part of the video. Try again, or move to another moment."
             }
         }
     }

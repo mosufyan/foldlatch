@@ -13,17 +13,17 @@ struct CodesView: View {
     @State private var notice: String?
     @State private var failure: Failure?
     var body: some View {
-        let list = store.index.records.filter { $0.archived != true && !$0.codes.isEmpty }.sorted { $0.title.lowercased() < $1.title.lowercased() }
+        let list = store.records.filter { $0.archived != true && !$0.codes.isEmpty }.sorted { $0.title.lowercased() < $1.title.lowercased() }
         ScrollView {
             LazyVStack(spacing: 14) {
                 if list.isEmpty { EmptyFold(title: "Two-factor codes", message: "When a site offers an authenticator app, scan its QR code here. Foldlatch then makes the 6-digit codes, even with no signal.").padding(.top, 30); Button("Scan a QR code") { scanning = true }.buttonStyle(PrimaryButton()).frame(maxWidth: 420) }
-                ForEach(list) { r in SheetCard { VStack(alignment: .leading, spacing: 6) { NavigationLink(value: r) { VStack(alignment: .leading) { Text(r.title.isEmpty ? "Login" : r.title).font(.headline); if !r.subtitle.isEmpty { Text(r.subtitle).font(.subheadline).foregroundStyle(Color.inkSoft) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain); ForEach(r.codes, id: \.field.id) { CodeRow(label: $0.field.label, code: $0.code) } } } }
+                ForEach(list) { r in SheetCard { VStack(alignment: .leading, spacing: 6) { NavigationLink { RecordView(id: r.id) } label: { VStack(alignment: .leading) { Text(r.title.isEmpty ? "Login" : r.title).font(.headline); if !r.subtitle.isEmpty { Text(r.subtitle).font(.subheadline).foregroundStyle(Color.inkSoft) } }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain); ForEach(r.codes, id: \.field.id) { CodeRow(label: $0.field.label, code: $0.code) } } } }
                 if !list.isEmpty { Text("Keeping codes beside passwords is handy, and far safer than no codes. For your most important accounts, a separate key or app is stronger still.").font(.footnote).foregroundStyle(Color.inkSoft).padding(.horizontal) }
             }.padding()
         }.foregroundStyle(Color.ink).paperBackground().navigationTitle("Two-factor codes")
         .toolbar { Menu("Add", systemImage: "plus") { Button("Scan a QR code", systemImage: "qrcode.viewfinder") { scanning = true }; Button("Move from Google Authenticator", systemImage: "arrow.right.arrow.left") { scanning = true }; Button("Type a setup key", systemImage: "keyboard") { key = ""; typing = true } } }
         .fullScreenCover(isPresented: $scanning) { ScanSheet(hint: "Point at the QR code the site shows") { t in
-            if let many = CodeMigration.read(t) { bring(many); return true }
+            if let many = CodeMigration.batch(t) { bring(many.codes, left: many.left); return true }
             guard let c = CodeSetup(t) else { return false }; Task { try? await Task.sleep(for: .milliseconds(700)); adding = c }; return true
         } }
         .alert("Setup key", isPresented: $typing) { TextField("Key from the site", text: $key).textInputAutocapitalization(.characters).autocorrectionDisabled(); Button("Next") { if let c = CodeSetup(key) { adding = c } else { failure = .init("That setup key isn’t valid. Copy it again from the site.") }; key = "" }; Button("Cancel", role: .cancel) { key = "" } }
@@ -31,16 +31,16 @@ struct CodesView: View {
         .alert("Google Authenticator", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }
     }
     /// Google Authenticator splits long lists over several codes, so each scan adds what it holds and skips what is already here.
-    private func bring(_ all: [CodeSetup]) {
-        let known = Set(store.index.records.flatMap(\.codes).map(\.code.secret)), new = all.filter { !known.contains($0.code.secret) }
+    private func bring(_ all: [CodeSetup], left: Int) {
+        let known = Set(store.records.flatMap(\.codes).map(\.code.secret)), new = all.filter { !known.contains($0.code.secret) }
         let r = new.map { s in var r = PrivateRecord.blank(.login); r.title = s.issuer.isEmpty ? s.account.plain(80) : s.issuer.plain(80); r.set("Username", s.account.plain(120)); r.set("One-time code", s.link); return r }
-        do { let n = r.isEmpty ? 0 : try store.add(r); notice = "Added \(n) of \(all.count). If Google Authenticator shows another code, scan that too. Check that a sign-in works before you delete the old app." } catch { failure = .init(error) }
+        do { let n = r.isEmpty ? 0 : try store.add(r); notice = "Added \(n) of \(all.count + left). " + (left == 0 ? "" : String.inflect("^[\(left) account](inflect: true) can’t be used here, so keep Google Authenticator for that. ")) + "If Google Authenticator shows another code, scan that too. Check that a sign-in works before you delete the old app." } catch { failure = .init(error) }
     }
 }
 struct CodesEntry: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let n = store.index.records.filter { $0.archived != true && !$0.codes.isEmpty }.count
+        let n = store.records.filter { $0.archived != true && !$0.codes.isEmpty }.count
         NavigationLink(value: RecordsView.Page.codes) { SheetCard { HStack(spacing: 16) {
             Image(systemName: "timer").font(.title2).foregroundStyle(Color.coral).frame(width: 54, height: 46).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text("Two-factor codes").font(.headline); Text(n == 0 ? "Replaces an authenticator app" : .inflect("^[\(n) account](inflect: true)")).font(.subheadline).foregroundStyle(Color.inkSoft) }; Spacer(); Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Color.inkSoft).accessibilityHidden(true)
@@ -59,7 +59,7 @@ struct AddCodeView: View {
     @State private var failure: Failure?
     private var issuer: String { setup.issuer.plain(80) }
     private var account: String { setup.account.plain(120) }
-    private var logins: [PrivateRecord] { store.index.records.filter { $0.kind == .login && $0.archived != true } }
+    private var logins: [PrivateRecord] { store.records.filter { $0.kind == .login && $0.archived != true } }
     private var likely: [PrivateRecord] { let i = issuer.lowercased(); return i.count < 2 ? [] : logins.filter { r in r.title.lowercased().contains(i) || (r.website.flatMap(PrivateRecord.host) ?? "").contains(i.filter { !$0.isWhitespace }) } }
     private var others: [PrivateRecord] { let q = query.lowercased(), known = Set(likely.map(\.id)); return logins.filter { !known.contains($0.id) && (q.isEmpty || $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q)) } }
     var body: some View {

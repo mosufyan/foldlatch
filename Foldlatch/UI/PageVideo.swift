@@ -143,7 +143,11 @@ import WebKit
           if (k === "ftyp") t.head = [box];
           else if (k === "moov") t.head = (t.head && t.head.length === 1 ? t.head : []).concat([box]);
           else if (k === "moof") t.frag = box;
-          else if (k === "mdat" && t.frag) { t.parts.push([t.frag, box]); t.frag = null; if (t.parts.length > 16) t.parts.shift(); }
+          else if (k === "mdat" && t.frag) { 
+            // A few minutes are kept, so going back finds its sound again. Counted in bytes, since sites cut their pieces very differently.
+            t.parts.push([t.frag, box]); t.held += t.frag.length + box.length; t.frag = null;
+            while (t.held > 4194304 || t.parts.length > 1200) { const g = t.parts.shift(); t.held -= g[0].length + g[1].length; }
+          }
           else continue;
           if (on && t === tracks[tracks.length - 1]) send(t, box, k === "ftyp" || k === "moof");
         }
@@ -166,7 +170,7 @@ import WebKit
           const sb = R(f, me, args), type = args[0];
           try {
             if (/^audio\/mp4/i.test(String(type))) {
-              const t = { id: ++id, sb, rest: new Uint8Array(0), head: null, frag: null, parts: [] };
+              const t = { id: ++id, sb, rest: new Uint8Array(0), head: null, frag: null, parts: [], held: 0 };
               tracks.push(t); if (tracks.length > 2) tracks.shift();
               const put = sb.appendBuffer;
               sb.appendBuffer = new Proxy(put, { apply(f, me, args) { const data = args[0];

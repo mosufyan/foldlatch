@@ -35,8 +35,10 @@ struct Passkey: Codable, Hashable, Sendable, Identifiable {
         var auth = Self.start(site, Self.flags | 0x40)
         auth.append(Data(count: 16)); auth.append(contentsOf: [UInt8(id.count >> 8), UInt8(id.count & 255)]); auth.append(id); auth.append(cose)
         func text(_ s: String) -> Data { var d = Data([0x60 | UInt8(s.utf8.count)]); d.append(Data(s.utf8)); return d }
+        // The shortest way to write the length, because strict sites refuse any other.
+        let size = Data(auth.count < 256 ? [0x58, UInt8(auth.count)] : [0x59, UInt8(auth.count >> 8), UInt8(auth.count & 255)])
         var out = Data([0xA3])
-        for part in [text("fmt"), text("none"), text("attStmt"), Data([0xA0]), text("authData"), Data([0x59, UInt8(auth.count >> 8), UInt8(auth.count & 255)]), auth] { out.append(part) }
+        for part in [text("fmt"), text("none"), text("attStmt"), Data([0xA0]), text("authData"), size, auth] { out.append(part) }
         return out
     }
     /// Proof for one sign-in. `hash` covers the site's own one-time challenge, so an old proof is worthless.

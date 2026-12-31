@@ -1,7 +1,8 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { calm, pausing, plain, rings, sideways } from "./small.mjs";
 
-const pages = ["/", "/privacy", "/terms", "/support", "/security", "/s/x", "/i/x"];
+const pages = ["/", "/privacy", "/terms", "/support", "/security", "/404.html", "/s/x", "/i/x"];
 
 for (const path of pages) {
   test(`${path} fits the screen, reads well and passes accessibility checks`, async ({ page, baseURL }) => {
@@ -61,3 +62,9 @@ test("films follow the appearance: dark recordings in dark mode, light ones in l
   const plain = page.locator("video:not([data-dark])").first();
   if (await plain.count()) await expect(plain).toHaveAttribute("poster", /media\/[a-z]+\.jpg$/);
 });
+
+test("nothing is wider than a 320 px screen", async ({ page, baseURL }) => { expect(await sideways(page, baseURL)).toEqual([]); });
+test("the keyboard’s place is always visible", async ({ page, baseURL }) => { expect(await rings(page, baseURL)).toEqual([]); });
+test("a film can be stopped, stays stopped, and starts again", async ({ page, baseURL }) => { expect(await pausing(page, baseURL)).toEqual([]); });
+test("films stay still for people who asked for less motion", async ({ page, baseURL }) => { expect(await calm(page, baseURL)).toEqual([]); });
+test("every feature can be read with scripts off", async ({ browser, baseURL }) => { const c = await browser.newContext({ javaScriptEnabled: false }); expect(await plain(await c.newPage(), baseURL)).toEqual([]); await c.close(); });
