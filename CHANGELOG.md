@@ -5,6 +5,24 @@ succeeds, CI publishes it under [Releases](https://github.com/mosufyan/foldlatch
 
 Numbers: the last one goes up for fixes, the middle one for something new. 1.0.0 is kept for the App Store launch.
 
+## 0.10.0 (31 December 2026)
+
+### New
+- A page for wrong addresses, and a pause button on every film
+- Help for getting back a deleted record and for changing a weak or leaked password
+- Help for copying the words in a photo, opening Word, Excel and PowerPoint files, and what we've checked for accessibility
+- The Security and Privacy pages say that where a photo was taken is left out when you share it
+
+### Fixed
+- A link sent to several people opens once for each of them, so one can't use it up for the others
+- A reply lost on the way no longer uses up a link that opens once
+- The waiting time for emergency access starts only when the warning email is on its way
+- Links count toward the daily limit by size as well as by number
+- Notes from the app's Guide that were missing from the website, such as the warning that a link's reader can still photograph their screen
+- The Privacy page says exactly what the link server keeps, and for how long
+- Links on the pages that open a shared link, and red text everywhere, are easier to read
+- The website fits the narrowest phones, shows where the keyboard is, and shows everything with scripts off
+
 ## 0.9.3 (29 December 2026)
 
 ### New

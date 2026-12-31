@@ -13,7 +13,7 @@ struct ExpiringView: View {
     @State private var looked = false
 
     var body: some View {
-        let dated = Self.coming(store.index.records)
+        let dated = Self.coming(store.records)
         PaperForm {
             Section {
                 Toggle(isOn: .init(get: { store.index.remind == true }, set: { on in switchReminders(on) })) {
@@ -75,10 +75,10 @@ struct ExpiringView: View {
     }
     private func look() {
         busy = "Reading your documents…"; let items = store.index.items.filter { $0.trashedAt == nil && ($0.text?.isEmpty == false) }
-        let have = Set(store.index.records.compactMap(\.expires))
+        let have = Set(store.records.compactMap(\.expires).map(ExpiryReader.here.startOfDay))
         Task {
             let hits = await MediaTools.work { items.compactMap { i in ExpiryReader.find(i.text ?? "").map { (i, $0) } } }
-            let shown = Set(store.visible.map(\.id)); found = hits.filter { !have.contains($0.1.date) && shown.contains($0.0.id) }
+            let shown = Set(store.visible.map(\.id)); found = hits.filter { !have.contains(ExpiryReader.here.startOfDay(for: $0.1.date)) && shown.contains($0.0.id) }
             looked = true; busy = nil
             if found.isEmpty { notice = "No end dates were found in your documents." }
         }
@@ -122,7 +122,7 @@ struct PageScanner: UIViewControllerRepresentable {
 struct ExpiryEntry: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let soon = ExpiringView.coming(store.index.records), next = soon.first { ($0.expires ?? .distantPast) >= Calendar.current.startOfDay(for: .now) }
+        let soon = ExpiringView.coming(store.records), next = soon.first { ($0.expires ?? .distantPast) >= Calendar.current.startOfDay(for: .now) }
         NavigationLink(value: RecordsView.Page.expiring) { SheetCard { HStack(spacing: 16) {
             Image(systemName: "calendar.badge.clock").font(.title2).foregroundStyle(Color.coral).frame(width: 54, height: 46).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) { Text("Expiring").font(.headline); Text(next.map { "Next: \($0.title.isEmpty ? "Untitled" : $0.title), \($0.expires!.formatted(.relative(presentation: .named)))" } ?? "Passports, licences and cards").font(.subheadline).foregroundStyle(Color.inkSoft).lineLimit(2) }

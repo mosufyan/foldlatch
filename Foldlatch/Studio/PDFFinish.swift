@@ -13,11 +13,17 @@ enum PDFOutput: String, CaseIterable, Identifiable { case one, pages, pictures, 
 
 struct PDFSaveSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let pages: Int
+    let pages: Int, cropped: Int
     let save: (PDFOutput, PDFWork.Extras) -> Void
-    @State private var output = PDFOutput.one
-    @State private var extras = PDFWork.Extras()
-    @State private var locks = false
+    @State private var output: PDFOutput
+    @State private var extras: PDFWork.Extras
+    /// `last` brings back what was chosen before, when someone returns to fix a word that wasn't found. The password itself is never kept,
+    /// but the lock stays on and asks for it again, so nothing is saved unlocked by surprise.
+    init(pages: Int, cropped: Int = 0, last: (output: PDFOutput, extras: PDFWork.Extras, locked: Bool)? = nil, save: @escaping (PDFOutput, PDFWork.Extras) -> Void) {
+        self.pages = pages; self.cropped = cropped; self.save = save; var x = last?.extras ?? .init(); x.password = ""
+        _output = State(initialValue: last?.output ?? .one); _locks = State(initialValue: last?.locked ?? false); _extras = State(initialValue: x)
+    }
+    @State private var locks: Bool
     @State private var again = ""
     @State private var suggested: String?
     private var problem: String? {
@@ -28,8 +34,9 @@ struct PDFSaveSheet: View {
         return extras.password == again ? nil : "The two passwords don’t match yet."
     }
     private var redactNote: String {
+        if output == .words { return "Words you black out are left out of the text. Check it before you send it." }
         var s = extras.hides.isEmpty && !extras.redactDetails ? "Blacked-out words are removed from the file, not just covered: pages with them are saved as pictures, so nothing can be copied out from under the box. Scans are read on your phone to find them." : "Pages with something to hide are saved as pictures, so the words are truly gone. Check every page before you send it."
-        if output.isPDF, extras.clean { s += " Hidden data such as the author, comments, form fields and attachments is removed." }
+        if output.isPDF, extras.clean { s += " Hidden data such as the author, comments, links and attachments is removed. Filled-in answers stay on the page, but can’t be edited." }
         return s
     }
     private var action: String {
@@ -38,16 +45,18 @@ struct PDFSaveSheet: View {
     var body: some View {
         NavigationStack {
             PaperForm {
-                Section("Save as") {
+                Section {
                     ForEach(PDFOutput.allCases) { o in
                         Button { withAnimation(.snappy) { output = o }; Haptic.tap() } label: {
                             HStack(spacing: 14) {
-                                Image(systemName: o.symbol).font(.title3).frame(width: 30).foregroundStyle(Color.studio)
+                                Image(systemName: o.symbol).font(.title3).frame(width: 30).foregroundStyle(Color.coral)
                                 VStack(alignment: .leading, spacing: 2) { Text(o.title).foregroundStyle(Color.ink); Text(o.note).font(.footnote).foregroundStyle(Color.inkSoft) }
-                                Spacer(); Image(systemName: output == o ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(output == o ? Color.studio : Color.inkSoft.opacity(0.5))
+                                Spacer(); Image(systemName: output == o ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(output == o ? Color.coral : Color.inkSoft.opacity(0.5))
                             }.contentShape(.rect)
                         }.buttonStyle(.plain).accessibilityAddTraits(output == o ? .isSelected : []).accessibilityIdentifier("pdf-out-\(o.rawValue)")
                     }
+                } header: { Text("Save as") } footer: {
+                    if cropped > 0, output.isPDF { Label(cropped == 1 ? "The page you cropped is saved as a picture, so what you cut off is gone from the file. Its text can’t be selected." : "The \(cropped) pages you cropped are saved as pictures, so what you cut off is gone from the file. Their text can’t be selected.", systemImage: "crop").accessibilityIdentifier("pdf-crop-note") }
                 }
                 if output != .words {
                     Section {
@@ -55,13 +64,11 @@ struct PDFSaveSheet: View {
                         TextField("Watermark, such as For the lease only", text: .init(get: { extras.watermark }, set: { extras.watermark = String($0.prefix(60)) })).accessibilityIdentifier("pdf-watermark")
                     } header: { Text("Add") } footer: { Text("A watermark runs across every page, so a copy can’t be used for anything else.") }
                 }
-                if output != .words {
-                    Section {
-                        TextField("Words to black out, separated by commas", text: .init(get: { extras.redact }, set: { extras.redact = String($0.prefix(300)) })).submitLabel(.done).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("pdf-redact")
-                        Toggle("Also black out emails, phone numbers and long numbers", isOn: $extras.redactDetails).accessibilityIdentifier("pdf-redact-details")
-                        if output.isPDF { Toggle("Remove hidden data", isOn: $extras.clean).accessibilityIdentifier("pdf-clean") }
-                    } header: { Text("Privacy") } footer: { Text(redactNote) }
-                }
+                Section {
+                    TextField("Words to black out, separated by commas", text: .init(get: { extras.redact }, set: { extras.redact = String($0.prefix(300)) })).submitLabel(.done).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("pdf-redact")
+                    Toggle("Also black out emails, phone numbers and long numbers", isOn: $extras.redactDetails).accessibilityIdentifier("pdf-redact-details")
+                    if output.isPDF { Toggle("Remove hidden data", isOn: $extras.clean).accessibilityIdentifier("pdf-clean") }
+                } header: { Text("Privacy") } footer: { Text(redactNote) }
                 if output.isPDF {
                     Section {
                         Toggle("Needs a password to open", isOn: $locks.animation()).accessibilityIdentifier("pdf-locks")
@@ -72,7 +79,7 @@ struct PDFSaveSheet: View {
                     } header: { Text("Lock") } footer: { Text(locks ? (problem ?? "Ready. Locked with AES-256, the PDF 2.0 standard that Adobe, Preview, Chrome and Edge open. Send the password another way, such as a call, never in the same message as the file.") : "For sending. In your vault, your files are already locked.") }
                 }
             }.safeAreaInset(edge: .bottom) {
-                Button(action) { save(output, PDFWork.Extras(numbers: extras.numbers, watermark: extras.watermark, password: locks && output.isPDF ? extras.password : "", redact: extras.redact, redactDetails: extras.redactDetails, clean: extras.clean)); dismiss() }
+                Button(action) { var x = extras.fitted(to: output); if !locks { x.password = "" }; save(output, x); dismiss() }
                     .buttonStyle(PrimaryButton()).disabled(problem != nil).padding(.horizontal).padding(.vertical, 10).background(.bar).accessibilityIdentifier("pdf-save-now")
             }.paperBackground().navigationTitle("Save").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
@@ -238,7 +245,7 @@ struct PDFCrop: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
-                Text("Drag the corners to keep only part of the page. Text you keep can still be selected.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center).padding(.horizontal)
+                Text("Drag the corners to keep only part of the page. It’s saved as a picture, so what you leave out is gone from the file and text can’t be selected.").font(.subheadline).foregroundStyle(Color.inkSoft).multilineTextAlignment(.center).padding(.horizontal)
                 if let shown { Image(decorative: shown, scale: 1).resizable().scaledToFit().overlay { CropShade(crop: crop) }.overlay { GeometryReader { g in frame(g.size) } }.shadow(color: .black.opacity(0.18), radius: 8, y: 4).padding(24).frame(maxHeight: .infinity).accessibilityElement(children: .contain).accessibilityIdentifier("crop-page") }
                 else { Spacer(); ProgressView(); Spacer() }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(Color.ink).paperBackground().navigationTitle("Crop").navigationBarTitleDisplayMode(.inline)

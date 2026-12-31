@@ -19,6 +19,8 @@ struct ViewerView: View {
     @State private var moving = false
     @State private var editing: VaultItem?
     @State private var studio: VaultItem?
+    @State private var words: VaultItem?
+    @State private var page: PageShown?
     init(items: [VaultItem], start: UUID) { _ids = State(initialValue: items.map(\.id)); _current = State(initialValue: start) }
     private var item: VaultItem? { current.flatMap(store.item) }
     var body: some View {
@@ -30,6 +32,7 @@ struct ViewerView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never)).background(Color.black.opacity(1 - min(0.85, pulled / 320))).ignoresSafeArea()
+            .environment(\.pageShown) { page = $0 }
             .environment(\.pullToClose) { amount, done in if done { Haptic.select(); dismiss() } else { pulled = amount } }
             .toolbar(chrome && pulled < 8 ? .visible : .hidden, for: .navigationBar, .bottomBar).statusBarHidden(!chrome || pulled > 8)
             .toolbar {
@@ -48,13 +51,14 @@ struct ViewerView: View {
                             }.disabled(i.isRestricted).accessibilityIdentifier("viewer-share")
                             Spacer(); Button(i.favorite ? "Remove favourite" : "Favourite", systemImage: i.favorite ? "heart.fill" : "heart") { act { try store.setFavorite([i.id], !i.favorite) }; Haptic.tap() }.contentTransition(.symbolEffect(.replace))
                             Spacer(); if i.kind != .document || i.utType.conforms(to: .pdf) { Button("Edit", systemImage: "slider.horizontal.3") { if i.kind == .photo { editing = i } else { studio = i } }.disabled(i.isRestricted) } else { Button("Details", systemImage: "info.circle") { info = true } }
-                            Spacer(); Menu("More", systemImage: "ellipsis") { if i.kind != .document || i.utType.conforms(to: .pdf) { Button("Details", systemImage: "info.circle") { info = true } }; Button("Move to album", systemImage: "folder") { moving = true }; Button("Send privately", systemImage: "paperplane") { sending = true }.disabled(i.isRestricted) }
+                            Spacer(); Menu("More", systemImage: "ellipsis") { if i.kind != .document || i.utType.conforms(to: .pdf) { Button("Details", systemImage: "info.circle") { info = true } }; if reads(i) { Button("Copy the words", systemImage: "text.viewfinder") { words = i }.disabled(i.isRestricted) }; Button("Move to album", systemImage: "folder") { moving = true }; Button("Send privately", systemImage: "paperplane") { sending = true }.disabled(i.isRestricted) }
                             Spacer(); Button("Trash", systemImage: "trash", role: .destructive) { leave { try store.moveToTrash([i.id]) } }
                         } else { Button("Put back") { leave { try store.restore([i.id]) } }; Spacer() }
                     }
                 }
             }
             .confirmationDialog("Move to", isPresented: $moving, titleVisibility: .visible) { ForEach(store.index.albums) { a in Button(a.name) { move(to: a.id) } }; Button("No album") { move(to: nil) } }
+            .sheet(item: $words) { i in WordsView(item: i, page: page?.item == i.id ? page : nil) }
             .sheet(isPresented: $info) { if let i = item { DetailsView(item: i) } }
             .fullScreenCover(item: $studio) { i in if i.kind == .video { InPlus(perk: .video, alone: true) { VideoStudio(item: i) } } else { InPlus(perk: .pdf, alone: true) { PDFStudio(items: [i]) } } }
             .fullScreenCover(item: $editing) { i in EditorView(item: i) { new, replaced in if replaced { ids = ids.map { $0 == i.id ? new.id : $0 } } else if let k = ids.firstIndex(of: i.id) { ids.insert(new.id, at: k) }; current = new.id } }
@@ -65,6 +69,8 @@ struct ViewerView: View {
         }.environment(\.colorScheme, .dark).presentationBackground(.clear)
     }
     private func act(_ a: () throws -> Void) { do { try a() } catch { failure = .init(error) } }
+    /// Pictures always, and documents once a page of one is open.
+    private func reads(_ i: VaultItem) -> Bool { i.kind == .photo || (i.kind == .document && page?.item == i.id) }
     private func move(to album: UUID?) { guard let i = item else { return }; Task { do { try await store.relocate([i.id], to: album) } catch { failure = .init(error) } } }
     private func leave(_ a: () throws -> Void) { do { try a(); Haptic.crease(); dismiss() } catch { failure = .init(error) } }
 }
@@ -90,7 +96,7 @@ private struct Page: View {
             }
             else if let player, item.utType.conforms(to: .audio) { AudioStage(player: player.player, item: item).padding(.top, 110).padding(.bottom, 100) }
             else if let player { VideoStage(player: player.player, tap: tap).padding(.top, 90).padding(.bottom, 80) }
-            else if let data { DocumentPage(item: item, data: data).padding(.top, 120).padding(.bottom, 100) } else { ProgressView().tint(.white) }
+            else if let data { DocumentPage(item: item, data: data, active: active).padding(.top, 120).padding(.bottom, 100) } else { ProgressView().tint(.white) }
         }
         .task(id: item.blobID) {
             do {
@@ -120,17 +126,53 @@ struct FilmLayer: UIViewRepresentable { let player: AVPlayer
 }
 
 private struct DocumentPage: View {
-    let item: VaultItem; let data: Data
+    let item: VaultItem; let data: Data; let active: Bool
     @State private var unlocked: PDFDocument?
     var body: some View {
-        if item.utType.conforms(to: .pdf), let d = PDFDocument(data: data) { if let u = unlocked { PDFPage(doc: u) } else if d.isLocked { LockedPDF(doc: d) { unlocked = d } } else { PDFPage(doc: d) } }
+        if item.utType.conforms(to: .pdf), let d = PDFDocument(data: data) { if let u = unlocked { PDFPage(doc: u, item: item.id, active: active) } else if d.isLocked { LockedPDF(doc: d) { unlocked = d } } else { PDFPage(doc: d, item: item.id, active: active) } }
+        else if PDFWork.isOffice(item.utType), !item.isRestricted { OfficePage(item: item, data: data, active: active) }
         else if item.utType.conforms(to: .text), let s = String(data: data, encoding: .utf8) { ScrollView { Text(s).font(.system(.body, design: .monospaced)).foregroundStyle(Color.ink).accessibilityIdentifier("document-text").frame(maxWidth: .infinity, alignment: .leading).padding() }.background(Color.paper) }
         else { ContentUnavailableView(item.filename, systemImage: "doc", description: Text("Foldlatch keeps this file safe but can’t preview it. Export it to open it elsewhere.")) }
     }
 }
-private struct PDFPage: UIViewRepresentable { let doc: PDFDocument
-    func makeUIView(context: Context) -> PDFView { let v = PDFView(); v.document = doc; v.autoScales = true; v.backgroundColor = .black; return v }
-    func updateUIView(_ v: PDFView, context: Context) {}
+/// Word, Excel and PowerPoint files, laid out as pages by the phone itself. The readable copy that takes is deleted straight after.
+private struct OfficePage: View {
+    @Environment(VaultStore.self) private var store
+    let item: VaultItem; let data: Data; let active: Bool
+    @State private var doc: PDFDocument?
+    @State private var failed: String?
+    var body: some View {
+        Group {
+            if let doc { PDFPage(doc: doc, item: item.id, active: active).accessibilityIdentifier("office-page") }
+            else if let failed { ContentUnavailableView("Can’t show this", systemImage: "doc.badge.ellipsis", description: Text(failed)).accessibilityIdentifier("office-failed") }
+            else { ProgressView("Opening…").tint(.white) }
+        }.task(id: item.blobID) {
+            let d = data
+            do {
+                try await MediaTools.work { try OfficeCheck.check(d) }
+                let pdf = try await store.withCopy(of: item) { u, _ in try await OfficePrinter.pdf(u) }
+                guard let made = PDFDocument(data: pdf) else { throw OfficeCheck.Problem.damaged }; doc = made
+            } catch let e as OfficeCheck.Problem { failed = e.localizedDescription } catch is CancellationError {} catch { failed = OfficeCheck.Problem.damaged.localizedDescription }
+        }
+    }
+}
+/// The page on screen, told to the viewer so its words can be copied.
+extension EnvironmentValues { @Entry var pageShown: (PageShown) -> Void = { _ in } }
+private struct PDFPage: UIViewRepresentable { let doc: PDFDocument, item: UUID, active: Bool
+    @Environment(\.pageShown) private var shown
+    func makeCoordinator() -> C { C() }
+    func makeUIView(context: Context) -> PDFView {
+        let v = PDFView(); v.document = doc; v.autoScales = true; v.backgroundColor = .black; let c = context.coordinator
+        c.watch = NotificationCenter.default.addObserver(forName: .PDFViewPageChanged, object: v, queue: .main) { [weak c] _ in MainActor.assumeIsolated { c?.tell?() } }
+        return v
+    }
+    func updateUIView(_ v: PDFView, context: Context) {
+        let c = context.coordinator, was = c.active; c.active = active
+        c.tell = active ? { [weak v, doc, item, shown] in guard let v else { return }; shown(.init(item: item, doc: doc, number: v.currentPage.map(doc.index(for:)) ?? 0)) } : nil
+        if active, !was { DispatchQueue.main.async { c.tell?() } }
+    }
+    static func dismantleUIView(_ v: PDFView, coordinator c: C) { c.watch.map(NotificationCenter.default.removeObserver) }
+    final class C { var watch: NSObjectProtocol?, tell: (() -> Void)?, active = false }
 }
 
 /// Swiping a picture down closes it, as in Photos. The viewer sets it; a picture reports how far it's pulled.
@@ -296,8 +338,10 @@ struct ExportView: View {
             do {
                 guard let d else { throw VaultError.unsupported }
                 guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { throw PhotosDenied() }
+                // One line in the activity record for them all, even if it stops part way.
+                var sent = 0; store.beginWork(); defer { if sent > 0 { store.note(.exported, .inflect("^[\(sent) file](inflect: true)")) }; store.endWork() }
                 for (n, i) in allowed.enumerated() { // one at a time, so big exports stay small on disk
-                    let r = try await store.export([i], to: d, moving: true); guard let u = r.urls.first else { continue }; let film = r.films.first; let small = r.smaller > 0; smaller += r.smaller
+                    let r = try await store.export([i], to: d, moving: true, noted: false); guard let u = r.urls.first else { continue }; sent += 1; let film = r.films.first; let small = r.smaller > 0; smaller += r.smaller
                     do { try await PHPhotoLibrary.shared().performChanges(Self.adding(i, u, small ? u.lastPathComponent : i.filename, film: film)) }
                     catch { guard let film else { throw error }; // Photos wouldn't join the two halves, so both go in side by side and nothing is lost.
                         try await PHPhotoLibrary.shared().performChanges { Self.adding(i, u, i.filename, film: nil)(); let v = PHAssetCreationRequest.forAsset(); v.addResource(with: .video, fileURL: film, options: nil); v.creationDate = i.createdAt } }

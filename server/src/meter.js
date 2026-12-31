@@ -1,6 +1,6 @@
 // Daily limits that hold across every link, so the service can't be used to flood someone's inbox or fill the storage.
 export const DAY = 86400e3;
-export const DAILY = { sharesPerNetwork: 40, shares: 2000, mailsPerPerson: 20, mails: 5000, chatPerNetwork: 400, chat: 50000, chatMegabytesPerNetwork: 3000, chatMegabytes: 200000 };
+export const DAILY = { sharesPerNetwork: 40, shares: 2000, shareMegabytesPerNetwork: 2000, mailsPerPerson: 20, mails: 5000, trustMailsPerPerson: 20, trustMails: 1000, chatPerNetwork: 400, chat: 50000, chatMegabytesPerNetwork: 3000, chatMegabytes: 200000 };
 export class Meter {
   /** store: get/put of one record, run one request at a time. */
   constructor(store, now = Date.now) { this.store = store; this.now = now; }

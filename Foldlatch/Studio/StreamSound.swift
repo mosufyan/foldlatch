@@ -3,20 +3,36 @@ import Foundation
 
 /// The sound of a streamed video as its page receives it, kept in memory so it can be heard ahead of the picture.
 final class StreamSound: @unchecked Sendable {
-    struct Piece: Sendable { let start, scale: Double; let head, moof, mdat: Data; var size: Int { moof.count + mdat.count } }
-    private struct Part { let start: Double; var samples: [Float]; var end: Double { start + Double(samples.count) / SoundAhead.rate } }
+    struct Piece: Sendable { let id: Int, start, scale: Double; let head, moof, mdat: Data; var size: Int { moof.count + mdat.count } }
+    private struct Part { let id: Int, start: Double; var samples: [Float]; var end: Double { start + Double(samples.count) / SoundAhead.rate } }
     private let lock = NSLock()
     private var queue: [UInt8] = []
     private var head: Data?, scale = 0.0, track = 0
     private var building: Data?, last: Data?
     private static func onlyType(_ d: Data) -> Bool { d.count >= 8 && d.subdata(in: 4..<8) == Data("ftyp".utf8) && u32([UInt8](d.prefix(4)), 0) == UInt32(d.count) }
-    private var ready: [Piece] = []
+    /// Every piece of the last while, still compressed, in order. Going back, or adding a voice to subtitles, works from these.
+    private var kept: [Piece] = [], count = 0, size = 0
+    /// Pieces that gave nothing, or no background, so they aren't tried for ever.
+    private var mute: Set<Int> = [], bare: Set<Int> = []
+    /// Goes up whenever everything is thrown away, so work begun before that is dropped.
+    private var era = 0
+    private func empty() { era += 1; kept = []; size = 0; mute = []; bare = []; parts = []; backs = [] }
+    /// Pages choose these sizes, so what is held is capped both ways.
+    private func hold(_ p: Piece) {
+        // The same moment again: the very same sound is known already, anything else takes its place.
+        if let i = kept.firstIndex(where: { abs($0.start - p.start) < 0.02 }) {
+            let old = kept[i]; if old.mdat == p.mdat, old.head == p.head { return }
+            kept.remove(at: i); size -= old.size; mute.remove(old.id); bare.remove(old.id); parts.removeAll { $0.id == old.id }; backs.removeAll { $0.id == old.id }
+        }
+        kept.insert(p, at: kept.firstIndex { $0.start > p.start } ?? kept.count); size += p.size
+        while size > 24 << 20 || kept.count > 1500, let i = kept.indices.min(by: { kept[$0].id < kept[$1].id }) { let old = kept.remove(at: i); size -= old.size; mute.remove(old.id); bare.remove(old.id) }
+    }
     private var parts: [Part] = []
 
     /// Fed the bytes a page gave its stream, in any split.
     func feed(_ d: Data, track t: Int, offset: Double = 0) {
         lock.withLock {
-            if t != track { track = t; queue = []; head = nil; building = nil; ready = []; parts = []; backs = []; done = nil; scale = 0 }
+            if t != track { track = t; queue = []; head = nil; building = nil; empty(); scale = 0 }
             queue.append(contentsOf: d)
             var at = 0
             while queue.count - at >= 8 {
@@ -29,50 +45,58 @@ final class StreamSound: @unchecked Sendable {
                 case "moov":
                     let all = (head.map { $0.count < 4096 && Self.onlyType($0) ? $0 : Data() } ?? Data()) + box
                     guard !Self.locked(box), let s = Self.timescale(box), s > 0 else { head = nil; scale = 0; continue }
-                    if let old = last, old != all { ready = []; parts = []; backs = []; done = nil }
+                    if let old = last, old != all { empty() }
                     head = all; last = all; scale = s
                 case "moof": building = box
                 case "mdat":
                     if let h = head, scale > 0, let m = building, let s = Self.decodeTime(m) {
-                        ready.append(Piece(start: Double(s) / scale + offset, scale: scale, head: h, moof: m, mdat: box))
+                        count += 1; hold(Piece(id: count, start: Double(s) / scale + offset, scale: scale, head: h, moof: m, mdat: box))
                     }
                     building = nil
                 default: break
                 }
             }
             queue.removeFirst(at)
-            // Pages choose these sizes, so what waits is capped both ways.
-            if ready.count > 200 { ready.removeFirst(ready.count - 200) }
-            var held = ready.reduce(0) { $0 + $1.size }; while held > 24 << 20, !ready.isEmpty { held -= ready.removeFirst().size }
         }
     }
-    func clear() { lock.withLock { queue = []; head = nil; last = nil; building = nil; ready = []; parts = []; backs = []; done = nil; scale = 0; track = 0 } }
-    func forgetDecoded() { lock.withLock { parts = []; backs = []; done = nil } }
+    func clear() { lock.withLock { queue = []; head = nil; last = nil; building = nil; empty(); scale = 0; track = 0 } }
+    func forgetDecoded() { lock.withLock { era += 1; parts = []; backs = []; mute = []; bare = [] } }
     /// Starts over at a fresh beginning, keeping what was already decoded.
     func cut() { lock.withLock { queue = []; building = nil } }
 
-    var waiting: Bool { lock.withLock { !ready.isEmpty } }
+    var waiting: Bool { lock.withLock { !kept.isEmpty } }
     /// Decodes what has arrived, in the order it will be heard. With `apart`, the sound without its voices is kept too.
-    func decode(around now: Double, apart: Bool = false) async {
-        while !Task.isCancelled, let (p, before): (Piece, Piece?) = lock.withLock({
-            ready.removeAll { $0.start < now - 25 }
-            ready.sort { a, b in let x = a.start < now - 11, y = b.start < now - 11; return x == y ? a.start < b.start : y }
-            guard let i = ready.firstIndex(where: { $0.start < now + Self.far }) else { return nil }
-            return (ready.remove(at: i), done)
+    /// `moved` ends it early once the picture is somewhere else.
+    func decode(around now: Double, apart: Bool = false, moved: @Sendable (Double) async -> Bool = { _ in false }) async {
+        var ahead = true
+        while !Task.isCancelled, await !moved(now), let (p, before, age): (Piece, Piece?, Int) = lock.withLock({
+            let heard = Set(parts.map(\.id)), music = Set(backs.map(\.id))
+            func due(_ i: Int, _ here: Int) -> Bool {
+                let p = kept[i]; guard p.start > now - 25, p.start < now + Self.far, !mute.contains(p.id) else { return false }
+                // Music is only made for what is still to come, in order, so that it runs on without a seam.
+                return !heard.contains(p.id) || (apart && i >= here && !music.contains(p.id) && !bare.contains(p.id))
+            }
+            // What is on now comes first, then what follows, then what has just been.
+            let here = kept.lastIndex { $0.start <= now } ?? 0
+            guard let i = kept.indices.first(where: { $0 >= here && due($0, here) }) ?? kept.indices.last(where: { $0 < here && due($0, here) }) else { return nil }
+            ahead = i >= here; return (kept[i], i > 0 ? kept[i - 1] : nil, era)
         }) {
-            if lock.withLock({ parts.contains { abs($0.start - p.start) < 0.1 } }) { continue }
             // Compressed sound leans on what came just before it, so the piece before is decoded again in front of it.
-            let joined = before.flatMap { b in p.start > b.start && p.start - b.start < 15 && b.head == p.head ? b : nil }
-            guard let x = await Self.sound(p, after: joined), !x.left.isEmpty else { continue }
-            let from = p.start + x.late, low = Self.lower(x), back = apart ? split(x, at: from) : nil
+            let joined = before.flatMap { b in p.start - b.start < 15 && b.head == p.head ? b : nil }
+            let got = await Self.sound(p, after: joined)
+            if Task.isCancelled { return }
+            guard let x = got, !x.left.isEmpty else { lock.withLock { if age == era { _ = mute.insert(p.id) } }; continue }
+            let from = p.start + x.late, low = Self.lower(x), back = apart && ahead ? split(x, at: from, p.id) : nil
             lock.withLock {
-                done = p
-                parts.removeAll { $0.end < now - 15 || $0.start > now + 180 }
-                if parts.count > 400 { parts.removeFirst(parts.count - 400) }
-                parts.append(Part(start: from, samples: low)); parts.sort { $0.start < $1.start }
-                backs.removeAll { $0.end < now - 5 || $0.start > now + 180 }
-                if backs.count > 400 { backs.removeFirst(backs.count - 400) }
-                if let back { backs.removeAll { abs($0.start - back.start) < 0.02 }; backs.append(back); backs.sort { $0.start < $1.start } }
+                guard age == era else { return }
+                // Anything still worth decoding begins after now - 25, so nothing is dropped only to be decoded again.
+                parts.removeAll { $0.id == p.id || $0.end < now - 26 || $0.start > now + 180 }
+                parts.append(Part(id: p.id, start: from, samples: low)); parts.sort { $0.start < $1.start }
+                // Only a page that piles pieces on top of each other gets this far. What is dropped isn't decoded again.
+                var long = parts.reduce(0) { $0 + $1.end - $1.start }; while long > 400, let q = parts.first { long -= q.end - q.start; mute.insert(q.id); parts.removeFirst() }
+                backs.removeAll { $0.end < now - 26 || $0.start > now + 180 }
+                if let back, !back.left.isEmpty { backs.removeAll { $0.id == p.id || abs($0.start - back.start) < 0.02 }; backs.append(back); backs.sort { $0.start < $1.start } } else if apart, ahead { bare.insert(p.id) }
+                var full = backs.reduce(0) { $0 + $1.end - $1.start }; while full > 240, let q = backs.first { full -= q.end - q.start; bare.insert(q.id); backs.removeFirst() }
             }
         }
     }
@@ -82,13 +106,15 @@ final class StreamSound: @unchecked Sendable {
     static let full = 48_000.0
     /// Kept as 16-bit: a minute of it is about 11 MB, and no more than this many seconds ahead are worked out.
     private static let far = 60.0
-    private struct Back { let start: Double; let left: [Int16], right: [Int16]; var end: Double { start + Double(left.count) / StreamSound.full } }
+    private struct Back { let id: Int, start: Double; let left: [Int16], right: [Int16]; var end: Double { start + Double(left.count) / StreamSound.full } }
     /// `late` is how much was missing at the front.
     struct Stereo: Sendable { var left: [Float], right: [Float]; var late = 0.0 }
-    private var backs: [Back] = [], done: Piece?
-    /// Touched only by the one task that decodes.
+    private var backs: [Back] = []
+    /// One stretch goes through at a time. A decoder that was told to stop may still be inside when the next one begins.
+    private let splitting = NSLock()
     private var splitter: VoiceSplit?, upTo = -1.0, ends: (Float, Float) = (0, 0)
-    private func split(_ x: Stereo, at start: Double) -> Back? {
+    private func split(_ x: Stereo, at start: Double, _ id: Int) -> Back? { splitting.withLock { apart(x, at: start, id) } }
+    private func apart(_ x: Stereo, at start: Double, _ id: Int) -> Back? {
         if splitter == nil { splitter = VoiceSplit(rate: Self.full, channels: 2, most: 4096) }
         guard let s = splitter else { return nil }
         let joins = abs(start - upTo) < 0.05 && x.left.count > Int(0.1 * Self.full); if !joins { s.reset() }
@@ -109,13 +135,17 @@ final class StreamSound: @unchecked Sendable {
         // What comes out is a moment behind; after a jump that moment is empty and is left off.
         let skip = joins ? 0 : min(n, s.lag), at = start - Double(s.lag) / Self.full + Double(skip) / Self.full
         func small(_ v: [Float]) -> [Int16] { v[skip...].map { Int16(max(-1, min(1, $0)) * 32_767) } }
-        return Back(start: at, left: small(l), right: small(r))
+        return Back(id: id, start: at, left: small(l), right: small(r))
     }
     /// The background from `t` on, as far as it is unbroken; less than asked for, or nothing, when it isn't there.
     func background(from t: Double, seconds: Double) -> Stereo {
         lock.withLock {
             var out = Stereo(left: [], right: []); var at = t; let want = Int(seconds * Self.full)
+            var before = backs.last { $0.end <= at }?.end ?? -.infinity
             for b in backs where b.end > at {
+                // Where two stretches were worked out apart, a moment between them is missing. A breath of quiet beats the music stopping.
+                if b.start > at + 0.01, b.start - before < 0.25, out.left.count < want { let n = min(want - out.left.count, Int((b.start - at) * Self.full)); out.left += [Float](repeating: 0, count: n); out.right += [Float](repeating: 0, count: n); at += Double(n) / Self.full; if out.left.count >= want { break } }
+                before = b.end
                 if b.start > at + 0.01 { break }
                 let a = max(0, Int(((at - b.start) * Self.full).rounded())), n = min(want - out.left.count, b.left.count - a)
                 guard n > 0 else { continue }

@@ -10,7 +10,7 @@ struct Portrait: View {
     var body: some View {
         ZStack {
             if let shown { Image(decorative: shown, scale: 1).resizable().scaledToFill() } else { Color.tint(tint).front; Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.42, weight: .semibold, design: .serif)).foregroundStyle(Color.night) }
-        }.frame(width: size, height: size).clipShape(FoldedSheet(fold: size * 0.24, radius: size * 0.2)).overlay { FoldFlap(fold: size * 0.24).fill(Color.tint(tint).back) }
+        }.frame(width: size, height: size).clipShape(FoldedSheet(fold: size * 0.24, radius: size * 0.2)).contentShape(.rect).overlay { FoldFlap(fold: size * 0.24).fill(Color.tint(tint).back) }
         .padding(ring ? 5 : 0).overlay { if ring { FoldedSheet(fold: size * 0.27, radius: size * 0.25).stroke(Color.coral, lineWidth: 2.5) } }
         .task(id: picture) { shown = nil; if let picture { shown = await MediaTools.work { MediaTools.downsample(picture, max: 480) } } }.accessibilityHidden(true)
     }
@@ -151,6 +151,7 @@ struct InviteView: View {
         if let q = CardCode.image(text: p.link) { Image(uiImage: q).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 270).padding(30).background(.white, in: FoldedSheet(fold: 26, radius: 22)).overlay { FoldFlap(fold: 26).fill(Color.tint(0).back) }.accessibilityLabel("Invitation code").accessibilityIdentifier("invite-code") }
         Button("Send it instead", systemImage: "square.and.arrow.up") { sending = true }.buttonStyle(PrimaryButton())
         Text("It works once and ends \(p.until.formatted(.relative(presentation: .named))). You’ll see who answered before anything opens.").font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.inkSoft)
+        Button("Already used? Make a new one") { Task { do { id = try await center.invite().id } catch { failure = .init(error) } } }.font(.subheadline).frame(minHeight: 44).accessibilityIdentifier("invite-again")
         Button("Cancel this invitation", role: .destructive) { if let id { Task { do { try await center.leave(id, everything: false); dismiss() } catch { failure = .init(error) } } } }.font(.subheadline).frame(minHeight: 44)
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-uitest") { Text(p.link).font(.system(size: 4)).accessibilityIdentifier("invite-link") }

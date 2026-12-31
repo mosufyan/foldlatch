@@ -66,9 +66,9 @@ struct VaultItem: Codable, Identifiable, Hashable, Sendable {
         return i
     }
 
-    /// Strips everything the recipient has no need to see.
-    func forSharing() -> VaultItem {
-        var i = self
+    /// Strips everything the recipient has no need to see. Where it was taken goes only if the sender says so.
+    func forSharing(place: Bool = false) -> VaultItem {
+        var i = self; if !place { i.place = nil }
         i.id = UUID(); i.albumID = nil; i.sealed = nil; i.box = nil; i.thumbID = nil; i.originalBlobID = nil; i.originalBox = nil; i.originalKey = nil; i.motion = nil; i.favorite = false; i.trashedAt = nil
         i.labels = []; i.text = nil; i.note = nil; i.expiresAt = nil; i.sharedBy = nil; i.restricted = nil; i.addedAt = .now
         return i
@@ -155,6 +155,8 @@ struct VaultIndex: Codable, Sendable {
     var recoveryChecked: Date?
     /// What happened in this vault, newest last.
     var activity: [VaultEvent]?
+    /// When the reminder to back up was last put away. It stays away for 30 days.
+    var backupHushed: Date?
     /// Travel mode's public key, from the recovery key. Its private half is never on the phone.
     var travelKey: Data?
     /// Set while albums or records are left behind.
@@ -167,6 +169,8 @@ struct VaultIndex: Codable, Sendable {
     var breached: [UUID: String]?
     /// The person I chose for emergency access.
     var trusted: TrustSet?
+    /// Trusted contacts already stopped here whose sealed key the relay hasn't confirmed deleting. Kept until it does.
+    var trustEnding: [TrustSet]?
     /// Older photos have been given the dates in their own files.
     var redated: Bool?
     /// Set once older photos have had their places read for the map.
@@ -175,6 +179,8 @@ struct VaultIndex: Codable, Sendable {
     var covers: [String: CoverStyle]?
     /// Files whose key changed since the last backup, so the backup's copies can be brought in line.
     var rekeyed: [UUID]?
+    /// Every copy in the backup was compared once. Coming home from travel used not to be noted for the backup.
+    var aligned: Bool?
     var retired: [RetiredKey]?
     var spent: [SpentBox]?
     /// Files that belong to the vault without an item of their own, which a sweep or a backup must keep.

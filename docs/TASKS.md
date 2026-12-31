@@ -195,3 +195,23 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] `/health` for an outside monitor, which reveals nothing but ok or unavailable
 - [x] UptimeRobot watches the website and the health page
 - [x] Each deploy publishes a numbered release with notes, taken from `CHANGELOG.md`
+
+## Full audit of the app and website (30 December 2026)
+- [x] Every area reviewed: chat, sharing, emergency access, vault, travel, backup, locks, records, AutoFill, studio, PDF, browser, safety checks, website, server
+- [x] Links: records always need a password, easy ones are refused, and photos ask before going without one
+- [x] Emergency access: ending it, blocking or leaving really ends it, even offline
+- [x] Travel and backup: files first backed up while travelling come back, interrupted sealing finishes, no new recovery key while something is left behind
+- [x] Locks: album PIN guesses counted per album, the cover returns, a changed face doesn't count toward erasing
+- [x] Records: breach alerts last until the password changes, imports keep every detail, dates right in every time zone
+- [x] PDF: cropped parts leave the file, form answers stay, words that aren't found are reported
+- [x] Voice notes survive locking and calls; each hidden face stays hidden
+- [x] Browser: nothing stays in memory after leaving, the address can't be faked, files need a yes; no white flash in dark mode while a page opens
+- [x] New: Recently Deleted for records, and Change password on the site
+- [x] Where a photo was taken is left out of private sends, links, chats and shared vaults
+- [x] Copy the words in a photo or PDF; Word, Excel, PowerPoint and RTF files open in the vault
+- [x] A reminder after 30 days without a backup; easy PINs refused; darker coral and Increase Contrast
+- [x] Rows of pictures: the one tapped is the one chosen (saving from a web page, looks, clip strip, collage themes, break-in log)
+- [ ] Voice note while the phone locks and during a call, on a real iPhone
+- [ ] An erase count after the enrolled face is changed, on a real iPhone
+- [ ] Warning about sensitive pictures in chat (needs an entitlement from Apple)
+- [ ] Attachments on records

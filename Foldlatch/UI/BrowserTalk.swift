@@ -97,6 +97,8 @@ struct TalkParts {
         voice.stopSpeaking(at: .immediate); saying = nil
         guard choice.on, work != nil else { return }
         backdrop?.rest()
+        // A stream's sound around here is often already held, so listening just moves along.
+        if film == nil, page?.listeningToStream == true, spoken != nil, status == nil || thirsty, parts.translate != nil || choice.targets.allSatisfy({ $0 == spoken || sessions[$0] != nil }) { hop += 1; queue?.cancel(); queue = nil; track.clear(); subtitle = nil; return }
         if film != nil || page?.listeningToStream == true { start() } else { track.clear(); live = [] }
     }
 
@@ -107,10 +109,14 @@ struct TalkParts {
         waiting?.resume(returning: false); waiting = nil; asking = nil
         if film == nil, page?.heard != nil || page?.cue != nil || listening { page?.send("hush") }
         page?.heard = nil; page?.cue = nil; listening = false; known = false
-        page?.listeningToStream = false; page?.stream.clear(); backdrop?.stop(); backdrop = nil; allOrNothing = false; bare = 99
+        page?.listeningToStream = false; page?.stream.clear(); backdrop?.stop(); backdrop = nil; allOrNothing = false; bare = 99; thirsty = false
         lower(false)
     }
     @ObservationIgnored private var listening = false
+    /// Counts jumps within a stream.
+    @ObservationIgnored private var hop = 0
+    /// The page plays a part whose sound hasn't come by yet. The original is heard until it does.
+    @ObservationIgnored private var thirsty = false
     /// Whether the page already said which language is spoken.
     @ObservationIgnored private var known = false
     @ObservationIgnored private(set) var backdrop: Backdrop?
@@ -200,7 +206,7 @@ struct TalkParts {
             let decoding = Task.detached(priority: .userInitiated) { [weak self] in
                 while !Task.isCancelled {
                     guard let t = await self?.now(), let apart = await self?.voices(out: ()) else { return }
-                    await sound.decode(around: t, apart: apart)
+                    await sound.decode(around: t, apart: apart) { [weak self] t in guard let n = await self?.now() else { return true }; return n < t - 1 || n > t + 5 }
                     try? await Task.sleep(for: .milliseconds(200))
                 }
             }
@@ -261,10 +267,13 @@ struct TalkParts {
     private func streamed(_ sound: StreamSound, fallback: TalkLanguage, _ r: Int) async throws {
         func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
         let rate = SoundAhead.rate
-        var waited = 0
+        // Only time the video really played counts, so a pause or a slow connection isn't taken for a video that keeps its sound to itself.
+        var gone = 0.0, last = now()
         while sound.reach(from: now()) - now() < 2 {
             try await Task.sleep(for: .milliseconds(100)); try still()
-            waited += 1; if waited > 80 { throw Listener.Problem.unheard }
+            let t = now(); if t > last, t - last < 1 { gone += t - last }; last = t
+            if gone > 8, !sound.waiting { throw Listener.Problem.unheard }
+            if gone > 25 { throw Listener.Problem.unreached }
         }
         let sample = sound.take(from: now(), seconds: min(8, sound.reach(from: now()) - now()))
         let s = try await language(sample, rate: rate, fallback: fallback); try still()
@@ -285,21 +294,30 @@ struct TalkParts {
     /// Listens ahead of the picture, one whole sentence after another. `sound` gives what there is from a moment on and whether that is the last of it, or nil when the video changed.
     private func follow(_ s: TalkLanguage, rate: Double, from: Double, _ r: Int, endless: Bool = false, _ sound: (Double, Double) async throws -> (x: [Float], over: Bool)?) async throws {
         func still() throws { if Task.isCancelled || r != round { throw CancellationError() } }
-        var at = from, want = 6.0, tried = 0.0
+        var at = from, want = 6.0, tried = 0.0, seen = hop, dry: Double?
         while true {
             try still()
+            if seen != hop { seen = hop; at = now(); want = 6; tried = 0; dry = nil }
             if at - now() > 40 { try await Task.sleep(for: .milliseconds(300)); continue }
             // Fallen behind: on to just after the picture.
             if now() + 1 - at > 4 { at = now() + 0.5; want = 6; tried = 0 }
             guard let (x, over) = try await sound(at, want) else { at = now(); want = 6; tried = 0; continue }
             try still()
             let long = Double(x.count) / rate
+            if endless {
+                if long >= 0.3 { dry = nil; if thirsty { thirsty = false; status = nil; settle() } }
+                else if !over, at < now() + 1.5 {
+                    if dry == nil { dry = now() }
+                    if let d = dry, now() - d > 3, !thirsty { thirsty = true; status = "Waiting for the sound of this part"; settle() }
+                } else { dry = nil }
+            }
             if over, long < 0.3 { if endless { try await Task.sleep(for: .milliseconds(300)); continue }; return }
             // Wait for more unless the picture has nearly caught up.
             let pressed = at < now() + 1.5
             if !over, long < want - 0.2, long < (pressed ? 2.5 : 6) || long - tried < 1.5 { try await Task.sleep(for: .milliseconds(150)); continue }
             if !x.contains(where: { abs($0) > 0.01 }) { at += over ? long : max(0.1, long - 0.3); tried = 0; continue }
             let heard = try await hear(x, rate, s); try still()
+            if seen != hop { continue }
             let (lines, used) = TalkTrack.sentences(heard.words, upTo: long, last: over, force: long >= 18 || (pressed && long >= 9))
             guard used > 0 else { tried = long; want = min(20, long + 4); continue }
             for l in lines { line(TalkLine(start: l.start + at, end: l.end + at, spoken: s, text: l.text), s) }
@@ -432,16 +450,16 @@ struct TalkParts {
         for p in TalkTrack.sentences(words, upTo: words.last.map { $0.at + $0.length } ?? 0, last: true).lines { line(TalkLine(start: p.start + offset, end: p.end + offset, spoken: s, text: p.text), s) }
     }
     private func line(_ l: TalkLine, _ s: TalkLanguage) {
-        let r = round
+        let r = round, h = hop
         enqueue { [weak self] in
-            guard let self, r == self.round else { return }
+            guard let self, r == self.round, h == self.hop else { return }
             // Already past by the time its turn comes.
             if !self.track.live, l.end < self.now() { return }
             var l = l
             for t in self.choice.targets where t != s {
                 if let x = await self.translate(l.text, into: t) { l.into[t] = x; self.missed = 0 } else { self.missed += 1 }
             }
-            guard r == self.round else { return }
+            guard r == self.round, h == self.hop else { return }
             if self.missed >= 5 { self.fail(Listener.Problem.broken); return }
             self.track.add(l, now: self.now())
         }

@@ -13,7 +13,9 @@ struct CodeCheck: Sendable {
     }
     init(_ text: String) {
         // Windows line endings count as one odd character in Swift, and would hide what a code is.
-        let t = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased(), c = URLComponents(string: t), scheme = c?.scheme?.lowercased() ?? ""
+        let t = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased(), c = URLComponents(string: t)
+        // Some app links aren't tidy addresses, but the phone still opens them.
+        let scheme = c?.scheme?.lowercased() ?? low.range(of: #"^[a-z][a-z0-9+.-]*(?=:\S)"#, options: .regularExpression).map { String(low[$0]) } ?? ""
         func q(_ n: String) -> String { c?.queryItems?.first { $0.name.lowercased() == n }?.value ?? "" }
         let pays = Finding(level: .caution, text: "Scanning a code only ever sends money. Nobody needs you to scan one, or type a PIN, to pay you.")
         if low.hasPrefix("upi:") {
@@ -30,8 +32,9 @@ struct CodeCheck: Sendable {
             let l = t.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init); func at(_ i: Int) -> String { i < l.count ? l[i] : "" }
             self.init("Bank transfer", "building.columns", "Fills in a bank transfer.", [("To", at(5)), ("IBAN", at(6)), ("Amount", at(7)), ("Reference", at(9).isEmpty ? at(10) : at(9))], [pays] + (PaymentTools.isIBAN(at(6)) ? [] : [.init(level: .danger, text: "The account number isn’t valid.")]) + [.init(level: .caution, text: "On an invoice, compare the account with one you’ve paid before. Fake invoices change only this.")]); return
         }
-        if ["bitcoin", "ethereum", "litecoin", "solana", "tron", "monero", "dogecoin", "lightning"].contains(scheme) {
-            self.init("Crypto payment", "bitcoinsign.circle", "Sends \(scheme.capitalized) to the address below.", [("Address", String((c?.path ?? "").prefix(80))), ("Amount", q("amount").isEmpty ? q("value") : q("amount")), ("Label", q("label")), ("Message", q("message"))], [.init(level: .danger, text: "Crypto payments can’t be undone or refunded. No bank, police force, tax office or shop asks for them by QR code."), pays] + (low.contains("approve") ? [.init(level: .danger, text: "It asks for permission to spend from your wallet later.")] : [])); return
+        let coins = ["bitcoincash": "Bitcoin Cash", "ripple": "XRP", "xrpl": "XRP", "xrp": "XRP", "stellar": "Stellar", "web+stellar": "Stellar", "cardano": "Cardano", "web+cardano": "Cardano", "zcash": "Zcash", "dash": "Dash", "bnb": "BNB", "ton": "Toncoin", "nano": "Nano", "tezos": "Tezos", "algorand": "Algorand", "polkadot": "Polkadot", "avalanche": "Avalanche", "usdt": "Tether"]
+        if ["bitcoin", "ethereum", "litecoin", "solana", "tron", "monero", "dogecoin", "lightning"].contains(scheme) || coins[scheme] != nil {
+            self.init("Crypto payment", "bitcoinsign.circle", "Sends \(coins[scheme] ?? scheme.capitalized) to the address below.", [("Address", String((c?.path ?? "").prefix(80))), ("Amount", q("amount").isEmpty ? q("value") : q("amount")), ("Label", q("label")), ("Message", q("message"))], [.init(level: .danger, text: "Crypto payments can’t be undone or refunded. No bank, police force, tax office or shop asks for them by QR code."), pays] + (low.contains("approve") ? [.init(level: .danger, text: "It asks for permission to spend from your wallet later.")] : [])); return
         }
         if low.hasPrefix("wifi:") {
             let w = Self.pairs(String(t.dropFirst(5))), open = (w["T"] ?? "nopass").lowercased() == "nopass", old = w["T"]?.uppercased() == "WEP"
@@ -42,13 +45,13 @@ struct CodeCheck: Sendable {
             self.init("Two-factor setup", "timer", "Holds the secret behind your sign-in codes.", CodeSetup(t).map { [("From", $0.issuer), ("Account", $0.account)] } ?? [], [.init(level: .caution, text: "Never show this code to anyone. Whoever scans it can make your sign-in codes. To keep it, use Records, Two-factor codes.")]); return
         }
         let device = "This signs in someone else’s screen with your account. If anyone sent it to you, or it’s on a site promising a vote, a prize or a video, they get your chats."
-        if low.hasPrefix("tg://login") || low.hasPrefix("2@") || (c?.host == "discord.com" && c?.path.hasPrefix("/ra/") == true) || low.hasPrefix("sgnl://linkdevice") {
+        if low.hasPrefix("tg://login") || low.hasPrefix("tg:login") || low.hasPrefix("2@") || (c?.host == "discord.com" && c?.path.hasPrefix("/ra/") == true) || low.hasPrefix("sgnl://linkdevice") {
             self.init("Signs in another device", "rectangle.portrait.and.arrow.right", "Links a computer or phone to your \(low.hasPrefix("tg") ? "Telegram" : low.hasPrefix("2@") ? "WhatsApp" : low.hasPrefix("sgnl") ? "Signal" : "Discord") account.", [], [.init(level: .danger, text: device)]); return
         }
         if low.hasPrefix("fido:/") { self.init("Passkey sign-in", "person.badge.key", "Uses a passkey on this phone to sign in on another screen.", [], [.init(level: .danger, text: "Scan this only if you started the sign-in yourself, on a screen in front of you.")]); return }
         if low.hasPrefix("lpa:1$") { let p = t.split(separator: "$").map(String.init); self.init("eSIM", "simcard", "Adds a phone plan to this phone.", [("From", p.count > 1 ? p[1] : "")], [.init(level: .caution, text: "Use only a code from your phone company or a travel plan you bought. Nobody else needs you to scan one.")]); return }
         if low.hasPrefix("mt:") || low.hasPrefix("x-hm://") { self.init("Smart home device", "homekit", "Adds a device to your home.", [], [.init(level: .note, text: "Keep this code private. It lets someone add the device to their own home.")]); return }
-        if scheme == "tel" || scheme == "facetime" || scheme == "facetime-audio" {
+        if scheme == "tel" || scheme == "telprompt" || scheme == "facetime" || scheme == "facetime-audio" {
             let n = String(t.dropFirst(scheme.count + 1)).removingPercentEncoding ?? "", odd = n.contains("*") || n.contains("#")
             self.init("Phone call", "phone", "Calls a number.", [("Number", n)], [odd ? .init(level: .danger, text: "This is a command to your phone company, not a phone number. Codes like this can send your calls, and your sign-in codes, to someone else.") : .init(level: .caution, text: "Calls can be costly, and the person who answers may not be who they say. Look the number up yourself.")]); return
         }
@@ -70,8 +73,9 @@ struct CodeCheck: Sendable {
             let h = LinkCheck.shownLetters((u.host(percentEncoded: false) ?? "").lowercased())
             self.init("Website", "globe", "Opens a page on \(LinkCheck.site(h)).", [("Real site", LinkCheck.site(h)), ("Full address", String(u.absoluteString.prefix(300)))], LinkCheck.findings(u, raw: t), url: u); return
         }
-        if ["javascript", "data", "file", "vbscript"].contains(scheme) { self.init("Hidden program", "exclamationmark.octagon", "Tries to run code instead of opening a site.", [], [.init(level: .danger, text: "There’s no honest reason for this in a code or link.")]); return }
+        if ["javascript", "data", "file", "vbscript"].contains(scheme) || low.filter({ !$0.isWhitespace }).hasPrefix("javascript:") { self.init("Hidden program", "exclamationmark.octagon", "Tries to run code instead of opening a site.", [], [.init(level: .danger, text: "There’s no honest reason for this in a code or link.")]); return }
         if !scheme.isEmpty, t.contains(":/") { self.init("Opens another app", "app.badge", "Asks an app on your phone to do something.", [("App link", scheme), ("Full text", String(t.prefix(300)))], [.init(level: .caution, text: "Foldlatch doesn’t know this kind of link. Open it only if you expected it.")]); return }
+        if !scheme.isEmpty, !scheme.contains("."), !t.contains(where: \.isWhitespace), t.count > scheme.count + 1 { self.init("May open an app", "app.badge", "If an app on this phone knows “\(scheme.plain(40))” links, it opens and gets the text below.", [("Full text", String(t.prefix(300)))], [.init(level: .caution, text: "Foldlatch doesn’t know this kind of link. Open it only if you expected it.")]); return }
         self.init("Plain text", "text.alignleft", "Only holds text. It opens nothing.", [("Text", t)], MessageCheck.findings(t)); look(in: t)
         if url != nil { title = "Text with a link"; does = "Holds text and a link. Check the link before you tap it." }
     }
@@ -117,11 +121,20 @@ enum MessageCheck {
         (.caution, "It says someone close to you has a new number. Call the number you already have.", [#"\b(mum|mom|dad|grandma|grandpa)\b.{0,60}\b(new (number|phone)|lost my phone|broke\w* my phone|different number)\b"#, #"\bthis is my new (number|phone)\b"#]),
         (.caution, "It asks you to confirm personal or card details.", [#"\b(verify|confirm|update|validate)\b.{0,30}\b(account|identity|details|information|card|kyc|payment|billing|bank)\b"#, #"\bkyc\b"#])]
     static func findings(_ text: String) -> [Finding] {
-        let t = text.prefix(20_000).lowercased().replacingOccurrences(of: "\n", with: " ")
-        return rules.filter { r in r.2.contains { t.range(of: $0, options: .regularExpression) != nil } }.map { .init(level: $0.0, text: $0.1) }.sorted { $0.level > $1.level }
+        // Every kind of line break and space counts as one space, and letters nobody can see don't count at all, so neither can split a phrase.
+        let seen = String(String.UnicodeScalarView(text.prefix(20_000).unicodeScalars.filter { ![0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD].contains($0.value) }))
+        let t = seen.lowercased().components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        let bent = LinkCheck.isBent(seen) ? [Finding(level: .danger, text: "A link in it uses backslashes to make another site look like the real one.")] : []
+        return (bent + rules.filter { r in r.2.contains { t.range(of: $0, options: .regularExpression) != nil } }.map { .init(level: $0.0, text: $0.1) }).sorted { $0.level > $1.level }
+    }
+    /// Links written with backslashes, put the way a browser would read them, so they are found too.
+    private static func straight(_ s: String) -> String {
+        guard LinkCheck.isBent(s), let r = try? NSRegularExpression(pattern: #"\bhttps?:\S+"#, options: .caseInsensitive) else { return s }
+        let out = NSMutableString(string: s); for m in r.matches(in: s, range: NSRange(location: 0, length: out.length)).reversed() { out.replaceCharacters(in: m.range, with: LinkCheck.tidy((s as NSString).substring(with: m.range))) }
+        return out as String
     }
     static func links(_ text: String) -> [URL] {
-        guard let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }; let s = String(text.prefix(20_000)); var seen = Set<URL>()
+        guard let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }; let s = straight(String(text.prefix(20_000))); var seen = Set<URL>()
         return d.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap(\.url).filter { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && seen.insert($0).inserted }.prefix(20).map { $0 }
     }
 }

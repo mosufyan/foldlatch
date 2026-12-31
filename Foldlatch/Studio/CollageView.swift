@@ -19,6 +19,9 @@ import UniformTypeIdentifiers
     var pieces: [Clip.Piece] = []
     var extra = 1.0
     var clip: Clip { Clip(pieces: pieces, sheet: c, extra: extra) }
+    /// The clip as it was first laid out, to know whether leaving would lose anything.
+    @ObservationIgnored private var start: Clip?
+    var changed: Bool { start.map { $0 != clip } ?? false || desk?.sound != nil }
     func isFilm(_ k: Int) -> Bool { items[k].kind == .video }
     init(_ i: [VaultItem], moving: Bool = false) { desk = moving ? ClipDesk(i) : nil; items = i; c = Collage(cut: .photo(0), order: Array(i.indices), frames: i.map { _ in .init() }) }
     func load(_ store: VaultStore) async throws {
@@ -34,7 +37,7 @@ import UniformTypeIdentifiers
             let d = try await store.data(i); guard let r = await MediaTools.work({ MediaTools.downsample(d, max: 1000).map(PhotoRenderer.init) }) else { throw VaultError.unsupported }
             small[k] = r; shown[k] = await MediaTools.work { r.picture(.init()) }
         }
-        fresh(); ready = true; if desk == nil { await tiles() }
+        fresh(); ready = true; start = clip; if desk == nil { await tiles() }
     }
     private func ratio(_ k: Int) -> Double { shown[k].map { Double($0.width) / Double($0.height) } ?? 1 }
     /// New layouts for the photos as they now are.
@@ -76,6 +79,7 @@ struct CollageView: View {
     @State private var tab: Int
     @State private var failure: Failure?
     @State private var saving = false
+    @State private var leaving = false
     @State private var made: VaultItem?
     @State private var editing: Int?
     @State private var draft: ClipDraft?
@@ -88,9 +92,10 @@ struct CollageView: View {
             }
             .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).tint(.studio)
             .navigationTitle(m.swapping ? "Tap the one to swap with" : m.desk != nil ? "Moving collage" : "Collage").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; if let desk = m.desk { ToolbarItem(placement: .topBarTrailing) { Button("Play", systemImage: "play.fill") { play(desk) }.disabled(!m.ready) }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: m.clip.total) { save(desk, gif: $0) }.disabled(!m.ready || desk.progress != nil) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { if m.changed { leaving = true } else { dismiss() } } }; if let desk = m.desk { ToolbarItem(placement: .topBarTrailing) { Button("Play", systemImage: "play.fill") { play(desk) }.disabled(!m.ready) }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: m.clip.total) { save(desk, gif: $0) }.disabled(!m.ready || desk.progress != nil) } }
                 else { ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(!m.ready || saving) } } }
             .overlay { if saving || !m.ready { ZStack { Color.black.opacity(0.7).ignoresSafeArea(); VStack(spacing: 14) { ProgressView().controlSize(.large).tint(.white); Text(saving ? "Sealing it in your vault" : "Laying out your sheet").foregroundStyle(.white) } } }; if let desk = m.desk { ClipProgress(desk: desk) } }
+            .confirmationDialog("Leave without saving?", isPresented: $leaving, titleVisibility: .visible) { Button("Discard changes", role: .destructive) { dismiss() }; Button("Keep editing", role: .cancel) {} }
             .fullScreenCover(item: $draft) { ClipPlayer(url: $0.url) }
             .fullScreenCover(item: $editing) { k in EditorView(item: m.items[k], start: m.c.frames[k].edit, use: { m.touchUp(k, $0) }) }
             .navigationDestination(item: $made) { i in CollageDone(item: i, clip: m.desk != nil) { dismiss() } }
@@ -106,7 +111,7 @@ struct CollageView: View {
                 case 0: strip { Button { m.shuffle(); Haptic.crease() } label: { VStack(spacing: 4) { Image(systemName: "shuffle").font(.title3) ; Text("Shuffle").font(.caption2) }.frame(width: 62, height: 66).background(.white.opacity(0.12), in: .rect(cornerRadius: 10)) }; ForEach(Array(m.ideas.enumerated()), id: \.offset) { n, i in idea(n, i) } }
                 case 1: strip { ForEach(Collage.Shape.allCases.filter { m.desk == nil || $0 != .page }) { s in Button { m.shape(s); Haptic.select() } label: { VStack(spacing: 6) { RoundedRectangle(cornerRadius: 3).strokeBorder(m.c.shape == s ? Color.studio : .white, lineWidth: 2).aspectRatio(s.ratio, contentMode: .fit).frame(width: 38, height: 38); Text(s.title).font(.caption) }.frame(minWidth: 64, minHeight: 66) }.accessibilityAddTraits(m.c.shape == s ? .isSelected : []) } }
                 case 2: VStack(spacing: 4) { StudioSlider(title: "Spacing", value: $m.c.gap, range: 0...0.06, plain: 0.012, shown: { "\(Int($0 * 1000))" }) {}; StudioSlider(title: "Corners", value: $m.c.corner, range: 0...0.6) {}
-                    strip { Button { m.c.soft.toggle(); Haptic.select() } label: { ZStack { if let f = m.c.order.first, let i = m.shown[f] { Image(decorative: i, scale: 1).resizable().scaledToFill().blur(radius: 4) } else { Color.gray }; Image(systemName: "drop.halffull").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) }.frame(width: 32, height: 32).clipShape(.circle).overlay { Circle().stroke(m.c.soft ? Color.studio : .white.opacity(0.5), lineWidth: m.c.soft ? 3 : 1) }.frame(width: 42, height: 42) }.accessibilityLabel("Soft photo background").accessibilityIdentifier("collage-soft").accessibilityAddTraits(m.c.soft ? .isSelected : [])
+                    strip { Button { m.c.soft.toggle(); Haptic.select() } label: { ZStack { if let f = m.c.order.first, let i = m.shown[f] { Image(decorative: i, scale: 1).resizable().scaledToFill().blur(radius: 4) } else { Color.gray }; Image(systemName: "drop.halffull").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white) }.frame(width: 32, height: 32).clipShape(.circle).overlay { Circle().stroke(m.c.soft ? Color.studio : .white.opacity(0.5), lineWidth: m.c.soft ? 3 : 1) }.frame(width: 42, height: 42).contentShape(.rect) }.accessibilityLabel("Soft photo background").accessibilityIdentifier("collage-soft").accessibilityAddTraits(m.c.soft ? .isSelected : [])
                         ForEach([(0xFFFFFF, "White"), (0xF7F2EA, "Paper"), (0x111111, "Black"), (0x191A35, "Night"), (0xD94F45, "Coral"), (0xDB9A34, "Honey"), (0x5D9B78, "Sage"), (0x3C8FA3, "Lagoon"), (0x6C63BE, "Dusk")] as [(UInt32, String)], id: \.0) { c, n in Button { m.c.paper = c; m.c.soft = false; Haptic.select() } label: { Circle().fill(Color(uiColor: UIColor(hex: c))).frame(width: 32, height: 32).overlay { Circle().stroke(m.c.paper == c && !m.c.soft ? Color.studio : .white.opacity(0.5), lineWidth: m.c.paper == c && !m.c.soft ? 3 : 1) }.frame(width: 42, height: 42) }.accessibilityLabel(n).accessibilityAddTraits(m.c.paper == c && !m.c.soft ? .isSelected : []) } } }
                 case 5:
                     strip {
@@ -125,7 +130,7 @@ struct CollageView: View {
         return Button { withAnimation(.snappy) { m.scene(s) }; Haptic.select() } label: {
             VStack(spacing: 5) {
                 Group { if let s, let i = m.sceneTiles[s] { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { ZStack { Color.white.opacity(0.1); Image(systemName: "square.grid.2x2").font(.title3) } } }
-                    .frame(width: 66, height: 66).clipShape(.rect(cornerRadius: 10)).overlay { if on { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.studio, lineWidth: 2.5) } }
+                    .frame(width: 66, height: 66).clipShape(.rect(cornerRadius: 10)).overlay { if on { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.studio, lineWidth: 2.5) } }.contentShape(.rect)
                 Text(title).font(.caption2).foregroundStyle(on ? .white : .white.opacity(0.7))
             }
         }.accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("scene-\(s?.rawValue ?? "grid")")

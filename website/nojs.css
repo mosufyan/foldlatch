@@ -1,0 +1,2 @@
+/* Only used when scripts are off: every feature is shown, one after another, and buttons that need a script are left out. */
+.page[hidden]{display:grid}.page+.page{margin-top:clamp(3.5rem,8vw,6rem)}.tabs,button.theme{display:none}.pages{margin-top:clamp(2rem,5vw,4rem)}

@@ -6,7 +6,9 @@ import UniformTypeIdentifiers
 @MainActor @Observable final class ClipDesk {
     let items: [VaultItem]
     private(set) var pieces: [Clip.Piece] = []
-    private(set) var posters: [Int: CGImage] = [:]
+    private(set) var posters: [Int: CGImage] = [:] { didSet { fresh += 1 } }
+    /// Goes up whenever a poster changes, so the preview is drawn again after a trim.
+    private(set) var fresh = 0
     private(set) var strips: [Int: [CGImage]] = [:]
     var sound: URL?
     var soundName = ""
@@ -184,6 +186,8 @@ struct StoryView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var desk: ClipDesk
     @State private var c = Clip()
+    @State private var start: Clip?
+    @State private var leaving = false
     @State private var picked: UUID?
     @State private var tab = 0
     @State private var shown: CGImage?
@@ -203,12 +207,13 @@ struct StoryView: View {
                 line; if let k = at { piece(k) } else { panel }
             }
             .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).tint(.studio).navigationTitle("Story").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: c.total) { save(gif: $0) }.disabled(c.pieces.isEmpty || !c.fits || desk.progress != nil) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { if start.map({ $0 != c }) ?? false || desk.sound != nil { leaving = true } else { dismiss() } } }; ToolbarItem(placement: .confirmationAction) { ClipSave(total: c.total) { save(gif: $0) }.disabled(c.pieces.isEmpty || !c.fits || desk.progress != nil) } }
             .overlay { if c.pieces.isEmpty { ProgressView().controlSize(.large).tint(.white) }; ClipProgress(desk: desk) }
+            .confirmationDialog("Leave without saving?", isPresented: $leaving, titleVisibility: .visible) { Button("Discard changes", role: .destructive) { dismiss() }; Button("Keep editing", role: .cancel) {} }
             .fullScreenCover(item: $draft) { ClipPlayer(url: $0.url) }.navigationDestination(item: $made) { i in CollageDone(item: i, clip: true) { dismiss() } }
         }.environment(\.colorScheme, .dark).interactiveDismissDisabled().failureAlert($failure)
-        .task { do { try await desk.load(store); var n = Clip(pieces: desk.pieces); n.fit(); if c.pieces.isEmpty { c = n } } catch { failure = .init(error) } }
-        .task(id: Look(clip: c, picked: picked, ready: desk.posters.count)) { await draw() }
+        .task { do { try await desk.load(store); var n = Clip(pieces: desk.pieces); n.fit(); if c.pieces.isEmpty { c = n; start = n } } catch { failure = .init(error) } }
+        .task(id: Look(clip: c, picked: picked, ready: desk.fresh)) { await draw() }
     }
     private func length(_ s: Double) -> String { Duration.seconds(s).formatted(.time(pattern: .minuteSecond(padMinuteToLength: 1, fractionalSecondsLength: 1))) }
     private func draw() async {
@@ -219,7 +224,7 @@ struct StoryView: View {
         ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { ForEach(Array(c.pieces.enumerated()), id: \.element.id) { n, p in
             Button { withAnimation(.snappy) { picked = picked == p.id ? nil : p.id }; Haptic.select() } label: {
                 Color.white.opacity(0.1).overlay { if let i = desk.posters[p.item] { Image(decorative: i, scale: 1).resizable().scaledToFill() } }.frame(width: 62, height: 62).overlay(alignment: .bottomTrailing) { Text(String(format: "%.1f", p.span)).font(.caption2.weight(.semibold)).monospacedDigit().padding(.horizontal, 4).background(.black.opacity(0.65), in: .rect(cornerRadius: 4)).padding(4) }
-                    .overlay(alignment: .topLeading) { if p.film { Image(systemName: "video.fill").font(.caption2).shadow(radius: 2).padding(6) } }.clipShape(.rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(picked == p.id ? Color.studio : .clear, lineWidth: 3) }
+                    .overlay(alignment: .topLeading) { if p.film { Image(systemName: "video.fill").font(.caption2).shadow(radius: 2).padding(6) } }.clipShape(.rect(cornerRadius: 8)).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(picked == p.id ? Color.studio : .clear, lineWidth: 3) }.contentShape(.rect)
             }.buttonStyle(.plain).draggable(p.id.uuidString).dropDestination(for: String.self) { d, _ in guard let from = c.pieces.firstIndex(where: { $0.id.uuidString == d.first }) else { return false }; withAnimation(.snappy) { let x = c.pieces.remove(at: from); c.pieces.insert(x, at: min(n, c.pieces.count)) }; Haptic.crease(); return true }
             .accessibilityLabel("\(p.film ? "Video" : "Photo") \(n + 1) of \(c.pieces.count), \(String(format: "%.1f", p.span)) seconds").accessibilityAddTraits(picked == p.id ? .isSelected : []).accessibilityIdentifier("clip-piece-\(n)")
         } }.padding(.horizontal, 16) }.frame(height: 74)

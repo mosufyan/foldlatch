@@ -9,7 +9,7 @@ here = pathlib.Path(__file__).parent
 guide = (here.parent / "Foldlatch/UI/GuideView.swift").read_text()
 STR = r'"((?:[^"\\]|\\.)*)"'
 found = {}
-for m in re.finditer(r'\.init\(id: "(\w+)", title: ' + STR + r', icon: "[^"]+", tint: \d, why: ' + STR + r', steps: \[' + STR + ", " + STR + ", " + STR + r'\](?:, go: [^,)]+(?:\("\w+"\))?)(?:, note: ' + STR + ")?", guide):
+for m in re.finditer(r'\.init\(id: "(\w+)", title: ' + STR + r', icon: "[^"]+", tint: \d, why: ' + STR + r', steps: \[' + STR + ", " + STR + ", " + STR + r'\](?:, go: [^,)]+\)?)(?:, note: ' + STR + ")?", guide):
     found[m[1]] = dict(id=m[1], title=m[2], why=m[3], steps=[m[4], m[5], m[6]], note=m[7])
 
 CHAPTERS = [
@@ -20,6 +20,8 @@ CHAPTERS = [
     ("hide", "coral", "Cover", "For the moment someone is standing right there.", ["cover", "decoy", "travel", "erase", "attempts", "disguise", "slow"]),
     ("recover", "paper", "Recover", "Lost phone, forgotten PIN, or a frightening message.", ["checkup", "activity", "recovery", "trusted", "backup", "siri", "help"]),
 ]
+lost = [n for n in re.findall(r", note: " + STR + r"\)", guide) if n not in [x["note"] for x in found.values()]]
+assert not lost, f"notes in the Guide that didn’t make it here: {lost}"
 missing = [f for c in CHAPTERS for f in c[4] if f not in found]
 assert not missing, f"not in the Guide: {missing}"
 assert not set(found) - {f for c in CHAPTERS for f in c[4]}, f"no chapter for {set(found) - {f for c in CHAPTERS for f in c[4]}}"

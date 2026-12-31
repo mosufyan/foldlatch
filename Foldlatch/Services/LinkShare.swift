@@ -39,6 +39,14 @@ enum LinkShare {
     struct List: Codable { var from: String, files: [File], records: [Card] }
     struct Options { var people: [String], lifetime: TimeInterval, once = false, password = "" }
 
+    /// Why a link can't be made with this password, or nil when it can. Passwords, cards and other records always need one:
+    /// without it, the link and one opened inbox would be enough. One that's easy to guess protects nothing, so it's refused too.
+    enum Weakness { case missing, guessable }
+    static func weakness(of password: String, records: Bool) -> Weakness? {
+        if password.isEmpty { return records ? .missing : nil }
+        return password.count < 8 || PasswordStrength.of(password) == .weak ? .guessable : nil
+    }
+
     // MARK: Sealing
 
     struct Keys { let content: SymmetricKey, access: String
@@ -100,7 +108,9 @@ enum LinkShare {
                 guard let e = AVAssetExportSession(asset: AVURLAsset(url: plain), presetName: AVAssetExportPreset1920x1080) else { throw VaultError.unsupported }
                 e.metadataItemFilter = .forSharing(); e.shouldOptimizeForNetworkUse = true
                 try await e.export(to: to, as: .mp4); name = base + ".mp4"; type = "video/mp4"
-            case .document: _ = try await Task.detached { try files.reader(blob).copy(to: to) }.value
+            case .document:
+                let bare = try await store.withoutPlace(i, in: folder)?.reader
+                _ = try await Task.detached { try (bare ?? files.reader(blob)).copy(to: to) }.value
             }
             try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: to.path)
             out.append(.init(name: String(name.prefix(120)), type: type, size: try to.fileSize())); urls.append(to)
@@ -120,6 +130,7 @@ enum LinkShare {
 
     @MainActor static func create(items: [VaultItem], records: [PrivateRecord], options o: Options, in store: VaultStore, server: URL? = LinkShare.server, step: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> LinkRecord {
         guard let server else { throw VaultError.offline }
+        guard weakness(of: o.password, records: !records.isEmpty) == nil else { throw VaultError.weakLinkPassword }
         let people = o.people.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
         guard !people.isEmpty, people.count <= maxPeople, people.allSatisfy(isEmail) else { throw VaultError.badEmail }
         store.beginWork(); defer { store.endWork() }

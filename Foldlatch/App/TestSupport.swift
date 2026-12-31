@@ -119,6 +119,12 @@ import UIKit
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { c.delegate?.imagePickerController?(c, didFinishPickingMediaWithInfo: [.originalImage: self.scene]) }
         }
     }
+    /// Stands in for the public list of breached sites, so the walkthrough and the film need no internet.
+    static var breachList: LeakCheck.Fetch? {
+        guard args.contains("-uitest"), args.contains("-breached") else { return nil }
+        let day = Date.now.addingTimeInterval(-30 * 86_400).ISO8601Format()
+        return { _ in (Data(#"[{"Title":"Forum","Domain":"forum.example","AddedDate":"\#(day)","IsVerified":true,"DataClasses":["Passwords"]}]"#.utf8), 200) }
+    }
     static func seed(_ store: VaultStore) {
         guard args.contains("-seed"), store.session.isPrimary, store.index.items.isEmpty else { return }
         Task {
@@ -129,6 +135,9 @@ import UIKit
                     if let id = try? await store.createShared("Family", in: u) { try? await store.setMembers(id, [.init(card: c, role: .editor)]); var r = PrivateRecord.blank(.wifi); r.title = "Home Wi-Fi"; r.set("Network", "Fold"); r.set("Password", "paper-crane-lantern"); r.vault = id; try? store.save(r); try? await store.sync(id) }
                 }
                 if !args.contains("-sharedmore") { return } // films want the shared vault and the photos together
+            }
+            if args.contains("-breached") { // a login whose site was breached after its password last changed
+                var r = PrivateRecord.blank(.login); r.title = "forum.example"; r.set("Website", "forum.example"); r.set("Username", "ana"); r.set("Password", "paper-crane-lantern-42"); r.passwordChanged = .now.addingTimeInterval(-400 * 86_400); try? store.save(r)
             }
             if args.contains("-passkeys") { // two sites with passkeys, for the walkthrough and the film
                 for (site, user) in [("shop.example", "ana@example.org"), ("bank.example", "ana.silva")] {
@@ -159,6 +168,12 @@ import UIKit
                 var v = VaultStore.Incoming(url: u, name: "Voice note 21 Dec 2026 at 9.41.m4a", type: .mpeg4Audio); v.deleteAfter = true
                 if let i = try? await store.add(v) { try? store.update { x in if let k = x.items.firstIndex(where: { $0.id == i.id }) { x.items[k].wave = (0..<72).map { UInt8(40 + 200 * abs(sin(Double($0) * 0.37) * cos(Double($0) * 0.11))) }; x.items[k].duration = 6; x.items[k].text = "Call the landlord about the deposit on Friday, and ask for the receipt." } } }
             }
+            if args.contains("-office") { // a small Word file and an RTF one, to open in the viewer
+                let word = "UEsDBBQAAAAIAAAAIQB5bjPX6AAAAK0BAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH1QyU7DMBD9FWuuKHHggBCK0wPLETiUDxjZk8SqN3nc0v49Tlt6QIXjzFv1+tXeO7GjzDYGBbdtB4KCjsaGScHn+rV5AMEFg0EXAyk4EMNq6NeHRCyqNrCCuZT0KCXrmTxyGxOFiowxeyz1zJNMqDc4kbzrunupYygUSlMWDxj6Zxpx64p42df3qUcmxyCeTsQlSwGm5KzGUnG5C+ZXSnNOaKvyyOHZJr6pBJBXExbk74Cz7r0Ok60h8YG5vKGvLPkVs5Em6q2vyvZ/mys94zhaTRf94pZy1MRcF/euvSAebfjpL49zD99QSwMEFAAAAAgAAAAhAJv9N+qtAAAAKQEAAAsAAABfcmVscy8ucmVsc43POw7CMAwG4KtE3mlaBoRQ0y4IqSsqB7ASN61oHkrCo7cnAwNFDIy2f3+W6/ZpZnanECdnBVRFCYysdGqyWsClP232wGJCq3B2lgQsFKFt6jPNmPJKHCcfWTZsFDCm5A+cRzmSwVg4TzZPBhcMplwGzT3KK2ri27Lc8fBpwNpknRIQOlUB6xdP/9huGCZJRydvhmz6ceIrkWUMmpKAhwuKq3e7yCzwpuarF5sXUEsDBBQAAAAIAAAAIQA6SqqnOgEAAHICAAARAAAAd29yZC9kb2N1bWVudC54bWylks9OwzAMxl8lyp2lG9Uo1drd4DQJCXiAtHH/iDaOErelPD1Jx+gkduNi5/sc/ZzEORw/+46NYF2LOuPbTcQZ6BJVq+uMv7893SWcOZJayQ41ZHwGx4/5YUoVlkMPmpgHaJdOGW+ITCqEKxvopdugAe1rFdpekpe2FhNaZSyW4Jzn953YRdFe9LLVPCALVHPIJgS7hJclFSJE98WmdJRdxuOEe0f81ik/4eiJTMk52HQuLtHcJK6sXfyHBUCMGmCj1EwS060GhgO5VsHiY6dY1Una/L/Xczuemc5IC+wDZscIF0dDWzcFDvZ2GwclnSmmfg0d/AS228doz/268et9cr88U9hwkta7hMb7cRyFLdbTaZUFEmG/6g6qq2oDUoHN+EOUBFkh0pWsB1pk9HO7y9HEZaRi/S75N1BLAQIUAxQAAAAIAAAAIQB5bjPX6AAAAK0BAAATAAAAAAAAAAAAAACAAQAAAABbQ29udGVudF9UeXBlc10ueG1sUEsBAhQDFAAAAAgAAAAhAJv9N+qtAAAAKQEAAAsAAAAAAAAAAAAAAIABGQEAAF9yZWxzLy5yZWxzUEsBAhQDFAAAAAgAAAAhADpKqqc6AQAAcgIAABEAAAAAAAAAAAAAAIAB7wEAAHdvcmQvZG9jdW1lbnQueG1sUEsFBgAAAAADAAMAuQAAAFgDAAAAAA=="
+                let rtf = #"{\rtf1\ansi{\fonttbl\f0 Helvetica;}\f0\fs36 Allotment notes\par\fs24 Plant the garlic in November and the beans in May.\par}"#
+                for (name, d) in [("moving.docx", Data(base64Encoded: word) ?? Data()), ("allotment.rtf", Data(rtf.utf8))] { if let u = try? TemporaryCopy.write(d, name) { _ = try? await store.add(.init(file: u, name: name)) } }
+            }
+            if args.contains("-backupdue") { try? store.update { $0.lastBackup = .now.addingTimeInterval(-40 * 86_400) } }
             if args.contains("-lived") { let u = URL.cachesDirectory.appending(path: "Vault backup"); try? FileManager.default.removeItem(at: u); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true); try? await BackupService.choose(u, for: store) }
             if args.contains("-expiry") { // a passport due soon, and a licence scan whose date can be found
                 var r = PrivateRecord.blank(.identity); r.title = "Passport"; r.expires = Calendar.current.date(byAdding: .day, value: 21, to: .now); try? store.save(r)

@@ -88,7 +88,7 @@ struct PickLogin: View {
     var body: some View {
         NavigationStack {
             List {
-                Section { Label(site ?? "This page or app didn’t say which site it is", systemImage: site == nil ? "exclamationmark.triangle" : "globe").font(.headline) } header: { Text("Asking") }
+                Section { Label(site.map(AutoFillBox.shown) ?? "This page or app didn’t say which site it is", systemImage: site == nil ? "exclamationmark.triangle" : "globe").font(.headline) } header: { Text("Asking") }
                 if let problem { Section { Text(problem); Button("Try again") { unlock() } } }
                 else if open {
                     if !keys.isEmpty { Section("Passkeys") { ForEach(keys) { k in Button { sign(k) } label: { Label { VStack(alignment: .leading) { Text(k.user.isEmpty ? k.site : k.user); Text("Made \(k.made.formatted(date: .abbreviated, time: .omitted))").font(.subheadline).foregroundStyle(.secondary) } } icon: { Image(systemName: "person.badge.key") }.foregroundStyle(.primary) } } } }
@@ -99,7 +99,7 @@ struct PickLogin: View {
             }
             .searchable(text: $query, prompt: "Search other logins").navigationTitle("Foldlatch").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel, action: cancel) } }
-            .alert("This was saved for a different site", isPresented: .init(get: { odd != nil }, set: { if !$0 { odd = nil } }), presenting: odd) { l in Button("Fill in anyway", role: .destructive) { use(l) }; Button("Cancel", role: .cancel) {} } message: { l in Text("Saved for: \(l.hosts.joined(separator: ", "))\nAsking now: \(site ?? "unknown")\n\nFake sites look just like real ones. Continue only if you’re sure.") }
+            .alert("This was saved for a different site", isPresented: .init(get: { odd != nil }, set: { if !$0 { odd = nil } }), presenting: odd) { l in Button("Fill in anyway", role: .destructive) { use(l) }; Button("Cancel", role: .cancel) {} } message: { l in Text("Saved for: \(l.hosts.map(AutoFillBox.shown).joined(separator: ", "))\nAsking now: \(site.map(AutoFillBox.shown) ?? "unknown")\n\nFake sites look just like real ones. Continue only if you’re sure.") }
         }.tint(Color(red: 0.72, green: 0.25, blue: 0.22)).task { unlock() }
     }
     private func row(_ l: AutoFillBox.Login) -> some View { VStack(alignment: .leading) { Text(l.title); Text(l.username).font(.subheadline).foregroundStyle(.secondary) }.foregroundStyle(.primary) }
@@ -114,7 +114,7 @@ struct MakePasskey: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section { LabeledContent("Site", value: site); if !user.isEmpty { LabeledContent("Account", value: user) } } footer: { Text("A passkey signs you in with your face. There’s nothing to type, so there’s nothing a fake site can steal.") }
+                Section { LabeledContent("Site", value: AutoFillBox.shown(site)); if !user.isEmpty { LabeledContent("Account", value: user) } } footer: { Text("A passkey signs you in with your face. There’s nothing to type, so there’s nothing a fake site can steal.") }
                 if let problem { Section { Text(problem) } }
                 Section { Button(action: make) { Text("Make a passkey").font(.headline).frame(maxWidth: .infinity, minHeight: 34) }.buttonStyle(.borderedProminent).listRowInsets(.init()).listRowBackground(Color.clear).disabled(busy) } footer: { Text("Open Foldlatch soon and back up. If this phone is lost, a passkey that isn’t in a backup is lost with it.") }
             }.navigationTitle("New passkey").navigationBarTitleDisplayMode(.inline).toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel, action: cancel) } }
@@ -148,7 +148,7 @@ struct SaveLogin: View {
         NavigationStack {
             Form {
                 if let host {
-                    Section { LabeledContent("Site", value: host); TextField("Username or email", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+                    Section { LabeledContent("Site", value: AutoFillBox.shown(host)); TextField("Username or email", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                         HStack { Text(shown ? password : "••••••••").font(.system(.body, design: .monospaced)).privacySensitive(); Spacer(); Button(shown ? "Hide" : "Show", systemImage: shown ? "eye.slash" : "eye") { shown.toggle() }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) }
                     } footer: { Text("It’s sealed on this phone, and only your vault can open it.") }
                     if let problem { Section { Text(problem) } }

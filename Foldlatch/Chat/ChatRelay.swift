@@ -84,7 +84,8 @@ extension ChatRelay {
     }
     func trustStatus(_ id: String, owner: String) async throws -> TrustState { try state(await ask("GET", "trust/\(id)", owner)) }
     func refuseTrust(_ id: String, owner: String) async throws -> TrustState { try state(await ask("POST", "trust/\(id)/refuse", owner)) }
-    func cancelTrust(_ id: String, owner: String) async { _ = try? await ask("DELETE", "trust/\(id)", owner) }
+    /// True once the relay no longer has it.
+    func cancelTrust(_ id: String, owner: String) async -> Bool { do { try await ask("DELETE", "trust/\(id)", owner); return true } catch VaultError.notFound, VaultError.notForYou { return true } catch { return false } }
     func trustAsked(_ id: String, contact: String) async throws -> TrustState { try state(await ask("GET", "trust/\(id)/asked", contact)) }
     func askTrust(_ id: String, contact: String) async throws -> TrustState { try state(await ask("POST", "trust/\(id)/ask", contact)) }
     func openTrust(_ id: String, contact: String) async throws -> Data { try await ask("POST", "trust/\(id)/open", contact) }

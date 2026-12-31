@@ -18,5 +18,5 @@
 	<key>FoldlatchLinkServer</key>
 	<string>https://vault.mohammedsufyan.com</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>To write captions for your videos. Speech is recognised on this iPhone and never sent anywhere.</string>
+	<string>To write captions for your videos, the words of your voice notes, and subtitles in the private browser. Speech is recognised on this iPhone and never sent anywhere.</string>
 </dict></plist>

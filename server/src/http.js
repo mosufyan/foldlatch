@@ -5,12 +5,12 @@ export const HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'",
   "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()", "X-Robots-Tag": "noindex, nofollow",
-  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload", "Cache-Control": "no-store",
+  "Strict-Transport-Security": "max-age=63072000; includeSubDomains; preload", "Cache-Control": "no-store, no-transform", // no-transform: nothing on the way may add to our pages
 };
 /// The public website shows films and pictures from this address and may be kept for a while. It is still not indexed: it isn't the launch site.
-export const SITE_HEADERS = { ...HEADERS, "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "Cache-Control": "public, max-age=300" };
+export const SITE_HEADERS = { ...HEADERS, "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", "Cache-Control": "public, max-age=300, no-transform" };
 /// Pages that belong to the website rather than to a shared item.
-export const isSite = path => path === "/" || /^\/(index|privacy|security|support|terms)(\.html)?$/.test(path) || /^\/(media\/)?[a-z0-9-]+\.(jpg|png|mp4|css|js)$/.test(path) && !/^\/(view|invite|open)\./.test(path);
+export const isSite = path => path === "/" || /^\/(index|privacy|security|support|terms)(\.html)?$/.test(path) || /^\/(media\/(dark\/)?)?[a-z0-9-]+\.(jpg|png|mp4|css|js)$/.test(path) && !/^\/(view|invite|open)\./.test(path);
 
 export const ID = /^[\w-]{22}$/;
 export const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...HEADERS, "Content-Type": "application/json" } });
@@ -41,7 +41,7 @@ export async function handle(req, share, path, background, one = w => w()) {
     if (m === "PUT" && what === "parts") { await one(() => share.mayUpload(bearer(req), part)); const b = await body(req, LIMITS.partBytes); return json(await one(() => share.upload(bearer(req), part, b))); }
     if (m === "GET" && what === "parts") return new Response(await one(() => share.download(bearer(req), part)), { headers: { ...HEADERS, "Content-Type": "application/octet-stream" } });
     if (m === "POST" && what === "code") { const f = await fields(req), r = await one(() => share.sendCode(f.access, f.email)); if (r.later) background(r.later.then(ok => ok === false ? one(() => share.undelivered()) : null).catch(() => {})); return json({ sent: true }); }
-    if (m === "POST" && what === "open") { const f = await fields(req); return json(await one(() => share.open(f.access, f.email, f.code))); }
+    if (m === "POST" && what === "open") { const f = await fields(req); return json(await one(() => share.open(f.access, f.email, f.code, f.session))); }
     throw new Refused(404, "gone");
   } catch (e) { return refuse(e); }
 }

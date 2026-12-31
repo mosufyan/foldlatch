@@ -9,9 +9,8 @@ struct PagePicker: View {
     @Environment(\.dismiss) private var dismiss
     let b: Browser
     let found: [Browser.Found]
-    let saved: (Int) -> Void
     /// A few minutes of HD video. Checked before a download starts, so nothing larger is fetched.
-    static let videoLimit: Int64 = 300_000_000
+    static let videoLimit = Browser.most
     static let photoLimit: Int64 = 40_000_000
     @State private var thumbs: [URL: CGImage] = [:]
     @State private var files: [URL: (URL, String)] = [:]
@@ -20,6 +19,7 @@ struct PagePicker: View {
     @State private var chosen: Set<URL> = []
     @State private var saving: (done: Int, of: Int)?
     @State private var note: String?
+    @State private var job: Task<Void, Never>?
     @State private var album: UUID?
     @State private var naming = false
     @State private var newName = ""
@@ -57,7 +57,7 @@ struct PagePicker: View {
         }
         .interactiveDismissDisabled(saving != nil)
         .task { album = store.index.webAlbum.flatMap { store.album($0) != nil ? $0 : nil }; await load() }
-        .onDisappear { for (u, _) in files.values { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) } }
+        .onDisappear { job?.cancel(); for (u, _) in files.values { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) } }
     }
     private var footer: some View {
         VStack(spacing: 10) {
@@ -93,6 +93,7 @@ struct PagePicker: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.coral, lineWidth: on ? 3 : 0) }
                 .overlay(alignment: .topTrailing) { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, on ? Color.coral : .black.opacity(0.3)).shadow(radius: 2).padding(8) }
                 .scaleEffect(on ? 0.93 : 1)
+                .contentShape(.rect) // a tall picture is only cropped to look at: without this it also takes taps meant for the ones above and below
         }.buttonStyle(.plain).accessibilityLabel(f.video ? (f.seconds > 0 ? "Video, \(Duration.seconds(f.seconds).formatted(.time(pattern: .minuteSecond)))" : "Video") : pixels[f.url].map { "Photo, \(Int($0.width)) by \(Int($0.height))" } ?? "Photo").accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("page-item")
     }
     /// Four at a time, so a page full of pictures doesn't flood the connection.
@@ -100,11 +101,12 @@ struct PagePicker: View {
         var queue = found[...]
         await withTaskGroup(of: Void.self) { g in
             for _ in 0..<4 { if let f = queue.popFirst() { g.addTask { await fetch(f) } } }
-            while await g.next() != nil { if let f = queue.popFirst() { g.addTask { await fetch(f) } } }
+            while await g.next() != nil { if !Task.isCancelled, let f = queue.popFirst() { g.addTask { await fetch(f) } } }
         }
     }
     private func fetch(_ f: Browser.Found) async {
         defer { loaded.insert(f.url) }
+        guard !Task.isCancelled else { return }
         if f.video {
             guard let p = f.poster, let got = await b.grab(p, limit: 8_000_000) else { return }
             let u = got.0, t = await MediaTools.work { Self.thumb(u) }; try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); if let t { withAnimation { thumbs[f.url] = t } }
@@ -115,6 +117,8 @@ struct PagePicker: View {
                 let u = got.0
                 guard let t = await MediaTools.work({ Self.thumb(u) }) else { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); continue }
                 let size = await MediaTools.work { Self.size(u) }
+                // Closed meanwhile: nobody is left to delete this one later.
+                if Task.isCancelled { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); return }
                 files[f.url] = got; withAnimation { thumbs[f.url] = t; pixels[f.url] = size }; return
             }
             withAnimation { gone.insert(f.url); chosen.remove(f.url) }
@@ -131,17 +135,18 @@ struct PagePicker: View {
     }
     private func save() {
         let picks = shown.filter { chosen.contains($0.url) }; saving = (0, picks.count)
-        Task {
+        job = Task {
             var kept = 0, large = 0, failed = 0
             let to: UUID? = { if let album { try? store.setWebAlbum(album); return album }; return try? store.webAlbum() }()
             for (n, f) in picks.enumerated() {
+                if Task.isCancelled { break }
                 saving = (n, picks.count)
                 var got = files[f.url]; if got == nil, f.video { got = await b.grab(f.url, limit: Self.videoLimit); if got == nil { large += 1; continue } }
                 guard let (u, name) = got else { failed += 1; continue }
                 do { _ = try await store.add(.init(file: u, name: name), to: to); kept += 1 } catch { failed += 1 }
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent()); files[f.url] = nil
             }
-            saving = nil; if kept > 0 { saved(kept); Haptic.crease() }
+            saving = nil; if Task.isCancelled { return }; if kept > 0 { b.saved += kept; Haptic.crease() }
             var why: [String] = []
             if large > 0 { why.append(.inflect("^[\(large) video](inflect: true) couldn’t be saved. Videos over 300 MB aren’t downloaded, and some sites don’t allow downloads.")) }
             if failed > 0 { why.append(.inflect("^[\(failed) item](inflect: true) didn’t download. The site may have refused.")) }

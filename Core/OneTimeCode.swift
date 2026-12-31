@@ -56,7 +56,9 @@ struct CodeSetup: Identifiable, Equatable, Sendable {
         self.code = code; link = t
         guard let c = URLComponents(string: t), c.scheme.map({ Self.schemes.contains($0.lowercased()) }) == true else { issuer = ""; account = ""; return }
         let label = c.path.drop { $0 == "/" }.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-        issuer = String((c.queryItems?.first { $0.name.lowercased() == "issuer" }?.value ?? (label.count == 2 ? label[0] : "")).prefix(80)); account = String((label.last ?? "").prefix(120))
+        // Some apps send an empty issuer beside a label that names the site.
+        let named = c.queryItems?.first { $0.name.lowercased() == "issuer" }?.value ?? ""
+        issuer = String((named.isEmpty && label.count == 2 ? label[0] : named).prefix(80)); account = String((label.last ?? "").prefix(120))
     }
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 }

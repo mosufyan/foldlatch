@@ -16,22 +16,33 @@ struct LinkView: View {
     /// On by default: the password is never in the link, so a forwarded link plus a hacked inbox still isn't enough.
     @State private var locked = true
     @State private var words = PasswordMaker.make(.init(memorable: true, words: 4))
+    @State private var opening = false
     @State private var part: Double?
     @State private var made: LinkRecord?
     @State private var sending = false
     @State private var failure: Failure?
+    private var suggestion: String { PasswordMaker.make(.init(memorable: true, words: 4)) }
+    private var weakness: LinkShare.Weakness? { locked && words.isEmpty ? .missing : LinkShare.weakness(of: locked ? words : "", records: !records.isEmpty) }
     private var people: [String] { emails.split(whereSeparator: { ", ;\n".contains($0) }).map(String.init) }
     var body: some View {
         PaperForm {
             if LinkShare.server == nil { Section { Text("Sharing by link isn’t available yet. You can still send things privately to anyone who has Foldlatch.") } }
             else if let made { done(made) } else {
                 Section { TextField("name@example.com", text: $emails, axis: .vertical).keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().accessibilityIdentifier("link-email") } header: { Text("Who may open it") } footer: { Text("They’ll need the link and a code we email to this address. Separate several with commas.") }
-                Section { Picker("Ends after", selection: $life) { Text("1 hour").tag(3600.0); Text("1 day").tag(86_400.0); Text("7 days").tag(604_800.0); Text("30 days").tag(2_592_000.0) }; Toggle("Opens only once", isOn: $once) }
-                Section { Toggle("Also ask for a password", isOn: .init(get: { locked }, set: { on in withAnimation { locked = on }; if on, words.isEmpty { words = PasswordMaker.make(.init(memorable: true, words: 4)) } })); if locked { TextField("Password", text: $words).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("link-password"); Button("Make one that’s easy to say", systemImage: "wand.and.sparkles") { words = PasswordMaker.make(.init(memorable: true, words: 4)) } } } footer: { Text("Safest choice. Tell them it by phone or in person, not in the same message. Then someone who can read their email still can’t open this.") }
-                Section { Button(part == nil ? "Seal and make the link" : "Sealing… \(Int((part ?? 0) * 100))%") { go() }.disabled(part != nil || people.isEmpty || (locked && words.count < 8)) } footer: { Text("Items are sealed on this phone, so our server can’t read them. Keep the password on: send it a different way from the link, and it’s saved in your share history. For anyone who has Foldlatch, Send privately is stronger, because a web page has to be trusted each time it loads. Once someone has opened this, they can keep a copy.") }
+                Section { Picker("Ends after", selection: $life) { Text("1 hour").tag(3600.0); Text("1 day").tag(86_400.0); Text("7 days").tag(604_800.0); Text("30 days").tag(2_592_000.0) }; Toggle("Opens only once", isOn: $once) } footer: { if once, people.count > 1 { Text("Once for each person.") } }
+                Section {
+                    if records.isEmpty { Toggle("Also ask for a password", isOn: .init(get: { locked }, set: { on in if on { if words.isEmpty { words = suggestion }; withAnimation { locked = true } } else { opening = true } })) }
+                    if locked {
+                        TextField("Password", text: $words).autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("link-password")
+                        if !words.isEmpty, weakness != nil { Label("Too easy to guess. Make it longer, or use the button below.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.coral).accessibilityIdentifier("link-password-weak") }
+                        Button("Make one that’s easy to say", systemImage: "wand.and.sparkles") { words = suggestion }
+                    }
+                } header: { if !records.isEmpty { Text("Password") } } footer: { Text(records.isEmpty ? "Safest choice. Tell them it by phone or in person, not in the same message. Then someone who can read their email still can’t open this." : "Passwords, cards and other records always need one. Tell them it by phone or in person, not in the same message. Then someone who can read their email still can’t open this.") }
+                Section { Button(part == nil ? "Seal and make the link" : "Sealing… \(Int((part ?? 0) * 100))%") { go() }.disabled(part != nil || people.isEmpty || weakness != nil) } footer: { Text("Items are sealed on this phone, so our server can’t read them. Keep the password on: send it a different way from the link, and it’s saved in your share history. For anyone who has Foldlatch, Send privately is stronger, because a web page has to be trusted each time it loads. Once someone has opened this, they can keep a copy.") }
             }
         }.paperBackground().navigationTitle("Share by link").navigationBarTitleDisplayMode(.inline).interactiveDismissDisabled(part != nil)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(made == nil ? "Cancel" : "Done", role: .cancel) { dismiss() }.disabled(part != nil) } }.failureAlert($failure)
+        .confirmationDialog("Send without a password?", isPresented: $opening, titleVisibility: .visible) { Button("Turn off the password", role: .destructive) { withAnimation { locked = false } }; Button("Keep it on", role: .cancel) {} } message: { Text("Anyone who has the link and can read their email could then open this.") }
         .sheet(isPresented: $sending) { if let made { ActivityText(text: message(made)) } }
     }
     @ViewBuilder private func done(_ l: LinkRecord) -> some View {
@@ -56,7 +67,7 @@ struct ShareDashboard: View {
     private var active: Int { links.filter { l in if let s = states[l.id] { return s != nil }; return l.expires > .now }.count }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) { Text("\(links.count)").font(.display(.largeTitle)); Text(links.count == 1 ? "link shared" : "links shared").font(.headline); Spacer(); Text("\(active) active").font(.subheadline.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4).background(Color.coral.opacity(0.14), in: .capsule).foregroundStyle(Color.coral) }
+            HStack(alignment: .firstTextBaseline) { Text("\(links.count)").font(.display(.largeTitle)); Text(links.count == 1 ? "link shared" : "links shared").font(.headline); Spacer(); Text("\(active) active").font(.subheadline.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4).background(Color.coral.opacity(0.1), in: .capsule).foregroundStyle(Color.coral) }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                 tile("\(Set(links.flatMap(\.people)).count)", "People", "person.2", 2)
                 tile("\(known.reduce(0) { $0 + ($1.asked ?? 0) })", "Codes asked for", "envelope.open", 3)
@@ -197,7 +208,7 @@ struct SharedVaultView: View {
         if let v = store.shared(id) {
             PaperList {
                 Section { Button(busy ? "Updating…" : "Update now", systemImage: "arrow.triangle.2.circlepath") { run { try await store.sync(id) } }.disabled(busy); if let d = v.lastSync { LabeledContent("Last updated", value: d.formatted(.relative(presentation: .named))) }; if v.bookmark == nil { Button("Choose the folder again") { reconnect = true } }; NavigationLink("Photos and files") { AlbumView(id: v.album) } } footer: { Text(v.role == .viewer ? "You can look, but only the owner and editors can add or change things." : "Anything you put in the album “\(v.name)”, and records you move here, are shared at the next update.") }
-                Section { ForEach(store.index.records.filter { $0.vault == id }) { r in NavigationLink { RecordView(id: r.id) } label: { Label(r.title.isEmpty ? r.kind.title : r.title, systemImage: r.kind.symbol) } } } header: { Text("Records") }
+                Section { ForEach(store.records.filter { $0.vault == id }) { r in NavigationLink { RecordView(id: r.id) } label: { Label(r.title.isEmpty ? r.kind.title : r.title, systemImage: r.kind.symbol) } } } header: { Text("Records") }
                 Section { ForEach(v.members) { m in
                     HStack { VStack(alignment: .leading) { Text(m.id == v.owner.id ? "\(m.card.name.isEmpty ? "Owner" : m.card.name) (owner)" : m.card.name); Text(m.role == .viewer ? "Can look" : "Can edit").font(.caption).foregroundStyle(Color.inkSoft); if v.role == .owner, m.role != .owner, !store.isVerified(m.card) { Label("Not checked in person", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Color.coral) } }; Spacer()
                         if v.role == .owner, m.role != .owner { Menu("Change", systemImage: "ellipsis") { Button(m.role == .viewer ? "Let them edit" : "Only let them look") { people(v.members.map { $0.id == m.id ? .init(card: $0.card, role: m.role == .viewer ? .editor : .viewer) : $0 }) }; Button("Remove", role: .destructive) { removing = m } }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44) } }

@@ -78,7 +78,7 @@ extension Collage {
         UIGraphicsPushContext(g); defer { UIGraphicsPopContext() }
         var r = dice(scene); backdrop(scene, g, s, &r)
         let spots = spots(s)
-        if scene == .film { for st in film(s).strips { strip(g, st, u) } }
+        if scene == .film { for st in film(s).strips { strip(g, st, u, tall: s.height >= s.width) } }
         if scene == .gallery { for sp in spots { glow(g, sp) } }
         for (k, sp) in spots.enumerated() {
             let ok: Bool = autoreleasepool {
@@ -136,11 +136,10 @@ extension Collage {
         guard let gr = CGGradient(colorsSpace: sp2, colors: [UIColor(red: 1, green: 0.97, blue: 0.9, alpha: 0.55).cgColor, UIColor(white: 1, alpha: 0).cgColor] as CFArray, locations: [0, 1]) else { return }
         g.drawRadialGradient(gr, startCenter: c, startRadius: 0, endCenter: c, endRadius: max(sp.size.width, sp.size.height) * 0.85, options: [])
     }
-    private func strip(_ g: CGContext, _ st: (center: CGPoint, length: CGFloat, width: CGFloat, angle: CGFloat), _ u: CGFloat) {
-        g.saveGState(); g.translateBy(x: st.center.x, y: st.center.y); g.rotate(by: st.angle)
-        let tall = true, l = st.length, w = st.width
-        // The strip always runs along its own length; a wide sheet turns it on its side.
-        let flat = g.ctm.a.magnitude > 0 && st.length > 0 && false; _ = flat; _ = tall
+    private func strip(_ g: CGContext, _ st: (center: CGPoint, length: CGFloat, width: CGFloat, angle: CGFloat), _ u: CGFloat, tall: Bool) {
+        // Drawn standing up; a wide sheet lays it on its side, along its row of photos.
+        g.saveGState(); g.translateBy(x: st.center.x, y: st.center.y); g.rotate(by: tall ? st.angle : st.angle - .pi / 2)
+        let l = st.length, w = st.width
         let body = CGRect(x: -w / 2, y: -l / 2, width: w, height: l)
         g.setShadow(offset: CGSize(width: 0, height: -u * 0.006), blur: u * 0.03, color: UIColor(white: 0, alpha: 0.7).cgColor)
         g.setFillColor(UIColor(red: 0.1, green: 0.085, blue: 0.07, alpha: 1).cgColor); g.fill(body); g.setShadow(offset: .zero, blur: 0, color: nil)

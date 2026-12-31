@@ -43,7 +43,8 @@ final class RedactTests: XCTestCase {
         var x = PDFWork.Extras(); x.redact = "Ana Lima, X7734921"
         let out = try XCTUnwrap(PDFWork.decorate(turned, pages(turned), x)), read = seen(out)
         XCTAssertTrue(read.localizedCaseInsensitiveContains("Landlord"), "the rest of the page still shows: \(read)")
-        for gone in ["Ana", "X7734921", "private note"] { XCTAssertFalse(read.localizedCaseInsensitiveContains(gone), "\(gone) is still visible: \(read)") }
+        XCTAssertTrue(read.localizedCaseInsensitiveContains("note"), "a typed note is part of the page; only the name in it goes: \(read)")
+        for gone in ["Ana", "X7734921"] { XCTAssertFalse(read.localizedCaseInsensitiveContains(gone), "\(gone) is still visible: \(read)") }
         XCTAssertFalse(text(out).localizedCaseInsensitiveContains("Ana"))
     }
     func testDetailsAndHiddenData() throws {

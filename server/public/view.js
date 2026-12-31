@@ -4,7 +4,8 @@
   const id = location.pathname.split("/")[2] ?? "", mark = location.hash.slice(1), locked = mark.startsWith("p.");
   // Taken out of the address bar, so it doesn't stay in history or show over someone's shoulder.
   history.replaceState(null, "", location.pathname);
-  let secret, email = "", k, got, session, parts = [];
+  let secret, email = "", k, got, session, named, parts = [];
+  const name = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
   const show = step => { for (const s of ["ask", "code", "password", "busy", "shown", "over"]) $(s).hidden = s !== step; $(step).querySelector("input,h1")?.focus(); };
   const say = t => { $("say").textContent = t; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -23,18 +24,19 @@
     if (!/^[\w-]{22}$/.test(id) || secret.length !== 32) return over("Part of this link is missing. Copy the whole link from the message, or ask for a new one.");
     k = await keys(secret, id, ""); show("ask");
   }
-  form("ask", async () => { email = $("email").value.trim(); await call("/code", { access: k.access, email }); $("to").textContent = email; show("code"); });
+  form("ask", async () => { email = $("email").value.trim(); await call("/code", { access: k.access, email }); session = named = undefined; parts = []; $("to").textContent = email; show("code"); });
   $("again").addEventListener("click", () => { say(""); show("ask"); });
   form("code", async () => {
     // A link that opens once is used up by the code, so a dropped connection must carry on, never start again.
-    session ??= await (await call("/open", { access: k.access, email, code: $("digits").value })).json(); show("busy"); const o = session;
+    // The page names its own visit, so if the answer is lost the same button asks for the same one.
+    session ??= await (await call("/open", { access: k.access, email, code: $("digits").value, session: named ??= name() })).json(); show("busy"); const o = session;
     while (parts.length < o.parts) { $("bar").value = parts.length / o.parts; parts.push(await piece(parts.length, o.session)); }
     got = { parts, once: o.once }; if (locked) show("password"); else await reveal(k);
   });
   async function piece(n, token) {
     for (let tries = 1; ; tries++) {
       try { return new Uint8Array(await (await call(`/parts/${n}`, null, token)).arrayBuffer()); }
-      catch (e) { if (e.message === why.session) { session = undefined; parts = []; } if (e.message === why.session || !$("over").hidden) throw e; if (tries >= 5) { show("code"); throw new Error("The connection dropped. Press the button again to carry on. You don’t need a new code."); } await new Promise(r => setTimeout(r, tries * 1000)); }
+      catch (e) { if (e.message === why.session) { session = named = undefined; parts = []; } if (e.message === why.session || !$("over").hidden) throw e; if (tries >= 5) { show("code"); throw new Error("The connection dropped. Press the button again to carry on. You don’t need a new code."); } await new Promise(r => setTimeout(r, tries * 1000)); }
     }
   }
   form("password", async () => { let with_ = await keys(secret, id, $("words").value); try { await reveal(with_); } catch { throw new Error("That password doesn’t open it. Ask the person who sent the link."); } });

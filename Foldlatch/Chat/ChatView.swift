@@ -53,6 +53,11 @@ struct ChatView: View {
         .onChange(of: center.captured) { if center.captured { player.stop() } }.onAppear { here = true }.onDisappear { here = false; voice.drop(); player.stop() }
     }
     private func isThere(_ n: UUID) -> Bool { if case .media? = center.talk(id)?.notes.first(where: { $0.id == n })?.content { true } else { false } }
+    /// Long text goes as several messages. Whatever couldn't be sent comes back to the field, unless something new is there.
+    private func send() {
+        var rest = draft.messages(); guard rest.count <= 10 else { failure = .init("That’s too long for a chat. Send it in smaller parts."); return }; draft = ""
+        Task { do { while let s = rest.first { try await center.text(s, in: id); rest.removeFirst() }; Haptic.tap() } catch { if draft.isEmpty { draft = rest.joined(separator: "\n") }; failure = .init(error); Haptic.refuse() } }
+    }
     private func run(_ f: @escaping () async throws -> Void) { Task { do { try await f(); Haptic.tap() } catch { failure = .init(error); Haptic.refuse() } } }
     private func mark(_ n: ChatNote, _ s: String?) { withAnimation(.snappy(duration: 0.25)) { held = nil }; run { try await center.mark(n.id, s, in: id) } }
     private func back(_ n: ChatNote) { withAnimation(.snappy(duration: 0.25)) { held = nil }; run { try await center.takeBack([n.id], in: id) } }
@@ -74,7 +79,7 @@ struct ChatView: View {
                     Button { typing = false; page = .stickers } label: { Image(systemName: "face.smiling").font(.title3).foregroundStyle(Color.inkSoft).frame(width: 42, height: 44) }.accessibilityLabel("Stickers")
                 }.background(Color.sheet, in: .rect(cornerRadius: 22))
                 if draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { Button { typing = false; Task { await voice.start(); if voice.refused { failure = .init("The microphone is off. Turn it on for Foldlatch in the Settings app.") } } } label: { Image(systemName: "mic.fill").font(.title3).frame(width: 44, height: 44).background(Color.sheet, in: .circle) }.accessibilityLabel("Record a voice message") }
-                else { Button { let s = draft; draft = ""; run { try await center.text(s, in: id) } } label: { Image(systemName: "arrow.up").font(.title3.bold()).foregroundStyle(.white).frame(width: 44, height: 44).background(Color.coralFill, in: .circle) }.accessibilityLabel("Send") }
+                else { Button { send() } label: { Image(systemName: "arrow.up").font(.title3.bold()).foregroundStyle(.white).frame(width: 44, height: 44).background(Color.coralFill, in: .circle) }.accessibilityLabel("Send") }
             }.padding(.horizontal, 12).padding(.vertical, 8)
         }
     }

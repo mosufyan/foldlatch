@@ -26,7 +26,7 @@ struct SecretText: View {
 }
 
 struct RecordsView: View {
-    enum Page: Hashable { case health, links, shared, cards, codes, passkeys, expiring, leave }
+    enum Page: Hashable { case health, links, shared, cards, codes, passkeys, expiring, leave, trash }
     enum Show: Hashable { case all, favorites, archive, kind(PrivateRecord.Kind), tag(String) }
     @Environment(VaultStore.self) private var store
     @State private var editing: PrivateRecord?
@@ -34,21 +34,21 @@ struct RecordsView: View {
     @State private var importing = false
     @State private var notice: String?
     @State private var failure: Failure?
-    private var tags: [String] { Set(store.index.records.flatMap { $0.tags ?? [] }).sorted() }
-    private var kinds: [PrivateRecord.Kind] { PrivateRecord.Kind.allCases.filter { k in store.index.records.contains { $0.kind == k } } }
+    private var tags: [String] { Set(store.records.flatMap { $0.tags ?? [] }).sorted() }
+    private var kinds: [PrivateRecord.Kind] { PrivateRecord.Kind.allCases.filter { k in store.records.contains { $0.kind == k } } }
     private var list: [PrivateRecord] {
-        store.index.records.filter { r in
+        store.records.filter { r in
             switch show { case .all: r.archived != true; case .archive: r.archived == true; case .favorites: r.favorite == true && r.archived != true; case .kind(let k): r.kind == k && r.archived != true; case .tag(let t): r.tags?.contains(t) == true && r.archived != true }
         }.sorted { ($0.favorite == true ? 0 : 1, $0.title.lowercased()) < ($1.favorite == true ? 0 : 1, $1.title.lowercased()) }
     }
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 14) {
-                if show == .all { CardsEntry(); CodesEntry(); PasskeysEntry(); ExpiryEntry() }; if !store.index.records.isEmpty { HealthCard() }
+                if show == .all { CardsEntry(); CodesEntry(); PasskeysEntry(); ExpiryEntry() }; if !store.records.isEmpty { HealthCard() }
                 if show != .all { HStack { Text(name(show)).font(.display(.title3)); Spacer(); Button("Show all") { withAnimation { show = .all } }.font(.subheadline.weight(.medium)).frame(minHeight: 44) } }
                 ForEach(list) { r in NavigationLink(value: r) { RecordRow(record: r) }.buttonStyle(.plain) }
             }.padding()
-            if store.index.records.isEmpty { EmptyFold(title: "Passwords, keys and notes", message: "Keep logins, API keys, tokens, cards and secure notes here, sealed the same way as your photos. Moving from another password app? Import its export file from the menu.") }
+            if store.records.isEmpty { EmptyFold(title: "Passwords, keys and notes", message: "Keep logins, API keys, tokens, cards and secure notes here, sealed the same way as your photos. Moving from another password app? Import its export file from the menu.") }
             else if list.isEmpty { EmptyFold(title: "Nothing here", message: "No records match this view.") }
         }.foregroundStyle(Color.ink).paperBackground().navigationTitle("Records")
         .toolbar {
@@ -63,10 +63,11 @@ struct RecordsView: View {
                 NavigationLink(value: Page.health) { Label("Password check", systemImage: "checkmark.shield") }
                 NavigationLink(value: Page.shared) { Label("Shared vaults", systemImage: "person.2") }
                 NavigationLink(value: Page.links) { Label("Links you’ve shared", systemImage: "link") }
+                NavigationLink(value: Page.trash) { Label("Recently Deleted", systemImage: "trash") }
             }; Menu("Add", systemImage: "plus") { ForEach(PrivateRecord.Kind.allCases, id: \.self) { k in Button(k.title, systemImage: k.symbol) { editing = .blank(k) } } } }
         }
         .navigationDestination(for: PrivateRecord.self) { RecordView(id: $0.id) }
-        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .expiring: ExpiringView(); case .passkeys: PasskeysView(); case .leave: Slowed { LeavingView() } } }
+        .navigationDestination(for: Page.self) { switch $0 { case .health: HealthView(); case .links: LinksView(); case .shared: SharedVaultsView(); case .cards: CardsView(); case .codes: CodesView(); case .expiring: ExpiringView(); case .passkeys: PasskeysView(); case .leave: Slowed { LeavingView() }; case .trash: DeletedRecordsView() } }
         .sheet(item: $editing) { RecordEditor(record: $0) }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.commaSeparatedText, .json, UTType(filenameExtension: "1pux") ?? .data, .data]) { bring($0) }
         .alert("Foldlatch", isPresented: .init(get: { notice != nil }, set: { if !$0 { notice = nil } })) { Button("OK") {} } message: { Text(notice ?? "") }.failureAlert($failure)
@@ -107,31 +108,57 @@ struct RecordView: View {
     @State private var past = false
     @State private var copied: UUID?
     @State private var dropping: Passkey?
+    @State private var visiting: URL?
+    @State private var finding = false
     @State private var failure: Failure?
     var body: some View {
-        if let r = store.index.records.first(where: { $0.id == id }) {
+        if let r = store.records.first(where: { $0.id == id }) {
             PaperList {
                 if r.isMoney { MoneyCard(record: r).listRowInsets(.init()).listRowBackground(Color.clear).padding(.vertical, 6) }
+                let wrong = problems(r)
+                if !wrong.isEmpty {
+                    Section {
+                        ForEach(wrong, id: \.self) { p in Label(p == .breached ? store.index.breached?[id].map { "\($0) was breached" } ?? p.title : p.title, systemImage: p.symbol).foregroundStyle(Color.coral) }
+                        if PasswordChange.site(r) != nil { change(r) }
+                        if wrong.contains(.breached) { Button("I’ve already changed this password", systemImage: "checkmark") { set { $0.passwordChanged = .now } }.accessibilityIdentifier("breach-done") }
+                    } footer: { Text("Change your password on the site, then save the new one here.") }
+                }
                 if let v = r.vault.flatMap(store.shared) { Label(String.inflect("Shared in \(v.name) with ^[\(v.members.count - 1) other](inflect: true)"), systemImage: "person.2").font(.subheadline) }
                 ForEach(r.fields.filter { !$0.value.isEmpty }) { f in if f.style == .code, let c = OneTimeCode(f.value) { CodeRow(label: f.label, code: c) } else { row(f) } }
                 if let k = r.passkeys, !k.isEmpty { Section { ForEach(k) { k in HStack { Label { VStack(alignment: .leading, spacing: 2) { Text("Passkey"); Text("\(k.site), made \(k.made.formatted(date: .abbreviated, time: .omitted))").font(.subheadline).foregroundStyle(Color.inkSoft) } } icon: { Image(systemName: "person.badge.key") }; Spacer(); Button("Delete passkey", systemImage: "trash", role: .destructive) { checked(r, "Delete a passkey") { dropping = k } }.labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Color.coral).frame(minWidth: 44, minHeight: 44) } } } footer: { Text("Passkeys fill in with your face. They’re never included when you share a login.") } }
                 if let e = r.expires { LabeledContent("Reminder", value: e.formatted(date: .long, time: .omitted)) }
                 if let t = r.tags { LabeledContent("Tags", value: t.joined(separator: ", ")) }
                 if let h = r.history, !h.isEmpty { Section { DisclosureGroup("Earlier secrets", isExpanded: .init(get: { past }, set: { on in if on { checked(r, "Show earlier secrets") { past = true } } else { past = false } })) { ForEach(Array(h.enumerated()), id: \.offset) { _, c in PastRow(change: c) } } } footer: { Text("Kept in case a site refused your new password.") } }
-                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", systemImage: "trash", role: .destructive) { deleting = true } } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
+                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", systemImage: "trash", role: .destructive) { deleting = true }
+                    .confirmationDialog("Delete this record?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete", role: .destructive) { do { let v = r.vault; try store.deleteRecord(id); dismiss(); if let v { Task { try? await store.sync(v) } } } catch { failure = .init(error) } } } message: { Text((r.vault == nil ? "" : "This removes it from the shared vault for everyone, and it goes to the other people’s archives. ") + "It waits in Recently Deleted for 30 days." + (r.passkeys?.isEmpty == false ? " Until you put it back, its passkeys can’t sign you in." : "")) }.failureAlert($failure)
+                 } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
             }.paperBackground().navigationTitle(r.title.isEmpty ? r.kind.title : r.title)
             .confirmationDialog("Delete this passkey?", isPresented: .init(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible, presenting: dropping) { k in Button("Delete passkey", role: .destructive) { set { $0.passkeys?.removeAll { $0.id == k.id }; if $0.passkeys?.isEmpty == true { $0.passkeys = nil } } } } message: { k in Text("You won’t be able to sign in to \(k.site) with it again. Make sure you have another way in.") }
             .toolbar {
                 BarItems { Menu("More", systemImage: "ellipsis") {
+                    if PasswordChange.site(r) != nil { change(r) }
                     Button(r.favorite == true ? "Remove favourite" : "Favourite", systemImage: "heart") { set { $0.favorite = $0.favorite == true ? nil : true } }
                     if r.kind == .login || (r.kind == .card && store.index.fillCards == true), store.index.autofill != nil { Button(r.autofill == false ? "Allow in AutoFill" : "Keep out of AutoFill", systemImage: "rectangle.and.pencil.and.ellipsis") { set { $0.autofill = $0.autofill == false ? nil : false } } }
                     Button(r.archived == true ? "Take out of archive" : "Archive", systemImage: "archivebox") { set { $0.archived = $0.archived == true ? nil : true } }
                     if let all = store.index.shared?.filter({ $0.role != .viewer }), !all.isEmpty, r.vault == nil { Menu("Move to shared vault", systemImage: "person.2") { ForEach(all) { v in Button(v.name) { set { $0.vault = v.id }; Task { do { try await store.sync(v.id) } catch { failure = .init(error) } } } } } }
                 }; Button("Edit") { checked(r, "Edit these details") { editing = true } }.disabled(r.vault.flatMap(store.shared)?.role == .viewer) }
             }
+            .navigationDestination(item: $visiting) { BrowserView(start: $0) }
             .sheet(isPresented: $editing) { RecordEditor(record: r) }.sheet(isPresented: $linking) { NavigationStack { InPlus(perk: .links) { LinkView(items: [], records: [r]) } } }
-            .confirmationDialog("Delete this record?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete", role: .destructive) { do { let v = r.vault; try store.deleteRecord(id); dismiss(); if let v { Task { try? await store.sync(v) } } } catch { failure = .init(error) } } } message: { Text(r.vault == nil ? "Records don’t go to the trash. This can’t be undone. Archive it instead if you might need it." : "This removes it from the shared vault for everyone. It goes to the other people’s archives.") }.failureAlert($failure)
         }
+    }
+    /// What makes this login's password worth changing, the most urgent first.
+    private func problems(_ r: PrivateRecord) -> [SecretCheck.Problem] {
+        guard r.kind == .login, r.archived != true else { return [] }
+        let c = SecretCheck.run(store.records, leaked: store.leaked, breached: store.breachedNow)
+        return [.leaked, .breached, .reused, .weak].filter { c.found[$0]?.contains(id) == true }
+    }
+    /// Asks the saved site where its change page is, then opens it. Nothing is contacted before the tap.
+    private func change(_ r: PrivateRecord) -> some View {
+        Button(finding ? "Opening…" : "Change password on the site", systemImage: "safari") {
+            guard !finding, let s = PasswordChange.site(r) else { return }; finding = true
+            Task { let u = await PasswordChange.page(s); finding = false; if !store.isClosed { visiting = u } }
+        }.disabled(finding).accessibilityIdentifier("change-on-site")
     }
     private func set(_ c: (inout PrivateRecord) -> Void) { do { try store.edit(id, c); Haptic.tap() } catch { failure = .init(error) } }
     @ViewBuilder private func row(_ f: PrivateRecord.Field) -> some View {
@@ -147,7 +174,7 @@ struct RecordView: View {
     }
     private func checked(_ r: PrivateRecord, _ why: String, _ go: @escaping () -> Void) { guard r.isMoney else { go(); return }; Task { if await Reauth.ask(why) { go() } } }
     private func guarded(_ f: PrivateRecord.Field, _ go: @escaping () -> Void) {
-        guard f.secret, store.index.records.first(where: { $0.id == id })?.isMoney == true else { go(); return }
+        guard f.secret, store.records.first(where: { $0.id == id })?.isMoney == true else { go(); return }
         Task { if await Reauth.ask("Show your \(f.label.lowercased())") { go() } }
     }
 }
@@ -179,6 +206,8 @@ struct RecordEditor: View {
     @State private var generating: UUID?
     @State private var scanning: UUID?
     @State private var failure: Failure?
+    /// The record as it was before this edit, or nil for a new one.
+    private var was: PrivateRecord? { store.records.first { $0.id == record.id } }
     var body: some View {
         NavigationStack {
             PaperForm {
@@ -186,7 +215,7 @@ struct RecordEditor: View {
                 Section { TextField("Title", text: $record.title) }
                 Section { ForEach($record.fields) { $f in if !(record.kind == .card && f.label == "Type") { field($f) } } }
                 Section { Button("Add a detail", systemImage: "plus") { record.fields.append(.init(label: "Detail")) }; Button("Add a hidden detail", systemImage: "eye.slash") { record.fields.append(.init(label: "Hidden detail", secret: true)) } }
-                Section { TextField("Tags, separated by commas", text: $tags).textInputAutocapitalization(.never); Toggle("Remind me before a date", isOn: .init(get: { record.expires != nil }, set: { record.expires = $0 ? .now.addingTimeInterval(90 * 86_400) : nil })); if record.expires != nil { DatePicker("Date", selection: .init(get: { record.expires ?? .now }, set: { record.expires = $0 }), displayedComponents: .date) } }
+                Section { TextField("Tags, separated by commas", text: $tags).textInputAutocapitalization(.never); Toggle("Remind me before a date", isOn: .init(get: { record.expires != nil }, set: { record.expires = $0 ? (record.kind == .card ? PaymentTools.expiry(record.value("Expires")) : nil) ?? .now.addingTimeInterval(90 * 86_400) : nil })); if record.expires != nil { DatePicker("Date", selection: .init(get: { record.expires ?? .now }, set: { record.expires = $0 }), displayedComponents: .date) } }
             }.paperBackground().navigationTitle(record.kind.title).navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save", action: save) } }.failureAlert($failure)
             .sheet(isPresented: .init(get: { generating != nil }, set: { if !$0 { generating = nil } })) { GeneratorView { set(generating, $0) } }
@@ -197,8 +226,8 @@ struct RecordEditor: View {
     private func set(_ id: UUID?, _ v: String) { if let i = record.fields.firstIndex(where: { $0.id == id }) { record.fields[i].value = v } }
     private func save() {
         let t = tags.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }; record.tags = t.isEmpty ? nil : t
-        if let c = record.fields.first(where: { $0.style == .code && !$0.value.isEmpty }), OneTimeCode(c.value) == nil { failure = .init("That one-time code setup key isn’t valid. Scan the QR code, or paste the key the site shows."); return }
-        if record.kind == .card { if let e = PaymentTools.expiry(record.value("Expires")) { record.expires = e }; if record.value("Type").isEmpty { record.set("Type", "Credit") } }
+        if record.badCode(since: was) { failure = .init("That one-time code setup key isn’t valid. Scan the QR code, or paste the key the site shows."); return }
+        if record.kind == .card { record.expires = PaymentTools.end(typed: record.value("Expires"), was: was?.value("Expires") ?? "", date: record.expires, had: was?.expires); if record.value("Type").isEmpty { record.set("Type", "Credit") } }
         do { try store.save(record); Haptic.crease(); dismiss(); if let v = record.vault { Task { try? await store.sync(v) } } } catch { failure = .init(error) }
     }
     @ViewBuilder private func field(_ b: Binding<PrivateRecord.Field>) -> some View {
@@ -230,10 +259,11 @@ struct GeneratorView: View {
     let use: (String) -> Void
     @State private var recipe = PasswordMaker.Recipe()
     @State private var password = PasswordMaker.make(.init())
+    @State private var copied = false
     var body: some View {
         NavigationStack {
             PaperForm {
-                Section { Text(password).font(.system(.title3, design: .monospaced, weight: .medium)).textSelection(.enabled).accessibilityIdentifier("generated"); StrengthBar(password: password); Button("Another", systemImage: "arrow.clockwise") { again() } }
+                Section { Text(password).font(.system(.title3, design: .monospaced, weight: .medium)).accessibilityIdentifier("generated"); StrengthBar(password: password); Button("Another", systemImage: "arrow.clockwise") { again() }; Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") { UIPasteboard.general.setSecret(password); copied = true; Haptic.tap() } } footer: { Text("A copy clears from the clipboard after a minute, and never goes to your other devices.") }
                 Section {
                     Picker("Kind", selection: $recipe.memorable) { Text("Random").tag(false); Text("Easy to say").tag(true) }.pickerStyle(.segmented)
                     if recipe.memorable { Stepper("\(recipe.words) words", value: $recipe.words, in: 4...10) } else { Stepper("\(recipe.length) characters", value: $recipe.length, in: 12...64); Toggle("Digits", isOn: $recipe.digits); Toggle("Symbols", isOn: $recipe.symbols); Toggle("Leave out lookalikes", isOn: $recipe.avoidLookalikes) }
@@ -242,7 +272,37 @@ struct GeneratorView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Use") { use(password); Haptic.crease(); dismiss() } } }
         }.presentationDetents([.medium, .large])
     }
-    private func again() { password = PasswordMaker.make(recipe); Haptic.tap() }
+    private func again() { password = PasswordMaker.make(recipe); copied = false; Haptic.tap() }
+}
+
+// MARK: Recently deleted
+
+/// Records wait here for 30 days, as photos do. Only their names show: put one back to use it.
+struct DeletedRecordsView: View {
+    @Environment(VaultStore.self) private var store
+    @State private var erasing: Set<UUID> = []
+    @State private var failure: Failure?
+    var body: some View {
+        let all = store.trashedRecords
+        PaperList {
+            if all.isEmpty { EmptyFold(title: "The trash is empty", message: "Records you delete wait here for 30 days.") } else {
+                Section { ForEach(all) { r in row(r) } } footer: { Text("Records are deleted for good after 30 days, with their earlier passwords and passkeys. One that was in a shared vault comes back as yours alone.") }
+                Section { Button("Delete all forever", systemImage: "trash.slash", role: .destructive) { erasing = Set(all.map(\.id)) } }
+            }
+        }.paperBackground().navigationTitle("Recently Deleted").navigationBarTitleDisplayMode(.inline).failureAlert($failure)
+        .confirmationDialog(String.inflect("Delete ^[\(erasing.count) record](inflect: true) forever?"), isPresented: .init(get: { !erasing.isEmpty }, set: { if !$0 { erasing = [] } }), titleVisibility: .visible, presenting: erasing) { ids in Button("Delete forever", role: .destructive) { run { try store.deleteRecordsForever(ids) } } } message: { _ in Text("This can’t be undone.") }
+    }
+    private func row(_ r: PrivateRecord) -> some View {
+        let name = r.title.isEmpty ? r.kind.title : r.title
+        return HStack {
+            Label { VStack(alignment: .leading, spacing: 2) { Text(name); Text(String.inflect("^[\(Self.left(r)) day](inflect: true) left")).font(.subheadline).foregroundStyle(Color.inkSoft) } } icon: { Image(systemName: r.kind.symbol) }.accessibilityElement(children: .combine)
+            Spacer()
+            Button("Put back \(name)", systemImage: "arrow.uturn.backward") { run { try store.restoreRecords([r.id]) } }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            Button("Delete \(name) forever", systemImage: "trash.slash", role: .destructive) { erasing = [r.id] }.labelStyle(.iconOnly).foregroundStyle(Color.coral).frame(minWidth: 44, minHeight: 44)
+        }.buttonStyle(.borderless)
+    }
+    static func left(_ r: PrivateRecord, now: Date = .now) -> Int { max(0, Int((Double(VaultStore.trashDays) - now.timeIntervalSince(r.trashedAt ?? now) / 86_400).rounded(.up))) }
+    private func run(_ a: () throws -> Void) { do { try withAnimation { try a() }; Haptic.crease() } catch { failure = .init(error) } }
 }
 
 // MARK: Password check
@@ -250,13 +310,13 @@ struct GeneratorView: View {
 struct HealthCard: View {
     @Environment(VaultStore.self) private var store
     var body: some View {
-        let n = SecretCheck.run(store.index.records, leaked: store.leaked, breached: store.breachedNow).count
+        let n = SecretCheck.run(store.records, leaked: store.leaked, breached: store.breachedNow).count
         NavigationLink(value: RecordsView.Page.health) { SheetCard { HStack(spacing: 16) { Image(systemName: n == 0 ? "checkmark.shield.fill" : "exclamationmark.shield.fill").font(.title).foregroundStyle(n == 0 ? .green : Color.coral).frame(width: 54); VStack(alignment: .leading, spacing: 2) { Text(n == 0 ? "No problems found" : .inflect("^[\(n) thing](inflect: true) to look at")).font(.headline); Text("Password check").font(.subheadline).foregroundStyle(Color.inkSoft) } } } }.buttonStyle(.plain)
     }
 }
 extension SecretCheck.Problem {
     var title: String { switch self { case .breached: "Site was breached"; case .leaked: "Found in a known leak"; case .reused: "Used more than once"; case .weak: "Easy to guess"; case .insecure: "Sent without encryption"; case .expiring: "Coming up"; case .noCode: "Could use a one-time code" } }
-    var advice: String { switch self { case .breached: "These sites lost passwords after you last changed yours there. Change it on the site."; case .leaked: "Change these first. Attackers try leaked passwords everywhere."; case .reused: "If one site leaks it, the others open too."; case .weak: "Swap these for one Foldlatch makes."; case .insecure: "The address starts with http, not https."; case .expiring: "Past or within 60 days of the date you set."; case .noCode: "These sites offer two-step sign-in. Turn it on there and add the code here." } }
+    var advice: String { switch self { case .breached: "These sites lost passwords, and yours hasn’t been changed here since. Open one to change it, or to say you already have."; case .leaked: "Change these first. Attackers try leaked passwords everywhere."; case .reused: "If one site leaks it, the others open too."; case .weak: "Swap these for one Foldlatch makes."; case .insecure: "The address starts with http, not https."; case .expiring: "Past or within 60 days of the date you set."; case .noCode: "These sites offer two-step sign-in. Turn it on there and add the code here." } }
     var symbol: String { switch self { case .breached: "exclamationmark.shield"; case .leaked: "drop.triangle"; case .reused: "square.on.square"; case .weak: "lock.trianglebadge.exclamationmark"; case .insecure: "lock.open"; case .expiring: "calendar.badge.exclamationmark"; case .noCode: "number.square" } }
 }
 /// The share of passwords in good shape, drawn as a ring that fills when the screen opens.
@@ -288,10 +348,10 @@ struct HealthView: View {
     @State private var checked = false
     @State private var failure: Failure?
     var body: some View {
-        let c = SecretCheck.run(store.index.records, leaked: store.leaked, breached: store.breachedNow)
+        let c = SecretCheck.run(store.records, leaked: store.leaked, breached: store.breachedNow)
         PaperList {
             if let s = c.score { Section { ScoreRing(score: s, good: c.good, total: c.total) } }
-            ForEach(SecretCheck.Problem.allCases, id: \.self) { p in if let ids = c.found[p], !ids.isEmpty { Section { ForEach(store.index.records.filter { ids.contains($0.id) }) { r in NavigationLink(value: r) { Label(r.title.isEmpty ? r.kind.title : r.title, systemImage: r.kind.symbol) } } } header: { Label(p.title, systemImage: p.symbol) } footer: { Text(p.advice) } } }
+            ForEach(SecretCheck.Problem.allCases, id: \.self) { p in if let ids = c.found[p], !ids.isEmpty { Section { ForEach(store.records.filter { ids.contains($0.id) }) { r in NavigationLink { RecordView(id: r.id) } label: { Label(r.title.isEmpty ? r.kind.title : r.title, systemImage: r.kind.symbol) } } } header: { Label(p.title, systemImage: p.symbol) } footer: { Text(p.advice) } } }
             if c.found.isEmpty { EmptyFold(title: "All clear", message: "No weak or repeated passwords, and nothing about to run out.") }
             Section { Button(busy ? "Checking…" : "Check for leaked passwords") { asking = true }.disabled(busy); if checked, store.leaked.isEmpty { Label("None found in known leaks", systemImage: "checkmark") } } footer: { Text("Everything above is worked out on this phone. This last check asks a public service, Have I Been Pwned, and only when you tap it.") }
             Section {
@@ -302,5 +362,5 @@ struct HealthView: View {
         .confirmationDialog("Ask Have I Been Pwned?", isPresented: $asking, titleVisibility: .visible) { Button("Check now") { go() } } message: { Text("For each password, Foldlatch sends the first 5 characters of a scrambled fingerprint, which many thousands of passwords share. Your passwords, usernames and sites aren’t sent. The service does see your internet address.") }
     }
     private func watch() { Task { do { try await store.watchBreaches(force: true) } catch { failure = .init(error) } } }
-    private func go() { busy = true; let r = store.index.records; Task { defer { busy = false }; do { store.leaked = try await LeakCheck.run(r); checked = true; Haptic.unfold() } catch { failure = .init(error) } } }
+    private func go() { busy = true; let r = store.records; Task { defer { busy = false }; do { store.leaked = try await LeakCheck.run(r); checked = true; Haptic.unfold() } catch { failure = .init(error) } } }
 }

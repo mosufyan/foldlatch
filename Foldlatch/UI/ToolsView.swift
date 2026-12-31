@@ -9,8 +9,8 @@ struct ToolsView: View {
     static let words: [String: String] = [
         "QR code": "scan barcode camera sticker parking menu", "Link": "url website address phishing fake", "Message": "sms text email whatsapp scam fraud bank",
         "Password": "strength leak breach pwned hacked", "Edit a photo": "crop blur hide face filter rotate redact markup", "Collage": "grid layout combine",
-        "Clip": "slideshow movie reel music", "PDF": "sign signature merge join split crop lock password document scan",
-        "Video": "trim cut mute compress shrink", "Mark a copy": "watermark id passport licence license stamp",
+        "Clip": "slideshow movie reel music", "PDF": "sign signature merge join split crop lock password document scan word excel powerpoint office convert redact black out form",
+        "Video": "trim cut mute compress shrink captions subtitles speed slow motion blur hide faces crop", "Mark a copy": "watermark id passport licence license stamp",
         "Smaller copies": "compress shrink resize reduce size convert format jpeg heic storage space", "Photo details": "location gps metadata exif date camera strip",
         "Is it really you?": "deepfake voice clone call family safe word", "Private browser": "web incognito tracker download save safari",
         "Who can get in": "share sharing access revoke links people", "Can you get back in?": "recovery key backup forgot test",

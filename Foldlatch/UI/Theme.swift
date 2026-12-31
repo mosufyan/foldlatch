@@ -1,19 +1,20 @@
 import SwiftUI
 
 extension Color {
-    init(light: UInt32, dark: UInt32) {
+    /// `strong` is for light and dark when the phone's Increase Contrast setting is on.
+    init(light: UInt32, dark: UInt32, strong: (light: UInt32, dark: UInt32)? = nil) {
         self.init(uiColor: UIColor { t in
-            let v = t.userInterfaceStyle == .dark ? dark : light
+            let high = t.accessibilityContrast == .high, v = t.userInterfaceStyle == .dark ? (high ? strong?.dark : nil) ?? dark : (high ? strong?.light : nil) ?? light
             return UIColor(red: CGFloat(v >> 16 & 255) / 255, green: CGFloat(v >> 8 & 255) / 255, blue: CGFloat(v & 255) / 255, alpha: 1)
         })
     }
     static let paper = Color(light: 0xF7F2EA, dark: 0x11122A)
     static let sheet = Color(light: 0xFFFFFF, dark: 0x1E2044)
     static let ink = Color(light: 0x1B1D3A, dark: 0xF5F0E8)
-    static let inkSoft = Color(light: 0x5E6080, dark: 0xB3B4D0)
+    static let inkSoft = Color(light: 0x5E6080, dark: 0xB3B4D0, strong: (0x3A3C5E, 0xDADBEC))
     static let night = Color(light: 0x191A35, dark: 0x0C0D20)
-    static let coral = Color(light: 0xD0453A, dark: 0xFF8A70)
-    static let coralFill = Color(light: 0xC9423A, dark: 0xC9423A)
+    static let coral = Color(light: 0xC23A30, dark: 0xFF8A70, strong: (0x7A1B13, 0xFFC2B3))
+    static let coralFill = Color(light: 0xC9423A, dark: 0xC9423A, strong: (0x9E2A20, 0x9E2A20))
     static let tints: [(name: String, front: Color, back: Color)] = [
         ("Coral", Color(light: 0xFF9B80, dark: 0xF08468), Color(light: 0xD94F45, dark: 0xB8403A)),
         ("Honey", Color(light: 0xFFD27A, dark: 0xE5B45A), Color(light: 0xDB9A34, dark: 0xAD7726)),

@@ -8,7 +8,7 @@ enum PDFWork {
     struct Page: Identifiable, Equatable, Sendable { var id = UUID(); var file: Int; var page: Int; var turns = 0; var covers: [CGRect] = []; var crop: CGRect? = nil; var marks: [Mark] = [] }
     enum Kind: String, CaseIterable, Identifiable, Sendable { case keep, small, flat; var id: Self { self }
         var title: String { switch self { case .keep: "Best quality"; case .small: "Smaller file"; case .flat: "Pictures only" } }
-        var note: String { switch self { case .keep: "Text stays sharp and can be selected, except on pages with something hidden."; case .small: "Good for forms that limit the file size. Text can’t be selected."; case .flat: "Removes every hidden layer: text, comments, form entries and links." } } }
+        var note: String { switch self { case .keep: "Text stays sharp and can be selected, except on pages you crop or hide something on."; case .small: "Good for forms that limit the file size. Text can’t be selected."; case .flat: "Removes every hidden layer: text, comments, form entries and links." } } }
 
     static func open(_ d: Data, password: String? = nil) -> PDFDocument? { guard let p = PDFDocument(data: d) else { return nil }; if p.isLocked { guard let password, p.unlock(withPassword: password) else { return nil } }; return p }
     static func isLocked(_ d: Data) -> Bool { PDFDocument(data: d)?.isLocked == true }

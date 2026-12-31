@@ -13,6 +13,8 @@ struct TravelView: View {
     @State private var busy: String?
     @State private var notice: String?
     @State private var failure: Failure?
+    /// Left half sealed by an earlier version, which didn't keep what is needed to finish.
+    @State private var open = false
 
     var body: some View {
         PaperForm {
@@ -67,7 +69,12 @@ struct TravelView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label("Left behind", systemImage: "airplane").font(.headline).foregroundStyle(Color.coral)
                 Text("\(Self.list([t.albums > 0 ? String.inflect("^[\(t.albums) album](inflect: true)") : nil, t.items > 0 ? String.inflect("^[\(t.items) item](inflect: true)") : nil, t.records > 0 ? String.inflect("^[\(t.records) record](inflect: true)") : nil])), since \(t.since.formatted(date: .abbreviated, time: .shortened)).").foregroundStyle(Color.inkSoft)
-            }.padding(.vertical, 4)
+            }.padding(.vertical, 4).task(id: t) { open = await store.leftOpen() }
+        }
+        if t.pending != nil {
+            Section { Button("Finish sealing", systemImage: "lock") { finish() } } header: { Text("Not sealed yet") } footer: { Text("Foldlatch was stopped before every file was sealed, so some could still be opened on this phone. Finish this before you travel.") }
+        } else if open {
+            Section { Label("Some of these could still be opened on this phone, because sealing them was interrupted. Bring them back, then leave them behind again.", systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral) }
         }
         keyFields("When you’re through, type your recovery key to bring everything back.")
         Section { Button("Bring them back", systemImage: "airplane.arrival") { back() }.disabled(key.isEmpty) }
@@ -97,15 +104,20 @@ struct TravelView: View {
     private func leave() {
         busy = "Sealing…"; let a = albums, r = records
         Task { defer { busy = nil }; do {
-            try await store.leave(albums: a, records: r); albums = []; records = false; Haptic.unfold()
+            let sealed = try await store.leave(albums: a, records: r); albums = []; records = false; Haptic.unfold()
             // An older backup still lists what left, so the backup is brought up to date at once.
-            var note = "Done. What you chose is sealed away. Bring it back here with your recovery key."
+            var note = sealed ? "Done. What you chose is sealed away. Bring it back here with your recovery key." : Self.unfinished
             if store.index.backupBookmark != nil {
                 busy = "Updating your backup…"
                 do { try await BackupService.run(store, envelope: model.manager.header().recovery) } catch { note += " Your backup couldn’t be updated, so run it again from Backup before you travel." }
             }
             notice = note
         } catch { failure = .init(error) } }
+    }
+    private static let unfinished = "What you chose has left this vault, but some files couldn’t be sealed yet. Tap Finish sealing before you travel."
+    private func finish() {
+        busy = "Sealing…"
+        Task { defer { busy = nil }; if await store.finishLeaving() { Haptic.unfold(); notice = "Everything you left behind is sealed." } else { failure = .init(Self.unfinished); Haptic.refuse() } }
     }
     private func back() {
         busy = "Bringing back…"

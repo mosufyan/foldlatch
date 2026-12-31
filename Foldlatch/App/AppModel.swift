@@ -39,6 +39,12 @@ import SwiftUI
     var newAttempts = 0
     @ObservationIgnored private var background: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var lockTask: Task<Void, Never>?
+    /// When the app left the screen with the vault still open, by the clock that date changes can't move.
+    @ObservationIgnored var leftAt: Double?
+    #if DEBUG
+    /// Stands in for the face check in a test.
+    @ObservationIgnored var testFace: SecondFactor.Answer?
+    #endif
     @ObservationIgnored private let motion = FaceDownMonitor()
 
     init(_ manager: KeyManager = KeyManager(root: KeyManager.defaultRoot)) {
@@ -64,12 +70,15 @@ import SwiftUI
     /// The failure is saved before the PIN is checked, so force-quitting can't buy free guesses.
     /// `pad`: typed on the lock screen's keypad. A cover's calculator or search also unlocks, but its wrong guesses never count toward erasing.
     func unlock(pin: String, pad: Bool = true) async throws {
-        let manager = manager, face = await askFace()
+        let manager = manager, answer = await askFace(), face = answer.data
         do {
             let s = try await guess { try manager.unlock(pin: pin, face: face, erasing: true) }
             try enter(s)
         } catch VaultError.eraseRequested { eraseEverything() }
         catch VaultError.wrongPIN {
+            // Once the enrolled face has changed no PIN opens the main vault, so its owner's right PIN mustn't count toward erasing it.
+            // The wait has grown all the same. A face that was only cancelled or refused does count, or cancelling would switch erasing off.
+            let pad = pad && !answer.isGone
             if pad { lockout.strikes = (lockout.strikes ?? 0) + 1; try? lockout.save() }
             // No photo is taken first: it would land after the erase and be the one thing left behind.
             if pad, prefs.eraseAfter > 0, (lockout.strikes ?? 0) >= prefs.eraseAfter { eraseEverything(); return }
@@ -86,7 +95,13 @@ import SwiftUI
         UIApplication.shared.setAlternateIconName(nil); phase = .onboarding
     }
 
-    private func askFace() async -> Data? { manager.needsFace ? await SecondFactor.ask() : nil }
+    private func askFace() async -> SecondFactor.Answer {
+        guard manager.needsFace else { return .refused }
+        #if DEBUG
+        if let testFace { return testFace }
+        #endif
+        return await SecondFactor.ask()
+    }
     /// Every check of a typed PIN goes through here, inside and outside the vault, and shares one count of failures.
     /// Only the main PIN clears it. Otherwise someone given the decoy PIN could use it to reset the wait.
     /// `refund: false` keeps the try counted even when it works, for answers that could tell a stranger something about the main PIN.
@@ -104,11 +119,11 @@ import SwiftUI
         }
     }
     func confirm(pin: String, for session: VaultSession) async throws {
-        let manager = manager, face = await askFace()
+        let manager = manager, face = await askFace().data
         _ = try await guess { let s = try manager.unlock(pin: pin, face: face); guard s.vaultID == session.vaultID else { throw VaultError.wrongPIN }; return s }
     }
     func changePIN(from old: String, to new: String, for session: VaultSession) async throws {
-        let manager = manager, face = await askFace()
+        let manager = manager, face = await askFace().data
         if session.isPrimary, manager.needsFace, face == nil { throw VaultError.faceNeeded }
         _ = try await guess { let s = try manager.unlock(pin: old, face: face); guard s.vaultID == session.vaultID else { throw VaultError.wrongPIN }; return s }
         // "Choose a different PIN" would confirm a guess at the main PIN, so from the decoy every new PIN counts as a try.
@@ -155,6 +170,7 @@ import SwiftUI
         if v.index.needsRescue == true { Task { if let n = try? await v.rescue(), n > 0 { tell("Foldlatch found \(n) file\(n == 1 ? "" : "s") missing from the damaged list and put them back.", about: s.vaultID) } } }
     }
     func recover(_ key: RecoveryKey, newPIN: String) async throws {
+        try WeakPIN.check(newPIN)
         let manager = manager
         let (s, rebound) = try await Task.detached { () -> (VaultSession, Bool) in
             let s = try manager.unlock(recovery: key)
@@ -178,7 +194,7 @@ import SwiftUI
     }
     func uncover() { cover = nil }
     func lock(quietly: Bool = false) {
-        lockTask?.cancel(); lockTask = nil
+        lockTask?.cancel(); lockTask = nil; leftAt = nil
         guard let s = store else { return }
         motion.stop(); LiveStatus.end(); phase = .locked; if !quietly { Haptic.crease() }
         s.finishAndClose()
@@ -204,12 +220,14 @@ import SwiftUI
         draining = []; endBackground()
     }
     func scene(_ p: ScenePhase) {
+        // iOS may have paused the app before its timer fired, so the time away is checked before anything is shown again.
+        if p != .background, let left = leftAt { if store != nil, Lockout.uptime - left >= Double(prefs.lockDelay) { lock() }; if p == .active { leftAt = nil } }
         switch p {
         case .background:
             cover = nil; pendingInvite = nil; pendingCode = nil; pendingArrival = nil; pendingAction = nil // what nobody opened mustn't turn up later, in whichever vault is unlocked next
             guard store != nil else { return }
             guard prefs.lockDelay > 0 else { lock(); return }
-            holdBackground()
+            holdBackground(); leftAt = Lockout.uptime
             let delay = prefs.lockDelay
             if showsStatus { LiveStatus.update(.locking(.now.addingTimeInterval(Double(delay)))) }
             lockTask = Task { [weak self] in try? await Task.sleep(for: .seconds(delay)); if !Task.isCancelled { self?.lock() } }
@@ -224,6 +242,8 @@ import SwiftUI
     func islandSettingChanged() { if store != nil, showsStatus { LiveStatus.start(.open) } else { LiveStatus.end() } }
     /// Never while a cover disguises the app: a Foldlatch status on the Lock Screen would give it away.
     private var showsStatus: Bool { prefs.island && prefs.lockDelay > 0 && prefs.cover == .none }
+    /// Whether a large import shows its progress outside the app, under the same rule.
+    func showsImport(of n: Int) -> Bool { prefs.island && prefs.cover == .none && n > 3 }
     func motionSettingChanged() { motion.stop(); motion.start(when: prefs.faceDown && store != nil) { [weak self] in self?.hide() } }
 
     // MARK: Requests from outside
@@ -236,7 +256,8 @@ import SwiftUI
         guard url.isFileURL, ["foldlatch", "foldcard"].contains(url.pathExtension.lowercased()) else { return }
         let ok = url.startAccessingSecurityScopedResource(); defer { if ok { url.stopAccessingSecurityScopedResource() } }
         let copy = FileManager.default.temporaryDirectory.appending(path: "incoming-\(UUID().uuidString).\(url.pathExtension.lowercased())")
-        do { try FileManager.default.copyItem(at: url, to: copy); pendingFiles.append(copy) } catch { openError = error.localizedDescription; return }
+        // Dated now: a copy keeps its original's date, and one that looks a day old would be cleared away before it was opened.
+        do { try FileManager.default.copyItem(at: url, to: copy); try? FileManager.default.setAttributes([.creationDate: Date.now], ofItemAtPath: copy.path); pendingFiles.append(copy) } catch { openError = error.localizedDescription; return }
         // Files handed over by other apps are copied into our Inbox; remove that copy once ours is safe.
         if url.path.contains("/Documents/Inbox/") { try? FileManager.default.removeItem(at: url) }
     }

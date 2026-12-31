@@ -160,8 +160,8 @@ extension VaultStore {
         let plain = Set(index.items.filter { $0.sealed == nil }.flatMap(\.files))
         for s in jobs where s.to != nil && plain.contains(s.file) { _ = files.shift(s.file, from: [s.to], to: nil) }
     }
-    private func startRekeying() { rekeyingNow += 1; rekeyStamp += 1; beginWork() }
-    private func endRekeying() { rekeyingNow -= 1; endWork() }
+    func startRekeying() { rekeyingNow += 1; rekeyStamp += 1; beginWork() }
+    func endRekeying() { rekeyingNow -= 1; endWork() }
 
     /// Whether moving these changes the key of any file, and so may take a while.
     func changesKeys(_ ids: Set<UUID>, to album: UUID?) -> Bool {
@@ -293,17 +293,16 @@ extension VaultStore {
     func openAlbum(_ id: UUID, pin: String) async throws {
         guard let lock = album(id)?.lock else { return }
         // The try is saved before the PIN is checked, so quitting the app can't make it free.
-        guard var l = Lockout.load(Lockout.albums), l.remaining() <= 0 else { throw VaultError.lockedOut }
-        l.fail(); try l.save(Lockout.albums)
+        try Lockout.tryAlbum(id)
         if lock.keys != nil {
             guard let keys = try await Task.detached(operation: { try AlbumSeal.open(lock, pin: pin, album: id) }).value else { throw VaultError.wrongPIN }
             guard !isClosing else { throw VaultError.closed }
-            try? Lockout().save(Lockout.albums); try await admit(id, keys)
+            Lockout.clearAlbum(id); try await admit(id, keys)
         } else {
             let ok = try await Task.detached { try KeyDerivation.pbkdf2(pin, salt: lock.salt, iterations: lock.iterations).sameBytes(as: lock.check) }.value
             guard ok else { throw VaultError.wrongPIN }
             guard !isClosing else { throw VaultError.closed }
-            try? Lockout().save(Lockout.albums); openedAlbums.insert(id)
+            Lockout.clearAlbum(id); openedAlbums.insert(id)
             // An older PIN becomes a real lock now that it has been typed, if the recovery key's public half is known.
             if index.travelKey != nil { try? await seal(id, pin: pin) }
         }
@@ -418,17 +417,28 @@ extension VaultStore {
             // An older PIN only shut the album on screen. The recovery key still has to be this vault's.
             guard let pub = index.travelKey else { throw VaultError.needsRecoveryKey }
             guard (try? Travel.key(r).publicKey.rawRepresentation) == pub else { throw VaultError.wrongRecoveryKey }
-            try editAlbum(id) { $0.lock = nil }; return
+            try editAlbum(id) { $0.lock = nil }; Lockout.clearAlbum(id); return
         }
         let keys = try await Task.detached { try AlbumSeal.rescue(lock, r, album: id) }.value
         guard !isClosing else { throw VaultError.closed }
         try await admit(id, keys, open: false)
         do { try await release(id, keys) } catch { if !openedAlbums.contains(id) { files.ring[id] = nil; albumSecrets[id] = nil }; throw error }
+        Lockout.clearAlbum(id) // the forgotten PIN is gone, and so are the wrong guesses at it
     }
+
+    /// Puts a new recovery key in the old one's place. Not while something is left behind: that is sealed for the old key alone.
+    func replaceRecovery(_ r: RecoveryKey, manager: KeyManager) throws {
+        guard index.travel == nil else { throw Self.leftBehind }
+        try manager.setRecoveryKey(r, for: session); let main = session.isPrimary
+        try update { $0.recoveryUnconfirmed = nil; if !main { $0.keyMade = r.digest } }; try adoptRecovery(r)
+        dropTrust() // the trusted contact's sealed copy is of the old key, which opens nothing now
+    }
+    static let leftBehind = Failure.Problem("Something is still left behind in Travel mode, and only your current recovery key brings it back. Bring it back first, then make a new key.")
 
     /// After a new recovery key is made. Open albums are pointed at it now; a shut one keeps its old copy, which the old key
     /// still opens, until its PIN is next entered.
     func adoptRecovery(_ r: RecoveryKey) throws {
+        guard index.travel == nil else { throw Self.leftBehind }
         let pub = try Travel.key(r).publicKey.rawRepresentation, mark = AlbumSeal.mark(pub), open = albumSecrets
         try update { x in
             x.travelKey = pub

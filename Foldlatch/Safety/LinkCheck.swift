@@ -32,18 +32,29 @@ enum LinkCheck {
 
     /// The part someone had to register: "a.b.example.co.uk" gives "example.co.uk", "me.github.io" gives "me.github.io".
     static func site(_ host: String) -> String {
+        if isNumeric(plainHost(host)) { return plainHost(host) }
         let p = host.lowercased().split(separator: ".").map(String.init); guard p.count > 2 else { return p.joined(separator: ".") }
         for n in stride(from: min(4, p.count - 1), through: 2, by: -1) where shared.contains(p.suffix(n).joined(separator: ".")) { return p.suffix(n + 1).joined(separator: ".") }
         return p.suffix(p.last!.count == 2 && twoPart.contains(p[p.count - 2]) ? 3 : 2).joined(separator: ".")
     }
+    /// "1.1.1.1." and "1.1.1.1" are the same place.
+    private static func plainHost(_ h: String) -> String { h.hasSuffix(".") ? String(h.dropLast()) : h }
+    /// A web address the way browsers read it: before any ? or #, every \ is a /, and it doesn't matter how many follow "https:".
+    static func tidy(_ text: String) -> String {
+        guard let m = text.range(of: #"^https?:[/\\]*"#, options: [.regularExpression, .caseInsensitive]) else { return text }
+        let rest = text[m.upperBound...], end = rest.firstIndex { "?#".contains($0) } ?? rest.endIndex
+        return text[m].prefix { $0 != ":" } + "://" + rest[..<end].replacingOccurrences(of: "\\", with: "/") + rest[end...]
+    }
+    /// Whether an address leans on browsers reading \ as /. Honest ones never do, and it makes the wrong site look like the right one.
+    static func isBent(_ text: String) -> Bool { text.range(of: #"\bhttps?:[^\s?#]*\\"#, options: [.regularExpression, .caseInsensitive]) != nil }
     static func address(_ text: String) -> URL? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let t = tidy(text.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !t.isEmpty, t.count < 8000, !t.contains(where: \.isWhitespace), let u = URL(string: t.contains("://") ? t : "https://" + t), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), let h = u.host(), h.contains(".") || isNumeric(h) || h.lowercased() == "localhost" else { return nil }
         return u
     }
     /// What the letters look like, so "pаypa1" with a Cyrillic а gives "paypal".
     static func skeleton(_ s: String) -> String {
-        let alike: [Character: Character] = ["а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h", "ӏ": "l", "ո": "n", "ν": "v", "ο": "o", "α": "a", "ρ": "p", "ι": "i", "κ": "k", "τ": "t", "υ": "u", "ɡ": "g", "ı": "i", "ł": "l", "ø": "o", "đ": "d", "к": "k", "м": "m", "т": "t", "в": "b", "н": "h", "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"]
+        let alike: [Character: Character] = ["а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "һ": "h", "ӏ": "l", "ո": "n", "ν": "v", "ο": "o", "α": "a", "ρ": "p", "ι": "i", "κ": "k", "τ": "t", "υ": "u", "ɡ": "g", "ı": "i", "ɑ": "a", "ᴀ": "a", "ʙ": "b", "ƅ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ɢ": "g", "ց": "g", "ʜ": "h", "հ": "h", "ɪ": "i", "ɩ": "i", "ᴊ": "j", "ᴋ": "k", "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "օ": "o", "ᴘ": "p", "ƿ": "p", "ԛ": "q", "զ": "q", "ʀ": "r", "ꜱ": "s", "ᴛ": "t", "ᴜ": "u", "ս": "u", "ᴠ": "v", "ʋ": "v", "ᴡ": "w", "ԝ": "w", "ʏ": "y", "ᴢ": "z", "ł": "l", "ø": "o", "đ": "d", "к": "k", "м": "m", "т": "t", "в": "b", "н": "h", "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"]
         return String(s.lowercased().folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).map { alike[$0] ?? $0 }).replacingOccurrences(of: "rn", with: "m").replacingOccurrences(of: "vv", with: "w")
     }
     /// Letters, accent marks and digits of any language belong in a site's name. Dashes, slashes and signs don't.
@@ -87,8 +98,9 @@ enum LinkCheck {
 
     static func findings(_ url: URL, raw: String? = nil) -> [Finding] {
         var f: [Finding] = []; func add(_ l: Finding.Level, _ t: String) { if !f.contains(where: { $0.text == t }) { f.append(.init(level: l, text: t)) } }
-        let text = raw ?? url.absoluteString, coded = (url.host() ?? "").lowercased(), host = shownLetters(coded.removingPercentEncoding ?? coded).lowercased(), site = site(host), labels = host.split(separator: ".").map(String.init)
+        let text = raw ?? url.absoluteString, coded = plainHost((url.host() ?? "").lowercased()), host = shownLetters(coded.removingPercentEncoding ?? coded).lowercased(), site = site(host), labels = host.split(separator: ".").map(String.init)
         if text.unicodeScalars.contains(where: { $0.properties.isBidiControl || [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD].contains($0.value) }) { add(.danger, "Hidden characters in the link change how it reads.") }
+        if isBent(text) { add(.danger, "It uses backslashes to make another site look like the real one. The link really goes to \(site).") }
         if let u = url.user(), !u.isEmpty { add(.danger, "The part before the @ is a disguise. The link really goes to \(site).") }
         if isNumeric(coded) { add(.danger, "It goes to a bare number, not a named site. Real companies don’t do that.") }
         // Dashes, slashes and maths signs that pass for letters or punctuation: "–∞pple.com" reads as "apple.com" at a glance.
@@ -139,6 +151,22 @@ enum LinkCheck {
         var d = Data(); if r.httpMethod == "GET", h.statusCode == 200, h.mimeType == "text/html" { for try await b in bytes { d.append(b); if d.count >= 65_536 { break } } }
         return (h, d)
     }
+    /// Where a page sends people on to by itself, without a redirect a browser would show.
+    static func onward(_ page: String, from here: URL) -> URL? {
+        guard let tag = try? NSRegularExpression(pattern: #"<meta\b[^>]{0,2000}>"#, options: .caseInsensitive) else { return nil }
+        let s = page as NSString
+        for m in tag.matches(in: page, range: NSRange(location: 0, length: s.length)).prefix(200) {
+            let t = s.substring(with: m.range)
+            guard t.range(of: #"http-equiv\s*=\s*["']?refresh\b"#, options: [.regularExpression, .caseInsensitive]) != nil,
+                  let u = t.range(of: #"\d\s*[;,]\s*url\s*=\s*["']?[^"'>\s]+"#, options: [.regularExpression, .caseInsensitive]), let eq = t[u].firstIndex(of: "="),
+                  let next = URL(string: tidy(t[t.index(after: eq)..<u.upperBound].trimmingCharacters(in: CharacterSet(charactersIn: "\"' "))).replacingOccurrences(of: "&amp;", with: "&"), relativeTo: here)?.absoluteURL, next != here else { continue }
+            // A page for people without scripts, on the same site, isn't where everyone else ends up.
+            let before = s.substring(to: m.range.location), open = before.range(of: "<noscript", options: [.caseInsensitive, .backwards]), shut = before.range(of: "</noscript", options: [.caseInsensitive, .backwards])
+            if let open, shut.map({ $0.lowerBound < open.lowerBound }) ?? true, site(next.host() ?? "") == site(here.host() ?? "") { continue }
+            return next
+        }
+        return nil
+    }
     static func follow(_ start: URL, ask: Ask = ask) async throws -> Trail {
         var t = Trail(stops: [start]), here = start
         for _ in 0..<10 {
@@ -150,6 +178,11 @@ enum LinkCheck {
             guard (300..<400).contains(a.statusCode), let l = a.value(forHTTPHeaderField: "Location") else {
                 if a.statusCode >= 400 { t.ended = "The last site answered with an error (\(a.statusCode)). The page may have been taken down." }
                 let page = String(decoding: d, as: UTF8.self)
+                if a.statusCode == 200, let next = onward(page, from: here) {
+                    t.stops.append(next); guard ["http", "https"].contains(next.scheme?.lowercased() ?? "") else { t.ended = "It tries to open another app (\(next.scheme ?? "unknown"))."; return t }
+                    here = next; continue
+                }
+                if a.statusCode == 200, d.count < 8_192, page.range(of: #"\blocation(\.href)?\s*=[^=]|\blocation\.(replace|assign)\s*\("#, options: .regularExpression) != nil { t.ended = "This page may send you on again by itself. Foldlatch doesn’t run a page’s code, so it can’t see where to." }
                 if let a = page.range(of: "<title", options: .caseInsensitive), let b = page[a.upperBound...].firstIndex(of: ">"), let c = page.range(of: "</title", options: .caseInsensitive, range: page.index(after: b)..<page.endIndex) { let s = String(page[page.index(after: b)..<c.lowerBound]).replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "\n", with: " ").plain(140); if !s.isEmpty { t.title = s } }
                 return t
             }

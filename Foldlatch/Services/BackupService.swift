@@ -64,6 +64,9 @@ enum BackupService {
         if let e = inner ?? outer { throw e }
     }
 
+    /// Reads a small file the way any other app sharing the folder would, so one still in iCloud is fetched first.
+    static func read(_ u: URL) throws -> Data { var d = Data(); try coordinated(u, write: false) { d = try Data(contentsOf: $0) }; return d }
+
     @MainActor private static var running = false
 
     @MainActor static func run(_ store: VaultStore, envelope: RecoveryEnvelope, step: @escaping @MainActor (Int, Int) -> Void = { _, _ in }) async throws {
@@ -72,10 +75,13 @@ enum BackupService {
         guard !running else { throw VaultError.busy }
         // Not counted as unfinished work: locking stops it at the next file, and it can simply be run again.
         running = true; defer { running = false }; let stop = store.stop
+        await store.finishLeaving()
         let folder = try resolve(store.index.backupBookmark), files = store.files, away = try await prepareOriginals(store, in: folder)
         let index = store.index, moving = store.rekeyingNow > 0
         let dest = folder.appending(path: folderName(index.backupID)), blobs = dest.appending(path: "blobs")
-        let (missing, freed, locked) = try await Task.detached { () -> (Int, Set<UUID>, Set<UUID>) in
+        // Once, for a vault that may have been in travel mode before its files were noted for the backup.
+        let every = index.travelKey != nil && index.aligned != true ? index.items.flatMap(\.files) + index.heldFiles : []
+        let (missing, freed, locked, gone, farDone) = try await Task.detached { () -> (Int, Set<UUID>, Set<UUID>, Set<UUID>, Bool) in
             try access(folder) {
                 let fm = FileManager.default; var missing = 0
                 do { try fm.createDirectory(at: blobs, withIntermediateDirectories: true) } catch { throw VaultError.backupUnavailable }
@@ -98,12 +104,15 @@ enum BackupService {
                     if n % 10 == 0 { Task { @MainActor in step(n, all.count) } }
                 }
                 var portable = index; portable.backupBookmark = nil; portable.autofill = nil; portable.suggest = nil; portable.slow = nil; for i in portable.shared?.indices ?? 0..<0 { portable.shared![i].bookmark = nil }; portable.decoyVaultID = nil; portable.eraseSet = nil; portable.eraseAfter = nil; portable.lastBackup = .now
+                // What was left behind opens with the recovery key alone, there as here.
+                portable.travel?.pending = nil; portable.travel?.farKey = nil
                 let sealed = try files.sealIndex(portable), key = try JSONEncoder().encode(envelope)
                 // A file whose key changed is the same size, so its copy is brought in line here. One that left a PIN album is done
                 // before the index is written and one that went into an album after, so whatever is in the folder can always be opened
                 // by the index beside it, even if this stops halfway.
+                // What travel mode left behind goes the same way as into an album, and comes back the same way as out of one.
                 // Originals that space saver keeps only here are seen to on their own.
-                let originals = Set(index.items.compactMap(\.originalBlobID)), rekeyed = Set(index.rekeyed ?? []).subtracting(originals), shut = Set(index.items.filter { $0.sealed != nil }.flatMap(\.files))
+                let originals = Set(index.items.compactMap(\.originalBlobID)), rekeyed = Set((index.rekeyed ?? []) + every).subtracting(originals), shut = Set(index.items.filter { $0.sealed != nil }.flatMap(\.files) + index.heldFiles)
                 func align(_ ids: Set<UUID>) throws {
                     for id in ids {
                         if stop.isOn { throw VaultError.closed }
@@ -127,7 +136,9 @@ enum BackupService {
                 try align(rekeyed.intersection(shut))
                 // Only now does the index in the folder hold the one-off keys, so only now do originals go under them.
                 for (o, one) in away.keys where try shift(o, nil, one) { locked.insert(o) }
-                return (missing, freed, locked)
+                var farDone = false
+                if let k = index.travel?.farKey { farDone = true; for o in index.travel?.far ?? [] { if try !shift(o, nil, SymmetricKey(data: k)) { farDone = false } } }
+                return (missing, freed, locked, Set(index.heldFiles.filter { !fm.fileExists(atPath: files.url($0).path) }), farDone)
             }
         }.value
         guard missing == 0 else { throw VaultError.incompleteBackup(missing) }
@@ -139,16 +150,20 @@ enum BackupService {
         // If files were still changing key while it ran, their copies may be behind, so the whole list waits. A removed album's key is
         // kept for as long as anything is still under it.
         let quiet = !moving && store.rekeyingNow == 0, moved = quiet ? (index.rekeyed?.count ?? 0) : 0, old = Set((index.retired ?? []).map(\.sealed))
-        // An original not yet under its album's key waits for the next one too, and so does one that travel mode has taken away.
-        let wait = Set(index.items.compactMap { $0.sealed == nil ? nil : $0.originalBlobID }).subtracting(locked).union(index.heldFiles), spent = quiet ? Set((index.spent ?? []).filter { $0.kept != true }.map(\.box)) : []
+        // An original not yet under its album's key waits for the next one too, and so does one that travel mode has taken away and that isn't here.
+        let wait = Set(index.items.compactMap { $0.sealed == nil ? nil : $0.originalBlobID }).subtracting(locked).union(gone), spent = quiet ? Set((index.spent ?? []).filter { $0.kept != true }.map(\.box)) : []
         let was = Dictionary(index.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         try store.update { x in
             x.spent = x.spent.map { $0.filter { $0.kept == true || !spent.contains($0.box) } }.flatMap { $0.isEmpty ? nil : $0 }
             for n in x.items.indices { if let k = x.items[n].originalKey, let o = x.items[n].originalBlobID, freed.contains(o), was[x.items[n].id]?.originalKey == k { x.items[n].originalKey = nil } }
             let used = Set(x.items.compactMap(\.sealed)).union((x.spent ?? []).map(\.album))
+            if farDone, x.travel?.pack == index.travel?.pack { x.travel?.farKey = nil }
+            if quiet { x.aligned = true }
             x.lastBackup = .now; x.rekeyed = x.rekeyed.map { $0.prefix(moved).filter(wait.contains) + Array($0.dropFirst(moved)) }.flatMap { $0.isEmpty ? nil : $0 }
             x.retired = x.retired.map { $0.filter { !quiet || !old.contains($0.sealed) || used.contains($0.album) } }.flatMap { $0.isEmpty ? nil : $0 }
         }
+        // Saved once more, so the spare copy of the index forgets that key too.
+        if farDone { try store.update { _ in } }
     }
 
     /// Finds originals that space saver left in the folder under the vault's key and whose items are now in a PIN album, and gives each a
@@ -202,9 +217,10 @@ enum BackupService {
         return try await Task.detached {
             try access(folder) {
                 let source = folder.appending(path: folderName(id)); var r = Rehearsal()
-                guard let raw = try? Data(contentsOf: source.appending(path: "recovery.json")) else { throw VaultError.backupUnavailable }
+                guard let raw = try? read(source.appending(path: "recovery.json")) else { throw VaultError.backupUnavailable }
                 guard try JSONDecoder().decode(RecoveryEnvelope.self, from: raw).open(key).vaultID == vault else { throw VaultError.wrongRecoveryKey }
-                let index = try files.openIndex(Data(contentsOf: source.appending(path: "index.bin")))
+                let list: Data; do { list = try read(source.appending(path: "index.bin")) } catch { throw VaultError.backupUnavailable }
+                let index = try files.openIndex(list)
                 // The recovery key opens every PIN album's key, so those files are checked too. The keys are put away again afterwards.
                 for k in AlbumSeal.rescueKeys(index, key, retired: retired) { files.ring[UUID()] = k }; defer { files.ring.clear() }
                 // An album whose PIN hasn't been entered since a newer recovery key was made can't be read with this key. Its files are
@@ -236,9 +252,12 @@ enum BackupService {
     /// True only when the copy itself is gone or bad. Being offline, or refused, is a reason to stop and try again, not to give up on an item.
     private static func isLost(_ e: Error, _ u: URL) -> Bool {
         if e as? VaultError == .damaged { return true }
-        let n = e as NSError, waiting = u.deletingLastPathComponent().appending(path: ".\(u.lastPathComponent).icloud") // still in iCloud
-        return !FileManager.default.fileExists(atPath: waiting.path) && ((n.domain == NSCocoaErrorDomain && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(n.code)) || (n.domain == NSPOSIXErrorDomain && n.code == Int(ENOENT)))
+        let n = e as NSError
+        return !isWaiting(u) && ((n.domain == NSCocoaErrorDomain && [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(n.code)) || (n.domain == NSPOSIXErrorDomain && n.code == Int(ENOENT)))
     }
+
+    /// Still in iCloud, with only a marker here in its place.
+    private static func isWaiting(_ u: URL) -> Bool { FileManager.default.fileExists(atPath: u.deletingLastPathComponent().appending(path: ".\(u.lastPathComponent).icloud").path) }
 
     /// Restores the newest backup that this key opens. If items are missing or damaged it throws `restoreIncomplete`, so the owner can decide;
     /// with `allowMissing` it brings back the rest.
@@ -246,15 +265,17 @@ enum BackupService {
         guard !manager.exists else { throw VaultError.unsupported }
         return try access(picked) {
             let fm = FileManager.default
-            let folders = fm.fileExists(atPath: picked.appending(path: "recovery.json").path) ? [picked]
+            let direct = picked.appending(path: "recovery.json"), folders = fm.fileExists(atPath: direct.path) || isWaiting(direct) ? [picked]
                 : ((try? fm.contentsOfDirectory(at: picked, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("Foldlatch Backup") }
             guard !folders.isEmpty else { throw VaultError.backupUnavailable }
             var best: (source: URL, session: VaultSession, files: VaultFiles, index: VaultIndex)?, opened = false
+            // Nil only if the file really isn't there. Being offline must never look like a wrong key, or make an older backup look like the newest.
+            func fetch(_ u: URL) throws -> Data? { do { return try read(u) } catch { if isLost(error, u) { return nil }; throw VaultError.backupUnavailable } }
             for f in folders {
-                guard let env = try? JSONDecoder().decode(RecoveryEnvelope.self, from: Data(contentsOf: f.appending(path: "recovery.json"))), let session = try? env.open(key) else { continue }
+                guard let d = try fetch(f.appending(path: "recovery.json")), let env = try? JSONDecoder().decode(RecoveryEnvelope.self, from: d), let session = try? env.open(key) else { continue }
                 opened = true
                 let files = try VaultFiles(root: manager.root, session: session)
-                guard let d = try? Data(contentsOf: f.appending(path: "index.bin")), let index = try? files.openIndex(d) else { continue }
+                guard let d = try fetch(f.appending(path: "index.bin")), let index = try? files.openIndex(d) else { continue }
                 // The date is inside the sealed index, so it can't be altered from outside.
                 if (index.lastBackup ?? .distantPast) > (best?.index.lastBackup ?? .distantPast) || best == nil { best = (f, session, files, index) }
             }
@@ -300,10 +321,20 @@ enum BackupService {
                 }
                 index.spent = saved.spent.map { $0.filter { beyond.contains($0.album) }.map { var s = $0; s.kept = true; return s } }.flatMap { $0.isEmpty ? nil : $0 }
                 // What travel mode left behind comes too, still sealed for the recovery key.
-                if let t = saved.travel { do { for id in t.all { try bring(id) } } catch { index.travel = nil } }
-                guard skipped == 0 || allowMissing else { throw VaultError.restoreIncomplete(skipped, of: saved.items.count) }
+                var total = saved.items.count
+                if let t = saved.travel {
+                    // It can't be read without the travel key, so it's only checked for being whole. A file still in iCloud stops the restore.
+                    func whole(_ id: UUID) throws -> Bool {
+                        do { try bring(id); guard id == t.pack || VaultFiles.intact(id, at: files.url(id)) else { throw VaultError.damaged }; return true }
+                        catch { files.remove(id); if isLost(error, source.appending(path: "blobs/\(id.uuidString)")) { return false }; throw error }
+                    }
+                    total += t.items + t.records
+                    if try whole(t.pack) { var lost = 0; for id in t.files { if try !whole(id) { lost += 1 } }; skipped += min(lost, max(t.items, 1)) }
+                    else { index.travel = nil; skipped += max(t.items + t.records, 1) }
+                }
+                guard skipped == 0 || allowMissing else { throw VaultError.restoreIncomplete(skipped, of: total) }
                 // A new id keeps two phones restored from one backup from overwriting each other.
-                index.backupID = UUID(); index.rekeyed = nil; index.eraseSet = nil; index.lastBackup = nil; index.autoBackup = false; index.backupBookmark = nil; index.recoveryUnconfirmed = nil
+                index.backupID = UUID(); index.rekeyed = nil; index.eraseSet = nil; index.lastBackup = nil; index.backupHushed = .now; index.autoBackup = false; index.backupBookmark = nil; index.recoveryUnconfirmed = nil
                 try files.save(index)
                 _ = try manager.create(pin: pin, session: session, recovery: key, inboxPublicKey: index.identity.agreement().publicKey.rawRepresentation)
                 VaultStore.forgetAutoFill()
@@ -337,6 +368,15 @@ enum BackupService {
         try store.update { x in if let i = x.items.firstIndex(where: { $0.id == item.id }) { x.items[i].originalBlobID = item.blobID; x.items[i].blobID = blob; x.items[i].byteCount = size } }
         files.remove(item.blobID)
         return item.byteCount - size
+    }
+    /// Every large photo in turn. One the backup doesn't hold yet is counted and left as it is, rather than stopping the rest.
+    @MainActor static func slimAll(in store: VaultStore) async throws -> (saved: Int, waiting: Int) {
+        let folder = try resolve(store.index.backupBookmark), blobs = folder.appending(path: "\(folderName(store.index.backupID))/blobs")
+        func reachable() -> Bool { access(folder) { FileManager.default.fileExists(atPath: blobs.path) } }
+        guard reachable() else { throw VaultError.backupUnavailable }
+        var saved = 0, waiting = 0
+        for i in store.live { do { saved += try await slim(i, in: store) } catch VaultError.backupUnavailable where reachable() { waiting += 1 } }
+        return (saved, waiting)
     }
     @MainActor static func bringBack(_ item: VaultItem, in store: VaultStore) async throws {
         guard let item = store.item(item.id), let original = item.originalBlobID else { return }

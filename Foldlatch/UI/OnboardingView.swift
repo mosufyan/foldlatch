@@ -116,11 +116,41 @@ enum VaultStoreSeed { static func write(_ root: URL, _ s: VaultSession, _ id: Id
 }
 
 enum WeakPIN {
+    static let refusal = "That one is easy to guess. Try something less regular."
+    static func check(_ p: String) throws { if isWeak(p) { throw Failure.Problem(refusal) } }
     static func isWeak(_ p: String) -> Bool {
-        let d = p.compactMap(\.wholeNumberValue); guard d.count > 1 else { return true }
-        let steps = Set(zip(d, d.dropFirst()).map { ($1 - $0 + 10) % 10 })
-        if steps.count == 1 { return true } // 111111, 123456, 987654
-        return (1...(d.count / 2)).contains { n in d.count % n == 0 && n <= 2 && (0..<d.count).allSatisfy { d[$0] == d[$0 % n] } }
+        let d = p.compactMap(\.wholeNumberValue), n = d.count; guard n > 1 else { return true }
+        let steps = zip(d, d.dropFirst()).map { ($1 - $0 + 10) % 10 }
+        if Set(steps).count == 1 { return true } // 111111, 123456, 987654, 246802
+        if Set(d).count <= 2 { return true } // 121212, 777000
+        if (1...(n / 2)).contains(where: { k in n % k == 0 && d.indices.allSatisfy { d[$0] == d[$0 % k] } }) { return true } // 123123
+        if n % 2 == 0, stride(from: 0, to: n, by: 2).allSatisfy({ d[$0] == d[$0 + 1] }) { return true } // 112233
+        func run(_ s: ArraySlice<Int>) -> Bool { Set(s).count == 1 && [0, 1, 9].contains(s.first ?? 5) }
+        if n == 6, run(steps[0..<2]), run(steps[3..<5]) { return true } // 123321, 777123
+        if n >= 5, (0...(n - 5)).contains(where: { run(steps[$0..<($0 + 4)]) }) { return true } // five in a row, such as 123450
+        return keypad(d) || date(d)
+    }
+    /// Straight lines on the keypad: 147258, 159357, and the whole middle column, as in 258046.
+    private static func keypad(_ d: [Int]) -> Bool {
+        let n = d.count, s = d.map(String.init).joined()
+        if s.contains("2580") || s.contains("0852") { return true }
+        return n % 3 == 0 && stride(from: 0, to: n, by: 3).allSatisfy { lines.contains(d[$0] * 100 + d[$0 + 1] * 10 + d[$0 + 2]) }
+    }
+    private static let lines: Set<Int> = [123, 456, 789, 147, 258, 369, 159, 357, 321, 654, 987, 741, 852, 963, 951, 753]
+    /// Birthdays and other dates, day or month or year first, and a year with a month or another year.
+    private static func date(_ d: [Int]) -> Bool {
+        func at(_ i: Int, _ n: Int) -> Int { d[i..<(i + n)].reduce(0) { $0 * 10 + $1 } }
+        func day(_ day: Int, _ month: Int) -> Bool { (1...12).contains(month) && (1...[31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]).contains(day) }
+        func either(_ i: Int) -> Bool { day(at(i, 2), at(i + 2, 2)) || day(at(i + 2, 2), at(i, 2)) }
+        func year(_ i: Int) -> Bool { (1900...2099).contains(at(i, 4)) }
+        switch d.count {
+        case 6:
+            // Two figures stand for 1940 to 2030. Taking every year would refuse too many ordinary PINs.
+            func short(_ y: Int) -> Bool { y >= 40 || y <= 30 }
+            return short(at(4, 2)) && either(0) || short(at(0, 2)) && day(at(4, 2), at(2, 2)) || (1940...2030).contains(at(0, 4)) && (1...12).contains(at(4, 2)) || (1940...2030).contains(at(2, 4)) && (1...12).contains(at(0, 2))
+        case 8: return year(4) && (either(0) || year(0)) || year(0) && either(4)
+        default: return false
+        }
     }
 }
 
@@ -204,7 +234,7 @@ struct RestoreView: View {
         }
     }
     private func go(allowMissing: Bool = false) {
-        guard let folder else { return }; busy = true; let m = model.manager, k = key, p = pin
+        guard let folder else { return }; guard !WeakPIN.isWeak(pin) else { failure = .init(WeakPIN.refusal); Haptic.refuse(); return }; busy = true; let m = model.manager, k = key, p = pin
         Task { defer { busy = false }; do { let r = try await Task.detached { try BackupService.restore(from: folder, key: RecoveryKey(text: k), pin: p, manager: m, allowMissing: allowMissing) }.value; dismiss(); try model.enter(r.session) } catch let e as VaultError { if case .restoreIncomplete = e { lost = e.localizedDescription } else { failure = .init(e) }; Haptic.refuse() } catch { failure = .init(error); Haptic.refuse() } }
     }
 }

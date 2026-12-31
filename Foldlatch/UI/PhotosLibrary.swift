@@ -48,7 +48,7 @@ struct LibraryView: View {
                 CameraButton(); AddMenu()
             }
         }
-        .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { spans } }
+        .safeAreaInset(edge: .bottom) { if !store.visible.isEmpty || span == .collections { VStack(spacing: 8) { if BackupReminder.due(store.index) { BackupReminder(failure: $failure) }; spans } } }
         .navigationDestination(for: UUID.self) { AlbumView(id: $0) }
         .onChange(of: importer.show, initial: true) { _, s in if s == "collections" { span = .collections; importer.show = nil } }
         .navigationDestination(for: Place.self) { p in switch p { case .duplicates: DuplicatesView(); case .map: PhotoMapView(); default: CollectionView(place: p) } }
@@ -214,7 +214,7 @@ struct CoverPicker: View {
                     ForEach(photos) { i in
                         let n = picked.firstIndex(of: i.id)
                         Button { tap(i.id) } label: {
-                            Thumb(item: i).aspectRatio(1, contentMode: .fill).clipped().overlay(alignment: .bottomTrailing) {
+                            Thumb(item: i).aspectRatio(1, contentMode: .fill).clipped().contentShape(.rect).overlay(alignment: .bottomTrailing) {
                                 if let n { Text(choice.many ? "\(n + 1)" : "").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.coralFill, in: .circle).overlay { if !choice.many { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }.overlay { Circle().strokeBorder(.white, lineWidth: 2) }.padding(6) }
                             }
                         }.buttonStyle(.plain).accessibilityLabel("Photo from \(i.createdAt.formatted(date: .abbreviated, time: .omitted))").accessibilityAddTraits(n != nil ? .isSelected : []).accessibilityIdentifier("cover-choice")

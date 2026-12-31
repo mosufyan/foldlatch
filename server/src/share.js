@@ -57,7 +57,7 @@ export class Share {
       owner: await sha(owner), access: await sha(access), once: !!once, parts, have: [], ready: false, created: t, expires: t + lifetime,
       // Addresses are kept only as keyed hashes, enough to recognise one when the visitor types it.
       people: await Promise.all(list.map(e => mac(this.secret, `${this.id}|email|${e}`))),
-      code: null, sent: {}, session: null, opened: [], used: false,
+      codes: {}, sent: {}, sessions: {}, done: [], opened: [], used: false,
     });
     return { owner, expires: t + lifetime };
   }
@@ -102,30 +102,37 @@ export class Share {
     const others = Object.keys(r.sent).filter(k => !r.people.includes(k)); for (const k of others.slice(0, Math.max(0, others.length - LIMITS.strangers))) delete r.sent[k];
     // Counts only, for the owner: how often the right people asked, and how often someone tried an address that isn't on the list.
     if (known) r.asked = (r.asked ?? 0) + 1; else r.strangers = (r.strangers ?? 0) + 1;
-    if (known) r.code = { hash: await mac(this.secret, `${this.id}|code|${who}|${code}`), who, until: t + LIMITS.codeLife, tries: 0 };
+    // Each person has their own code, so one asking never ends another's. Someone who has used up their one opening gets no new code,
+    // and the answer doesn't say so, because it would show that the address is on the list.
+    const again = known && !(r.done ?? []).includes(who); if (again) (r.codes ??= {})[who] = { hash: await mac(this.secret, `${this.id}|code|${who}|${code}`), until: t + LIMITS.codeLife, tries: 0 };
     await this.store.put(r);
     // Not awaited by the caller, so timing doesn't reveal which addresses are on the list.
-    return { sent: true, later: known ? this.mail(e, code) : null };
+    return { sent: true, later: again ? this.mail(e, code) : null };
   }
-  async open(access, email, code) {
-    const r = await this.visited(access), t = this.now(), c = r.code;
+  /** The page names the session, 256 random bits only it knows, so asking again after a lost reply is the same opening and not a second one. */
+  async open(access, email, code, named) {
+    const r = await this.visited(access), t = this.now();
+    if (named !== undefined && !/^[\w-]{43}$/.test(named)) throw new Refused(400, "request");
+    const who = await mac(this.secret, `${this.id}|email|${cleanEmail(email)}`), was = r.sessions?.[who], c = r.codes?.[who];
+    if (named && was && t < was.until && same(await sha(named), was.hash)) return { session: named, parts: r.parts, once: r.once };
     if (r.used) throw new Refused(404, "gone");
-    const who = await mac(this.secret, `${this.id}|email|${cleanEmail(email)}`);
     const hash = await mac(this.secret, `${this.id}|code|${who}|${String(code ?? "").replace(/\D/g, "")}`);
     if (!c || t >= c.until || c.tries >= LIMITS.codeTries) throw new Refused(403, "code");
-    // Counted before it is checked. A guess under another address can never match, so it doesn't use up a try.
-    if (same(who, c.who)) c.tries++; await this.store.put(r);
+    // Counted before it is checked. A guess under another address finds no code there, so it doesn't use up a try.
+    c.tries++; await this.store.put(r);
     if (!same(hash, c.hash)) throw new Refused(403, "code");
-    const token = random(32);
-    r.code = null; r.session = { hash: await sha(token), until: Math.min(t + LIMITS.session, r.expires) };
+    const token = named ?? random(32), until = Math.min(t + LIMITS.session, r.expires);
+    delete r.codes[who]; for (const [k, s] of Object.entries(r.sessions ??= {})) if (t >= s.until) delete r.sessions[k];
+    r.sessions[who] = { hash: await sha(token), until };
     r.opened = [...r.opened, t].slice(-50);
-    if (r.once) { r.used = true; r.expires = r.session.until; }
+    // "Opens only once" is once for each person. After the last of them, everything goes as soon as the open visits end.
+    if (r.once) { r.done = [...(r.done ?? []), who]; if (r.people.every(p => r.done.includes(p))) { r.used = true; r.expires = Math.max(...Object.values(r.sessions).map(s => s.until)); } }
     await this.store.put(r);
     return { session: token, parts: r.parts, once: r.once };
   }
   async download(token, n) {
-    const r = await this.live();
-    if (!r.session || this.now() >= r.session.until || !same(await sha(String(token)), r.session.hash)) throw new Refused(403, "session");
+    const r = await this.live(), mine = await sha(String(token)), t = this.now();
+    if (!Object.values(r.sessions ?? {}).some(s => t < s.until && same(mine, s.hash))) throw new Refused(403, "session");
     if (!Number.isInteger(n) || n < 0 || n >= r.parts) throw new Refused(404, "part");
     const b = await this.blobs.get(`${this.id}/${n}`); if (!b) throw new Refused(404, "gone");
     if (n === r.parts - 1) { r.loaded = (r.loaded ?? 0) + 1; await this.store.put(r); }

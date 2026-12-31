@@ -215,4 +215,36 @@ import zlib
         let (ben, b, ana, a) = try await pair(); try await ben.media(picture(50), .photo, rule: .keep, in: b); try await ana.hear(a); let n = said(ana, a).last!.id; async let x = ana.open(n, in: a); async let y = ana.open(n, in: a); _ = try await (x, y); _ = try ana.files.keep(Data([1])); let dir = ana.files.directory.appending(path: "media").path
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).count, 2); let again = try ChatCenter(ana.store, server: server); XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir).count, 1); let d = try await again.open(n, in: a); XCTAssertFalse(d.isEmpty)
     }
+
+    // MARK: Emergency access
+
+    private func trusting() async throws -> (ChatCenter, UUID, ChatCenter, UUID, KeyManager, RecoveryKey) {
+        let m = KeyManager(root: root.appending(path: "Owner"), iterations: 1000), me = try Identity(), (s, key) = try m.create(pin: "135790", inboxPublicKey: me.agreement().publicKey.rawRepresentation), v = try VaultStore(root: m.root, session: s, identity: me); try v.update { $0.displayName = "Owner" }
+        let own = try ChatCenter(v, server: server), ana = try person("Ana"), t = try await own.invite(); own.stop(); let (i, raw) = try await ana.look(t.pending!.link), a = try await ana.accept(i, raw); ana.stop(); try await own.hear(t.id); try await own.approve(t.id); own.stop(); try await sync(own, t.id, ana, a)
+        try own.verify(t.id, true); try await own.trust(t.id, key: key, manager: m, days: 1, mail: nil, note: ""); try await sync(own, t.id, ana, a); XCTAssertNotNil(ana.talk(a)?.trust); return (own, t.id, ana, a, m, key)
+    }
+    /// Stopping without a connection must never lose the only token that can delete the sealed key.
+    func testStoppingTrustOfflineIsFinishedLater() async throws {
+        let (own, _, ana, a, _, _) = try await trusting(), card = ana.talk(a)!.trust!, real = own.store.index.trusted!
+        try own.store.update { $0.trusted = TrustSet(id: real.id, owner: real.owner, talk: real.talk, days: real.days, made: real.made, server: URL(string: "http://127.0.0.1:9")!, name: real.name, mailed: false) }
+        await own.untrust(); XCTAssertNil(own.store.index.trusted); XCTAssertEqual(own.store.index.trustEnding?.map(\.owner), [real.owner], "kept until the relay says it's gone"); _ = try await ChatRelay(server: server).trustAsked(card.id, contact: card.token)
+        try own.store.update { $0.trustEnding = [real] }; await own.store.checkTrust(); XCTAssertNil(own.store.index.trustEnding); await fails(.notFound) { _ = try await ChatRelay(server: self.server).askTrust(card.id, contact: card.token) }
+    }
+    func testBlockingOrEndingEndsEmergencyAccess() async throws {
+        for block in [true, false] {
+            try? FileManager.default.removeItem(at: root); let (own, o, ana, a, _, _) = try await trusting(), card = ana.talk(a)!.trust!
+            if block { try await own.block(o, everything: false) } else { try await own.leave(o, everything: true) }; XCTAssertNil(own.store.index.trusted)
+            for _ in 0..<100 where own.store.index.trustEnding != nil { try await Task.sleep(for: .milliseconds(50)) }; XCTAssertNil(own.store.index.trustEnding)
+            await fails(.notFound) { _ = try await ChatRelay(server: self.server).askTrust(card.id, contact: card.token) }; await sentOff(own); try? await ana.hear(a); XCTAssertNil(ana.talk(a)?.trust, "their phone stops offering it")
+        }
+    }
+    func testTheOwnerLearnsWhenTheirTrustedContactLeaves() async throws {
+        let (own, o, ana, a, _, _) = try await trusting(); try await ana.leave(a, everything: false); await sentOff(ana); try? await own.hear(o); XCTAssertEqual(own.talk(o)?.stage, .ended); XCTAssertEqual(own.store.index.trusted?.left, true)
+    }
+    func testLongTextIsCutIntoMessagesAndNothingIsLost() {
+        XCTAssertEqual("  Hello\nBen ".messages(), ["Hello\nBen"]); XCTAssertEqual(" \n ".messages(), []); XCTAssertEqual("".messages(), [])
+        let words = (0..<3000).map { "word\($0)" }.joined(separator: " "), a = words.messages(); XCTAssertGreaterThan(a.count, 1); XCTAssertTrue(a.allSatisfy { $0.count <= 4000 && $0 == $0.lines(4000) }); XCTAssertEqual(a.joined(separator: " "), words)
+        let lines = (0..<1000).map { "\($0)" }.joined(separator: "\n"), b = lines.messages(); XCTAssertEqual(b.count, 3); XCTAssertEqual(b.joined(separator: "\n"), lines); XCTAssertTrue(b.allSatisfy { $0 == $0.lines(4000) })
+        let solid = String(repeating: "é", count: 9001); XCTAssertEqual(solid.messages().joined(), solid); XCTAssertEqual(solid.messages().count, 3)
+    }
 }

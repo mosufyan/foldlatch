@@ -60,14 +60,14 @@ enum SecureShare {
     static let magic = Data("HFS2".utf8), info = "foldlatch/1/share"
     private static let context = Data("foldlatch/1/share-signature".utf8)
 
-    static func write(items: [(VaultItem, BlobReader)], from identity: Identity, name: String, to recipient: ContactCard, expiresAt: Date?, output: URL) throws {
+    static func write(items: [(VaultItem, BlobReader)], place: Bool = false, from identity: Identity, name: String, to recipient: ContactCard, expiresAt: Date?, output: URL) throws {
         let work = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: work) }
         let key = SymmetricKey(size: .bits256); var entries: [ShareManifest.Entry] = [], files: [URL] = []
         for (item, reader) in items {
             let id = UUID(), sealed = work.appending(path: id.uuidString)
             try BlobCipher.encryptReader(reader, to: sealed, id: id, key: key)
-            entries.append(.init(blobID: id, size: try sealed.fileSize(), digest: try sealed.sha256(), item: item.forSharing())); files.append(sealed)
+            entries.append(.init(blobID: id, size: try sealed.fileSize(), digest: try sealed.sha256(), item: item.forSharing(place: place))); files.append(sealed)
         }
         let manifest = ShareManifest(sender: try identity.card(name: name), recipient: recipient.id, expiresAt: expiresAt, key: key.bytes, entries: entries)
         let body = try JSONEncoder().encode(manifest), sig = try identity.sign(body, context)

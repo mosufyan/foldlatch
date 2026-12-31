@@ -96,7 +96,7 @@ import XCTest
     private func home() { for _ in 0..<5 where !app.buttons["Collections"].exists { back(); pause(0.5) } }
 
     func testRealRecords() {
-        begin(["-seed", "-passkeys", "-expiry", "-voice"]); loaded(30); pause(8); tab("Records"); pause(1)
+        begin(["-seed", "-passkeys", "-expiry", "-voice", "-breached"]); loaded(30); pause(8); tab("Records"); pause(1)
         film("passkeys") {
             pause(0.8); let entry = photos("Passkeys").firstMatch; reach(entry); entry.tap(); wait(app.staticTexts["shop.example"]); pause(1.6)
             step(); let f = app.searchFields.firstMatch; for _ in 0..<2 where !f.exists { app.swipeDown() }; f.tap(); f.typeText("shop"); pause(1.4); step(); app.staticTexts["shop.example"].firstMatch.tap(); wait(app.staticTexts["Passkey"]); pause(2.2)
@@ -120,7 +120,9 @@ import XCTest
         }
         upTo("Records"); for _ in 0..<3 { app.swipeDown() }
         film("breach") {
-            pause(0.8); let check = app.staticTexts["Password check"].firstMatch; reach(check); check.tap(); pause(1.8); step(); let watch = app.switches["breach-watch"]; reach(watch); pause(1); step(); watch.switches.firstMatch.exists ? watch.switches.firstMatch.tap() : watch.tap(); pause(2.4)
+            pause(0.8); let check = app.staticTexts["Password check"].firstMatch; reach(check); check.tap(); pause(1.6); let watch = app.switches["breach-watch"]; reach(watch); pause(0.8); watch.switches.firstMatch.exists ? watch.switches.firstMatch.tap() : watch.tap()
+            step(); let hit = app.staticTexts["forum.example"].firstMatch; pause(1.8); for _ in 0..<4 where !hit.exists || !hit.isHittable { app.swipeDown(velocity: 600); pause(0.5) }; wait(hit, 30); pause(1.4)
+            step(); hit.tap(); wait(app.buttons["breach-done"]); pause(3.2)
         }
         upTo("Records"); tab("Library"); loaded(30); app.buttons["Collections"].tap(); pause(1)
         film("voice") {
@@ -178,9 +180,10 @@ import XCTest
             pause(0.8); tool("PDF"); pick(2); app.buttons["Next"].tap(); wait(app.textFields["pdf-name"], 20); pause(1.6); step(); app.buttons["Page 1 options"].tap(); pause(0.9); wait(app.buttons["Fill and sign"]).tap(); wait(any("sign-page"), 20); pause(0.8)
             app.buttons["sign-add-signature"].tap(); let pad = wait(any("signature-pad")); pause(0.5)
             for (a, b) in [((0.15, 0.6), (0.4, 0.3)), ((0.4, 0.3), (0.6, 0.65)), ((0.6, 0.65), (0.85, 0.35))] { pad.coordinate(withNormalizedOffset: .init(dx: a.0, dy: a.1)).press(forDuration: 0.05, thenDragTo: pad.coordinate(withNormalizedOffset: .init(dx: b.0, dy: b.1))) }
-            pause(0.8); app.buttons["signature-add"].tap(); wait(any("mark-signature")); pause(1); app.buttons["sign-add-date"].tap(); pause(2.2)
+            pause(0.8); app.buttons["signature-add"].tap(); wait(any("mark-signature")); pause(1); app.buttons["sign-add-date"].tap(); pause(1.8); app.buttons["sign-done"].tap(); pause(1)
+            step(); app.buttons["Save"].firstMatch.tap(); wait(app.buttons["pdf-out-pages"]); pause(1.8); app.swipeUp(velocity: 500); wait(app.textFields["pdf-redact"]); pause(1.8); flip("pdf-locks"); wait(app.secureTextFields["pdf-password"]); pause(2.4)
         }
-        app.buttons["sign-done"].tap(); pause(0.6); leave(); tools()
+        front("Cancel"); pause(1); leave(); tools()
         film("video") {
             pause(0.8); tool("Video"); wait(photos("Video").firstMatch, 30).tap(); wait(app.buttons["vtool-trim"], 30); pause(1.8); step(); app.buttons["vtool-looks"].tap(); wait(app.buttons["vlook-dusk"]).tap(); pause(1.4)
             app.buttons["vtool-crop"].tap(); pause(0.6); app.buttons["9:16"].tap(); pause(1.4); app.buttons["vtool-speed"].tap(); pause(0.6); app.buttons["2×"].tap(); pause(1.2)
@@ -221,7 +224,7 @@ import XCTest
         begin(["-seed", "-shared", "-sharedmore", "-chat", "-chatchecked"]); tab("Chats"); let ana = app.buttons["talk-Ana"]; wait(ana, 40); tab("Records"); wait(app.staticTexts["Home Wi-Fi"], 30); pause(1)
         film("shared") { pause(0.8); app.buttons["More"].firstMatch.tap(); pause(1); wait(app.buttons["Shared vaults"]).tap(); wait(app.staticTexts["Family"]); pause(1.6); app.staticTexts["Family"].firstMatch.tap(); wait(app.staticTexts["Can edit"], 15); pause(3) }
         back(); pause(0.4); back(); tab("Library"); loaded(30); pause(4); app.swipeUp(); wait(photos().firstMatch); pause(1)
-        film("seal") { pause(0.6); step(); photos().element(boundBy: 0).tap(); wait(app.buttons["viewer-share"], 20); pause(1); app.buttons["viewer-share"].tap(); pause(1.2); wait(app.buttons["Send privately"]).tap(); wait(app.navigationBars["Send privately"]); pause(1.4); let who = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ben' OR label BEGINSWITH 'Ana'")).firstMatch; if who.exists { who.tap(); pause(1.2); step(); app.buttons["Seal and send"].tap(); _ = app.otherElements["ActivityListView"].waitForExistence(timeout: 12); pause(2.6) } else { pause(2) } }
+        film("seal") { pause(0.6); step(); photos().element(boundBy: 0).tap(); wait(app.buttons["viewer-share"], 20); pause(1); app.buttons["viewer-share"].tap(); pause(1.2); wait(app.buttons["Send privately"]).tap(); wait(app.navigationBars["Send privately"]); pause(1.4); let who = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ben' OR label BEGINSWITH 'Ana'")).firstMatch; if who.exists { who.tap(); pause(1); let place = app.switches["send-place"]; _ = place.waitForExistence(timeout: 8); reach(place); pause(1.8); step(); let go = app.buttons["Seal and send"]; reach(go); go.tap(); _ = app.otherElements["ActivityListView"].waitForExistence(timeout: 12); pause(2.6) } else { pause(2) } }
     }
 
     /// On its own, so the share sheet the last film ends on is never in the way.

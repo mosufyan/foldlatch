@@ -11,9 +11,9 @@ const title = t => `<h1 class="ink" style="margin:0 0 12px;font:600 30px/1.15 ${
 const say = t => `<p class="soft" style="margin:0 0 24px;font:17px/1.55 ${sans};color:#565877">${t}</p>`;
 const bold = t => `<strong class="ink" style="color:#1b1d3a">${t}</strong>`;
 const note = t => `<table ${T} width="100%"><tr><td class="note" style="background:#f7f2ea;border-radius:14px;padding:16px 18px;font:15px/1.55 ${sans};color:#565877"><span class="soft">${t}</span></td></tr></table>`;
-const row = (mark, name, line) => `<tr><td valign="top" width="42" style="padding:0 0 18px"><div class="num" aria-hidden="true" style="width:28px;height:28px;border-radius:14px;background:#ffe7e0;color:#bf3e36;font:700 15px/28px ${sans};text-align:center">${mark}</div></td><td valign="top" class="soft" style="padding:2px 0 18px;font:16px/1.5 ${sans};color:#565877">${bold(name)}<br>${line}</td></tr>`;
+const row = (mark, name, line) => `<tr><td valign="top" width="42" style="padding:0 0 18px"><div class="num" aria-hidden="true" style="width:28px;height:28px;border-radius:14px;background:#ffe7e0;color:#c23a30;font:700 15px/28px ${sans};text-align:center">${mark}</div></td><td valign="top" class="soft" style="padding:2px 0 18px;font:16px/1.5 ${sans};color:#565877">${bold(name)}<br>${line}</td></tr>`;
 const rows = all => `<table ${T} width="100%">${all.join("")}</table>`;
-const link = ([path, name]) => `<a class="link" href="${SITE}${path}" style="display:inline-block;padding:8px 11px 8px 0;color:#bf3e36;text-decoration:underline">${name}</a>`;
+const link = ([path, name]) => `<a class="link" href="${SITE}${path}" style="display:inline-block;padding:8px 11px 8px 0;color:#c23a30;text-decoration:underline">${name}</a>`;
 const LINKS = [["/security", "Security"], ["/privacy", "Privacy"], ["/support", "Support"]];
 /** The address alone, from `Name <address>`: what people compare with the sender they see. */
 const address = from => /<([^<>]+)>\s*$/.exec(from)?.[1] ?? from;
