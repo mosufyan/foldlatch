@@ -810,10 +810,11 @@ import XCTest
     }
     /// With the screenshot shield on, as on a real phone: tapping opens, and holding brings up the reactions and "Take back".
     func testChatTouchesUnderTheShield() {
+        let hold = 1.0 // the menu comes after 0.3 seconds; a very busy Mac needs longer than that to notice
         chat([]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); let mine = app.staticTexts["Good. Nobody else ever should."]; wait(app.descendants(matching: .any)["message"].firstMatch); sleep(2); for _ in 0..<6 where !mine.exists || !mine.isHittable { app.swipeDown(velocity: 500) }; wait(mine)
-        sleep(1); shot("c70-before-hold"); mine.press(forDuration: 0.5); wait(app.buttons["Take back"]); app.buttons["Cancel"].firstMatch.tap()
-        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Photo, 10 seconds'")).firstMatch; photo.press(forDuration: 0.5); wait(app.buttons["React with ❤️"]); XCTAssertFalse(app.buttons["Take back"].exists, "it isn't mine"); app.buttons["Cancel"].firstMatch.tap(); photo.tap(); wait(app.staticTexts["You have 10 seconds"]); app.buttons["Not now"].tap()
-        let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("ping"); app.buttons["Send"].tap(); wait(app.staticTexts["pong"], 15); app.staticTexts["pong"].press(forDuration: 0.5); wait(app.buttons["React with ❤️"]).tap(); wait(app.staticTexts["Reactions ❤️"]); gone(app.buttons["React with ❤️"]); app.staticTexts["ping"].press(forDuration: 0.5); wait(app.buttons["Take back"]).tap(); wait(app.staticTexts["You took this back"], 15)
+        sleep(1); shot("c70-before-hold"); mine.press(forDuration: hold); wait(app.buttons["Take back"]); app.buttons["Cancel"].firstMatch.tap()
+        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Photo, 10 seconds'")).firstMatch; photo.press(forDuration: hold); wait(app.buttons["React with ❤️"]); XCTAssertFalse(app.buttons["Take back"].exists, "it isn't mine"); app.buttons["Cancel"].firstMatch.tap(); photo.tap(); wait(app.staticTexts["You have 10 seconds"]); app.buttons["Not now"].tap()
+        let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("ping"); app.buttons["Send"].tap(); wait(app.staticTexts["pong"], 15); app.staticTexts["pong"].press(forDuration: hold); wait(app.buttons["React with ❤️"]).tap(); wait(app.staticTexts["Reactions ❤️"]); gone(app.buttons["React with ❤️"]); app.staticTexts["ping"].press(forDuration: hold); wait(app.buttons["Take back"]).tap(); wait(app.staticTexts["You took this back"], 15)
     }
     /// From an empty list to a first chat, with the rules, the code and the question who it is.
     func testChatBeginning() {
