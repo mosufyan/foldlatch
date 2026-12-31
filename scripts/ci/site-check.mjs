@@ -31,12 +31,13 @@ while (queue.length) {
 // A tiny sample of what must be refused.
 for (const [path, want] of [["/../wrangler.jsonc", 404], ["/api/nothing", 404], ["/build.py", 404], ["/test/package.json", 404], ["/test/site.spec.mjs", 404], ["/theme.js", 200], ["/index.template.html", 404]]) { const r = await fetch(url + path); if (r.status !== want) fail(path, `answered ${r.status}, not ${want}`); }
 // The page for a wrong address can be shown at any depth, so everything it uses must start from the top of the site.
-const site = new URL("../../website/", import.meta.url), lost = readFileSync(new URL("404.html", site), "utf8");
+// It is read from the server, as a visitor gets it, so nothing from a file on disk decides what is asked for.
+const wrong = await fetch(url + "/no/such-page"), lost = await wrong.text();
+if (wrong.status !== 404) fail("/no/such-page", `answered ${wrong.status}, not 404`);
 for (const [, , link] of lost.matchAll(/\s(href|src)="([^"]+)"/g)) { if (!link.startsWith("/")) fail("404.html", `${link} doesn't start with /`); else if ((await fetch(url + link)).status !== 200) fail("404.html", `${link} is missing`); }
 if (!/<a [^>]*href="\/"/.test(lost)) fail("404.html", "has no link home");
-{ const r = await fetch(url + "/no/such-page"); if (r.status !== 404) fail("/no/such-page", `answered ${r.status}, not 404`); }
 // Coral words, and the button's white ones, must be readable in light and dark, and light coral must be the app's.
-const css = readFileSync(new URL("style.css", site), "utf8"), swift = readFileSync(new URL("../../Foldlatch/UI/Theme.swift", import.meta.url), "utf8");
+const site = new URL("../../website/", import.meta.url), css = readFileSync(new URL("style.css", site), "utf8"), swift = readFileSync(new URL("../../Foldlatch/UI/Theme.swift", import.meta.url), "utf8");
 const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0);
 const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }, long = h => h.length === 4 ? "#" + [...h.slice(1)].map(c => c + c).join("") : h;
 for (const [name, from] of [["light", ":root{"], ["dark", ":root[data-theme=dark]{"]]) {

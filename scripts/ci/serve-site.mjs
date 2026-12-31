@@ -7,10 +7,10 @@ register("data:text/javascript," + encodeURIComponent(`export async function res
 const { default: worker } = await import("../../server/src/worker.js");
 const root = new URL("../../server/", import.meta.url).pathname, site = root + "site/";
 const types = { html: "text/html; charset=utf-8", css: "text/css", js: "text/javascript", jpg: "image/jpeg", png: "image/png", mp4: "video/mp4" };
-// Cloudflare's assets: /privacy and /privacy.html both serve privacy.html, / serves index.html.
+// Cloudflare's assets: /privacy and /privacy.html both serve privacy.html, / serves index.html, and a wrong address gets 404.html.
 const ASSETS = { async fetch(req) {
   let p = decodeURIComponent(new URL(req.url).pathname); if (p.endsWith("/")) p += "index"; if (!/\.[a-z0-9]+$/.test(p)) p += ".html";
-  if (p.includes("..") || !existsSync(site + p.slice(1))) return new Response("Not found", { status: 404 });
+  if (p.includes("..") || !existsSync(site + p.slice(1))) return new Response(await readFile(site + "404.html"), { status: 404, headers: { "Content-Type": types.html } });
   return new Response(await readFile(site + p.slice(1)), { headers: { "Content-Type": types[p.split(".").pop()] ?? "application/octet-stream" } });
 } };
 export async function serve(port = 0) {
