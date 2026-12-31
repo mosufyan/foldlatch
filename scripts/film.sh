@@ -21,9 +21,9 @@ def cut(m):
     n, a, b = m[0], float(m[1]) - t0, float(m[2]) - float(m[1]) - 1.5; # the picture runs up to a second behind the clock, and the next thing must not show
     o = sys.argv[3] + "/" + n
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.2f}", "-i", w + "/raw.mov", "-t", f"{b:.2f}", "-vf", "fps=30," + trim, "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "29", "-pix_fmt", "yuv420p", "-movflags", "+faststart", o + ".mp4"], check=True)
-    # A still ending is recorded shorter than it lasted, so the poster is taken from the film's real length.
+    # A still ending is recorded shorter than it lasted, so the poster is taken from the film's real length. Three films only settle on their screen near the end.
     d = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", o + ".mp4"], capture_output=True, text=True, check=True).stdout)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{min(b * .72, d - .3):.2f}", "-i", o + ".mp4", "-frames:v", "1", "-q:v", "4", o + ".jpg"], check=True); return f"{n} {b:.1f}s"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{min(b * (.9 if n.split('-')[0] in ('cover', 'passkeys', 'people') else .72), d - .3):.2f}", "-i", o + ".mp4", "-frames:v", "1", "-q:v", "4", o + ".jpg"], check=True); return f"{n} {b:.1f}s"
 print("\n".join(ThreadPoolExecutor(3).map(cut, marks)))
 # Where each Guide step begins, as a part of the film's length, so the app's caption can follow the film.
 f = sys.argv[3] + "/steps.json"; steps = json.load(open(f)) if os.path.exists(f) else {}

@@ -22,6 +22,8 @@ import WebKit
     var address = ""
     /// The page on screen. A page that has only been asked for isn't it: the old one is still showing, and could pretend to be the new one.
     private(set) var committed: URL?
+    /// A page has arrived in this visit. Until then the empty page, which is always white, stays out of sight.
+    private(set) var arrived = false
     /// The site someone asked for by typing, until it is on screen.
     private(set) var opening: String?
     @ObservationIgnored var typing = false { didSet { if !typing { showAddress() } } }
@@ -154,7 +156,7 @@ import WebKit
     #endif
     /// Throws away this visit: cookies, history, open page, unfinished downloads and anything sites stored.
     func forget() {
-        settle(); stopDownloads(); watching = []; heading = nil; committed = nil; opening = nil; hushed = []; refused = false; looking = false
+        settle(); stopDownloads(); watching = []; heading = nil; committed = nil; arrived = false; opening = nil; hushed = []; refused = false; looking = false
         closePlayer(); video.detach(); asking = nil; back = nil; reopening = false
         web.stopLoading(); web.navigationDelegate = nil; web.uiDelegate = nil; web.loadHTMLString("", baseURL: nil)
         web = Self.fresh(); attach(); address = ""; typing = false; started = false; loading = false; canBack = false; canForward = false; stopped = nil; unencrypted = nil; asked = nil; cleaned = nil; trusted = []; plain = []; strict = true
@@ -266,7 +268,7 @@ import WebKit
     private func gone(_ n: WKNavigation?) { if heading == nil || heading === n { heading = nil; opening = nil }; sync() }
     func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { sync() }
     func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
-        closePlayer(); video.lost()
+        closePlayer(); video.lost(); arrived = true
         // With a later load already asked for, WebKit gives that one's address, so the history says which page this is.
         if heading == nil || heading === n { committed = w.url; heading = nil; opening = nil } else { committed = w.backForwardList.currentItem?.url; if committed == nil, !typing { address = "" } }
         sync()
@@ -421,7 +423,7 @@ struct BrowserView: View {
         VStack(spacing: 0) {
             if b.player == nil { HStack(spacing: 14) { if wide { back; forward }; address; if wide { forget; keep } }.labelStyle(.iconOnly).padding(.horizontal).padding(.vertical, 8) }
             if let s = b.stopped { BrowserStop(title: "Don’t open this", why: s.why.map(\.text), back: b.turnBack, on: b.openAnyway) } else if let u = b.unencrypted { BrowserStop(title: "This page isn’t encrypted", why: ["\(u.host() ?? "This site") only offers a page that others on the network could read or change.", "Foldlatch’s browser opens encrypted pages only, so what you see and type can’t be watched on the way."], back: b.turnBack, on: nil) } else if b.started {
-                Web(web: b.web).id(ObjectIdentifier(b.web)).allowsHitTesting(b.player == nil).accessibilityHidden(b.player != nil)
+                Web(web: b.web).id(ObjectIdentifier(b.web)).opacity(b.arrived ? 1 : 0).allowsHitTesting(b.player == nil && b.arrived).accessibilityHidden(b.player != nil || !b.arrived)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(edges: b.player == nil ? [] : .all)
             } else { ScrollView { EmptyFold(title: "Browse without a trace here", message: "Nothing is kept, trackers and scam pages are blocked, and downloads go straight into your vault. Websites and your network can still see your visit.").padding(.top, 50) } }

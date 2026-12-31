@@ -28,6 +28,12 @@ import XCTest
         for _ in 0..<20 { XCTAssertEqual(URL(string: b.address)?.host(), "www.example.com"); try await Task.sleep(for: .milliseconds(50)) }
         b.forget(); XCTAssertEqual(b.address, ""); XCTAssertNil(b.committed); XCTAssertNil(b.opening)
     }
+    func testTheEmptyWhitePageStaysOutOfSight() async throws {
+        let n = Browser(); n.address = "https://127.0.0.1:9/"; n.go(); XCTAssertTrue(n.started); XCTAssertFalse(n.arrived, "nothing has come yet")
+        let failed = await until { n.opening == nil }; XCTAssertTrue(failed); XCTAssertFalse(n.arrived, "a page that never came isn’t shown"); n.forget()
+        let b = try await page(); XCTAssertTrue(b.arrived); b.address = "https://127.0.0.1:9/"; b.go(); XCTAssertTrue(b.arrived, "the page on screen stays while the next one loads")
+        b.forget(); XCTAssertFalse(b.arrived)
+    }
     func testWhatSomeoneTypedIsSaidToBeOpening() async throws {
         let b = try await page(); b.typing = true; b.address = "https://127.0.0.1:9/"; b.go(); XCTAssertEqual(b.opening, "127.0.0.1"); b.typing = false
         XCTAssertEqual(b.address, "https://www.example.com/start", "the old page is still the one showing")

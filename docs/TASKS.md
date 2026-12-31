@@ -205,7 +205,7 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Records: breach alerts last until the password changes, imports keep every detail, dates right in every time zone
 - [x] PDF: cropped parts leave the file, form answers stay, words that aren't found are reported
 - [x] Voice notes survive locking and calls; each hidden face stays hidden
-- [x] Browser: nothing stays in memory after leaving, the address can't be faked, files need a yes
+- [x] Browser: nothing stays in memory after leaving, the address can't be faked, files need a yes; no white flash in dark mode while a page opens
 - [x] New: Recently Deleted for records, and Change password on the site
 - [x] Where a photo was taken is left out of private sends, links, chats and shared vaults
 - [x] Copy the words in a photo or PDF; Word, Excel, PowerPoint and RTF files open in the vault
