@@ -46,7 +46,7 @@ struct EditorPanel: View {
     }
     @ViewBuilder private var looks: some View {
         strip { ForEach(Look.allCases) { l in
-            Button { m.edit.look = l; m.edit.strength = 1; m.commit(); Haptic.select() } label: { VStack(spacing: 5) { Group { if let i = m.looks[l] { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Color.white.opacity(0.1) } }.frame(width: 60, height: 60).clipShape(FoldedSheet(fold: 12, radius: 8)).overlay { if m.edit.look == l { FoldedSheet(fold: 12, radius: 8).stroke(Color.studio, lineWidth: 2.5) } }; Text(l.title).font(.caption2) } }.buttonStyle(.plain).accessibilityLabel(l.title).accessibilityAddTraits(m.edit.look == l ? .isSelected : []).accessibilityIdentifier("look-\(l.rawValue)")
+            Button { m.edit.look = l; m.edit.strength = 1; m.commit(); Haptic.select() } label: { VStack(spacing: 5) { Group { if let i = m.looks[l] { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Color.white.opacity(0.1) } }.frame(width: 60, height: 60).clipShape(FoldedSheet(fold: 12, radius: 8)).contentShape(.rect).overlay { if m.edit.look == l { FoldedSheet(fold: 12, radius: 8).stroke(Color.studio, lineWidth: 2.5) } }; Text(l.title).font(.caption2) } }.buttonStyle(.plain).accessibilityLabel(l.title).accessibilityAddTraits(m.edit.look == l ? .isSelected : []).accessibilityIdentifier("look-\(l.rawValue)")
         } }
         if m.edit.look != .none { StudioSlider(title: "Strength", value: $m.edit.strength, range: 0...1, plain: 1) { m.commit() } }
     }

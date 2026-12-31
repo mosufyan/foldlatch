@@ -49,9 +49,9 @@ struct PDFSaveSheet: View {
                     ForEach(PDFOutput.allCases) { o in
                         Button { withAnimation(.snappy) { output = o }; Haptic.tap() } label: {
                             HStack(spacing: 14) {
-                                Image(systemName: o.symbol).font(.title3).frame(width: 30).foregroundStyle(Color.studio)
+                                Image(systemName: o.symbol).font(.title3).frame(width: 30).foregroundStyle(Color.coral)
                                 VStack(alignment: .leading, spacing: 2) { Text(o.title).foregroundStyle(Color.ink); Text(o.note).font(.footnote).foregroundStyle(Color.inkSoft) }
-                                Spacer(); Image(systemName: output == o ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(output == o ? Color.studio : Color.inkSoft.opacity(0.5))
+                                Spacer(); Image(systemName: output == o ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(output == o ? Color.coral : Color.inkSoft.opacity(0.5))
                             }.contentShape(.rect)
                         }.buttonStyle(.plain).accessibilityAddTraits(output == o ? .isSelected : []).accessibilityIdentifier("pdf-out-\(o.rawValue)")
                     }

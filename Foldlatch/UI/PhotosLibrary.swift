@@ -214,7 +214,7 @@ struct CoverPicker: View {
                     ForEach(photos) { i in
                         let n = picked.firstIndex(of: i.id)
                         Button { tap(i.id) } label: {
-                            Thumb(item: i).aspectRatio(1, contentMode: .fill).clipped().overlay(alignment: .bottomTrailing) {
+                            Thumb(item: i).aspectRatio(1, contentMode: .fill).clipped().contentShape(.rect).overlay(alignment: .bottomTrailing) {
                                 if let n { Text(choice.many ? "\(n + 1)" : "").font(.caption.weight(.bold)).foregroundStyle(.white).frame(width: 26, height: 26).background(Color.coralFill, in: .circle).overlay { if !choice.many { Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white) } }.overlay { Circle().strokeBorder(.white, lineWidth: 2) }.padding(6) }
                             }
                         }.buttonStyle(.plain).accessibilityLabel("Photo from \(i.createdAt.formatted(date: .abbreviated, time: .omitted))").accessibilityAddTraits(n != nil ? .isSelected : []).accessibilityIdentifier("cover-choice")

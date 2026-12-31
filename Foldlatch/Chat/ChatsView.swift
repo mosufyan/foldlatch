@@ -10,7 +10,7 @@ struct Portrait: View {
     var body: some View {
         ZStack {
             if let shown { Image(decorative: shown, scale: 1).resizable().scaledToFill() } else { Color.tint(tint).front; Text(name.first.map { String($0).uppercased() } ?? "?").font(.system(size: size * 0.42, weight: .semibold, design: .serif)).foregroundStyle(Color.night) }
-        }.frame(width: size, height: size).clipShape(FoldedSheet(fold: size * 0.24, radius: size * 0.2)).overlay { FoldFlap(fold: size * 0.24).fill(Color.tint(tint).back) }
+        }.frame(width: size, height: size).clipShape(FoldedSheet(fold: size * 0.24, radius: size * 0.2)).contentShape(.rect).overlay { FoldFlap(fold: size * 0.24).fill(Color.tint(tint).back) }
         .padding(ring ? 5 : 0).overlay { if ring { FoldedSheet(fold: size * 0.27, radius: size * 0.25).stroke(Color.coral, lineWidth: 2.5) } }
         .task(id: picture) { shown = nil; if let picture { shown = await MediaTools.work { MediaTools.downsample(picture, max: 480) } } }.accessibilityHidden(true)
     }

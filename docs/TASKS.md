@@ -207,6 +207,10 @@ One line per request. Updated as work lands. "Built" means the code exists. "Tes
 - [x] Voice notes survive locking and calls; each hidden face stays hidden
 - [x] Browser: nothing stays in memory after leaving, the address can't be faked, files need a yes
 - [x] New: Recently Deleted for records, and Change password on the site
+- [x] Where a photo was taken is left out of private sends, links, chats and shared vaults
+- [x] Copy the words in a photo or PDF; Word, Excel, PowerPoint and RTF files open in the vault
+- [x] A reminder after 30 days without a backup; easy PINs refused; darker coral and Increase Contrast
+- [x] Rows of pictures: the one tapped is the one chosen (saving from a web page, looks, clip strip, collage themes, break-in log)
 - [ ] Voice note while the phone locks and during a call, on a real iPhone
 - [ ] An erase count after the enrolled face is changed, on a real iPhone
 - [ ] Warning about sensitive pictures in chat (needs an entitlement from Apple)

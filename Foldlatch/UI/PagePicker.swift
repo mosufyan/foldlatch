@@ -93,6 +93,7 @@ struct PagePicker: View {
                 .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.coral, lineWidth: on ? 3 : 0) }
                 .overlay(alignment: .topTrailing) { Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title2).symbolRenderingMode(.palette).foregroundStyle(.white, on ? Color.coral : .black.opacity(0.3)).shadow(radius: 2).padding(8) }
                 .scaleEffect(on ? 0.93 : 1)
+                .contentShape(.rect) // a tall picture is only cropped to look at: without this it also takes taps meant for the ones above and below
         }.buttonStyle(.plain).accessibilityLabel(f.video ? (f.seconds > 0 ? "Video, \(Duration.seconds(f.seconds).formatted(.time(pattern: .minuteSecond)))" : "Video") : pixels[f.url].map { "Photo, \(Int($0.width)) by \(Int($0.height))" } ?? "Photo").accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("page-item")
     }
     /// Four at a time, so a page full of pictures doesn't flood the connection.

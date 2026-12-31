@@ -414,7 +414,7 @@ struct BrowserView: View {
     @ViewBuilder private var pill: some View {
         if let n = b.fetching { HStack(spacing: 10) { ProgressView(); Text("Saving \(n)").lineLimit(1).truncationMode(.middle) }.font(.subheadline.weight(.semibold)).padding(12).glassEffect().padding().accessibilityElement(children: .combine).accessibilityIdentifier("browser-fetching") }
         else if b.looking { HStack(spacing: 10) { ProgressView(); Text("Looking for photos and videos") }.font(.subheadline.weight(.semibold)).padding(12).glassEffect().padding().accessibilityElement(children: .combine) }
-        else if b.saved > 0 { Label("\(b.saved) saved to your vault", systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(12).glassEffect().padding().task(id: b.saved) { try? await Task.sleep(for: .seconds(2.5)); if !Task.isCancelled { b.saved = 0 } } }
+        else if b.saved > 0 { Label("\(b.saved) saved to your vault", systemImage: "checkmark").font(.subheadline.weight(.semibold)).padding(12).glassEffect().padding().task(id: b.saved) { AccessibilityNotification.Announcement("\(b.saved) saved to your vault").post(); try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { b.saved = 0 } } }
     }
     private var seen: Bool { found == nil && !shield && scene != .background }
     var body: some View {

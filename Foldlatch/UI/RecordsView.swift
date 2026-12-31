@@ -129,7 +129,9 @@ struct RecordView: View {
                 if let e = r.expires { LabeledContent("Reminder", value: e.formatted(date: .long, time: .omitted)) }
                 if let t = r.tags { LabeledContent("Tags", value: t.joined(separator: ", ")) }
                 if let h = r.history, !h.isEmpty { Section { DisclosureGroup("Earlier secrets", isExpanded: .init(get: { past }, set: { on in if on { checked(r, "Show earlier secrets") { past = true } } else { past = false } })) { ForEach(Array(h.enumerated()), id: \.offset) { _, c in PastRow(change: c) } } } footer: { Text("Kept in case a site refused your new password.") } }
-                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", systemImage: "trash", role: .destructive) { deleting = true } } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
+                Section { Button("Share by link", systemImage: "link") { checked(r, "Share these details") { linking = true } }; Button("Delete record", systemImage: "trash", role: .destructive) { deleting = true }
+                    .confirmationDialog("Delete this record?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete", role: .destructive) { do { let v = r.vault; try store.deleteRecord(id); dismiss(); if let v { Task { try? await store.sync(v) } } } catch { failure = .init(error) } } } message: { Text((r.vault == nil ? "" : "This removes it from the shared vault for everyone, and it goes to the other people’s archives. ") + "It waits in Recently Deleted for 30 days." + (r.passkeys?.isEmpty == false ? " Until you put it back, its passkeys can’t sign you in." : "")) }.failureAlert($failure)
+                 } footer: { Text("Copied details clear from the clipboard after a minute, and never go to your other devices.") }
             }.paperBackground().navigationTitle(r.title.isEmpty ? r.kind.title : r.title)
             .confirmationDialog("Delete this passkey?", isPresented: .init(get: { dropping != nil }, set: { if !$0 { dropping = nil } }), titleVisibility: .visible, presenting: dropping) { k in Button("Delete passkey", role: .destructive) { set { $0.passkeys?.removeAll { $0.id == k.id }; if $0.passkeys?.isEmpty == true { $0.passkeys = nil } } } } message: { k in Text("You won’t be able to sign in to \(k.site) with it again. Make sure you have another way in.") }
             .toolbar {
@@ -143,7 +145,6 @@ struct RecordView: View {
             }
             .navigationDestination(item: $visiting) { BrowserView(start: $0) }
             .sheet(isPresented: $editing) { RecordEditor(record: r) }.sheet(isPresented: $linking) { NavigationStack { InPlus(perk: .links) { LinkView(items: [], records: [r]) } } }
-            .confirmationDialog("Delete this record?", isPresented: $deleting, titleVisibility: .visible) { Button("Delete", role: .destructive) { do { let v = r.vault; try store.deleteRecord(id); dismiss(); if let v { Task { try? await store.sync(v) } } } catch { failure = .init(error) } } } message: { Text((r.vault == nil ? "" : "This removes it from the shared vault for everyone, and it goes to the other people’s archives. ") + "It waits in Recently Deleted for 30 days." + (r.passkeys?.isEmpty == false ? " Until you put it back, its passkeys can’t sign you in." : "")) }.failureAlert($failure)
         }
     }
     /// What makes this login's password worth changing, the most urgent first.

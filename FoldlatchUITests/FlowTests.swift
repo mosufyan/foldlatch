@@ -182,14 +182,18 @@ import XCTest
         wait(hit).tap(); wait(app.buttons["Close"], 20)
     }
     private func share(_ way: String) { wait(app.buttons["viewer-share"], 20).tap(); wait(app.buttons[way]).tap(); wait(app.navigationBars[way]) }
-    private func flip(_ s: XCUIElement) { s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap() }
+    private func flip(_ s: XCUIElement) {
+        // The tab bar floats over the end of a page, and would take the tap.
+        let bar = app.tabBars.firstMatch; for _ in 0..<4 where bar.exists && bar.isHittable && s.frame.maxY > bar.frame.minY - 8 { app.swipeUp(velocity: 400); sleep(1) }
+        s.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
     private func anything(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
     /// The place is offered only for something that has one, and is left out unless it's turned on.
     func testSendPrivatelyLeavesThePlaceOut() {
         start(); onboard(); loaded(30); open("receipt", "Photo,"); share("Send privately"); let sw = app.switches["send-place"]; reach(sw); XCTAssertEqual(sw.value as? String, "0", "left out unless they say so")
         XCTAssertTrue(app.staticTexts["The place is left out of the copy you send. Yours keeps it."].exists); flip(sw); wait(app.staticTexts["They’ll be able to see where it was taken."]); XCTAssertEqual(sw.value as? String, "1"); shot("sp1-on"); tapFront("Cancel")
         // It isn't remembered for the next time.
-        share("Send privately"); reach(sw); XCTAssertEqual(sw.value as? String, "0"); tapFront("Cancel"); wait(app.buttons["Close"]).tap()
+        share("Send privately"); reach(sw); XCTAssertEqual(sw.value as? String, "0"); tapFront("Cancel"); gone(app.navigationBars["Send privately"]); tapFront("Close")
         open("lease", "lease.txt"); share("Send privately"); XCTAssertFalse(sw.waitForExistence(timeout: 5), "a text file has no place"); shot("sp2-none")
     }
     func testCopyTheWords() {
@@ -201,7 +205,7 @@ import XCTest
         start(["-reset", "-seed", "-office"]); onboard(); loaded(30)
         for (query, file, words) in [("moving", "moving.docx", "van at nine"), ("allotment", "allotment.rtf", "garlic in November")] {
             open(query, file); wait(anything("office-page"), 60); XCTAssertFalse(anything("office-failed").exists); sleep(1); shot("of-\(query)")
-            tapFront("More"); wait(app.buttons["Copy the words"]).tap(); let t = wait(app.textViews["words-text"], 30); XCTAssertTrue((t.value as? String ?? "").contains(words), "read: \(t.value ?? "")"); app.buttons["Done"].firstMatch.tap(); gone(t); wait(app.buttons["Close"]).tap()
+            tapFront("More"); wait(app.buttons["Copy the words"]).tap(); let t = wait(app.textViews["words-text"], 30); XCTAssertTrue((t.value as? String ?? "").contains(words), "read: \(t.value ?? "")"); app.buttons["Done"].firstMatch.tap(); gone(t); tapFront("Close")
         }
     }
     /// The card shows when a backup is due, leads to Backup, and stays away once hidden, even after the app is closed.
@@ -230,11 +234,14 @@ import XCTest
         open("receipt", "Photo,"); share("Send privately"); far(app.switches["send-place"]); shot("\(k)02-send-privately"); tapFront("Cancel"); wait(app.buttons["viewer-share"])
         tapFront("More"); wait(app.buttons["Copy the words"]); shot("\(k)03-viewer-more"); app.buttons["Copy the words"].tap(); wait(app.textViews["words-text"], 30); sleep(1); shot("\(k)04-words"); app.buttons["Done"].firstMatch.tap(); gone(app.textViews["words-text"])
         share("Share by link"); let pw = app.textFields["link-password"]; far(pw); replace(pw, "password"); let weak = anything("link-password-weak"); wait(weak); shot("\(k)05-link-weak")
-        let ask = app.switches["Also ask for a password"]; up(ask); flip(ask); wait(app.staticTexts["Send without a password?"]); shot("\(k)06-link-asks"); leaveDialog("Keep it on", "Turn off the password"); tapFront("Cancel"); wait(app.buttons["Close"]).tap()
-        open("moving", "moving.docx"); wait(anything("office-page"), 60); sleep(1); shot("\(k)07-word-file"); app.buttons["Close"].tap()
+        let ask = app.switches["Also ask for a password"]; up(ask); flip(ask); wait(app.staticTexts["Send without a password?"]); shot("\(k)06-link-asks"); leaveDialog("Keep it on", "Turn off the password"); tapFront("Cancel"); gone(app.navigationBars["Share by link"]); tapFront("Close")
+        open("moving", "moving.docx"); wait(anything("office-page"), 60); sleep(1); shot("\(k)07-word-file"); tapFront("Close")
         tab("Records"); let check = app.staticTexts["Password check"].firstMatch; far(check); check.tap(); wait(app.navigationBars["Password check"]); let watch = app.switches["breach-watch"]; far(watch); flip(watch); sleep(2); let hit = app.staticTexts["forum.example"].firstMatch; up(hit); shot("\(k)08-password-check")
         hit.tap(); wait(app.staticTexts["Forum was breached"]); shot("\(k)09-breach-notice"); let delete = app.buttons["Delete record"]; far(delete); delete.tap(); wait(app.staticTexts["It waits in Recently Deleted for 30 days."]); shot("\(k)10-delete-record"); app.buttons["Delete"].firstMatch.tap(); wait(app.navigationBars["Password check"]); back()
-        wait(app.navigationBars["Records"]); app.buttons["More"].firstMatch.tap(); let trash = wait(app.buttons["Recently Deleted"]); for _ in 0..<4 where !trash.isHittable { app.swipeUp(velocity: 400) }; trash.tap(); wait(app.buttons["Put back forum.example"]); shot("\(k)11-recently-deleted"); back()
+        wait(app.navigationBars["Records"]); app.buttons["More"].firstMatch.tap(); let trash = app.buttons["Recently Deleted"]
+        // In very large text the menu itself scrolls.
+        for _ in 0..<6 where !trash.exists || !trash.isHittable { app.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.55)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: .init(dx: 0.4, dy: 0.2))); sleep(1) }
+        wait(trash).tap(); wait(app.buttons["Put back forum.example"]); shot("\(k)11-recently-deleted"); back()
         tab("Tools"); let pdf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'PDF'")).firstMatch; far(pdf); let bar = app.tabBars.firstMatch; for _ in 0..<4 where bar.exists && pdf.frame.maxY > bar.frame.minY - 8 { app.swipeUp(velocity: 400); sleep(1) }; pdf.tap()
         pick(2); app.buttons["Next"].tap(); wait(app.textFields["pdf-name"], 30); sleep(2); wait(app.buttons["Save"]).tap(); wait(app.buttons["pdf-save-now"]); sleep(1); shot("\(k)12-pdf-save"); let red = app.textFields["pdf-redact"]; far(red); red.tap(); red.typeText("Zebra\n"); shot("\(k)13-pdf-words"); app.buttons["pdf-save-now"].tap()
         wait(app.alerts["Some words weren’t found"], 60); shot("\(k)14-pdf-not-found")
@@ -264,7 +271,11 @@ import XCTest
         app.buttons["Remove favourite"].tap(); wait(app.buttons["Favourite"]); wait(app.buttons["Close"]).tap(); wait(app.buttons["Collections"])
     }
     func reach(_ e: XCUIElement, _ tries: Int = 6) { for _ in 0..<tries where !e.exists || !e.isHittable { app.swipeUp(velocity: 600) }; wait(e) }
-    func replace(_ f: XCUIElement, _ text: String) { f.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap(); f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (f.value as? String ?? "").count + 2)); f.typeText(text) }
+    /// Goes round again if something is left: in very large text the end of a long word is out of sight, so the first tap lands in its middle.
+    func replace(_ f: XCUIElement, _ text: String) {
+        for _ in 0..<4 where f.value as? String != text { f.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap(); f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: (f.value as? String ?? "").count + 2)); f.typeText(text) }
+        XCTAssertEqual(f.value as? String, text)
+    }
     private func entry(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
     private func record(_ title: String, _ fields: [(String, String)]) { wait(app.buttons["Add"].firstMatch).tap(); wait(app.buttons["Login"]).tap(); let t = wait(app.textFields["Title"]); t.tap(); t.typeText(title); for (k, v) in fields { fill(k, v) }; app.buttons["Save"].tap(); wait(app.staticTexts[title]) }
     private var binEmpty: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'The trash is empty'")).firstMatch }
@@ -298,7 +309,7 @@ import XCTest
     /// A login on the breached list says so, from the Guide's Try it as well, until its owner says the password was changed.
     func testBreachNotice() {
         start(["-reset", "-seed", "-breached"]); onboard(); loaded(30); tab("Tools"); wait(app.buttons["guide"]).tap(); let page = app.buttons["guide-breach"]; reach(page, 14); page.tap(); wait(app.buttons["how-it-works"]).tap(); sleep(1); reach(app.buttons["Try it"].firstMatch); app.buttons["Try it"].firstMatch.tap()
-        wait(app.navigationBars["Password check"]); XCTAssertFalse(app.staticTexts["Site was breached"].exists, "nothing is looked up until it’s turned on"); let watch = app.switches["breach-watch"]; reach(watch); watch.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        wait(app.navigationBars["Password check"]); XCTAssertFalse(app.staticTexts["Site was breached"].exists, "nothing is looked up until it’s turned on"); let watch = app.switches["breach-watch"]; reach(watch); flip(watch)
         let hit = app.staticTexts["forum.example"].firstMatch; for _ in 0..<4 where !hit.exists || !hit.isHittable { app.swipeDown(velocity: 500); sleep(1) }; wait(hit, 20); wait(app.staticTexts["Site was breached"]); shot("bn1-check"); hit.tap()
         wait(app.navigationBars["forum.example"]); wait(app.staticTexts["Forum was breached"]); wait(app.buttons["change-on-site"].firstMatch); shot("bn2-login"); app.buttons["breach-done"].tap(); gone(app.staticTexts["Forum was breached"]); XCTAssertFalse(app.buttons["breach-done"].exists)
         back(); wait(app.navigationBars["Password check"]); gone(app.staticTexts["Site was breached"]); shot("bn3-cleared")
@@ -427,7 +438,7 @@ import XCTest
         wait(app.descendants(matching: .any)["editor-photo"], 20); shot("c0-editor"); app.buttons["Improve automatically"].tap(); wait(app.sliders["slider-Exposure"]).adjust(toNormalizedSliderPosition: 0.65); XCTAssertTrue(app.buttons["Undo"].isEnabled); shot("c1-adjust")
         for t in ["looks", "crop", "hide", "mend", "mark", "area", "curve", "colours"] {
             let b = app.buttons["tool-\(t)"]; if ["area", "curve", "colours"].contains(t) { drag(0.9, 0.93, 0.1, 0.93); sleep(1) }; wait(b).tap()
-            switch t { case "looks": wait(app.buttons["look-dusk"]).tap(); case "crop": app.buttons["Turn"].tap(); app.buttons["Square"].tap(); app.buttons["Mirror"].tap(); case "hide": app.buttons["Find private details"].tap(); wait(app.buttons["hide-places"], 30).tap(); sleep(1); shot("c2-hide-signs"); XCTAssertFalse(app.buttons["hide-background"].exists, "no people, so no background choice"); drag(0.35, 0.3, 0.6, 0.4); case "mend": app.descendants(matching: .any)["editor-photo"].tap(); case "mark": drag(0.3, 0.45, 0.7, 0.5); case "area": app.buttons["Add an area"].tap(); case "curve": drag(0.5, 0.78, 0.45, 0.74); default: app.sliders["slider-Hue"].adjust(toNormalizedSliderPosition: 0.8) }
+            switch t { case "looks": wait(app.buttons["look-dusk"]).tap(); XCTAssertTrue(app.buttons["look-dusk"].isSelected); case "crop": app.buttons["Turn"].tap(); app.buttons["Square"].tap(); app.buttons["Mirror"].tap(); case "hide": app.buttons["Find private details"].tap(); wait(app.buttons["hide-places"], 30).tap(); sleep(1); shot("c2-hide-signs"); XCTAssertFalse(app.buttons["hide-background"].exists, "no people, so no background choice"); drag(0.35, 0.3, 0.6, 0.4); case "mend": app.descendants(matching: .any)["editor-photo"].tap(); case "mark": drag(0.3, 0.45, 0.7, 0.5); case "area": app.buttons["Add an area"].tap(); case "curve": drag(0.5, 0.78, 0.45, 0.74); default: app.sliders["slider-Hue"].adjust(toNormalizedSliderPosition: 0.8) }
             sleep(1); shot("c2-\(t)")
         }
         app.buttons["Undo"].tap(); app.buttons["Redo"].tap(); app.buttons["Save"].tap(); wait(app.buttons["Save as a copy"]).tap(); wait(app.buttons["Favourite"], 30); shot("c3-saved"); app.buttons["Close"].tap(); wait(app.navigationBars["Library"])
@@ -483,7 +494,7 @@ import XCTest
     }
     /// Keep editing. Where iOS shows the question as a bubble it has no such button, and a tap outside means the same.
     private func stay() { leaveDialog("Keep editing", "Discard changes") }
-    private func leaveDialog(_ keep: String, _ other: String) { let k = app.buttons[keep].firstMatch; if k.exists { k.tap() } else { app.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.95)).tap() }; gone(app.buttons[other]) }
+    private func leaveDialog(_ keep: String, _ other: String) { let k = app.buttons[keep].firstMatch; if k.exists { k.tap() } else { app.coordinate(withNormalizedOffset: app.keyboards.firstMatch.exists ? .init(dx: 0.02, dy: 0.5) : .init(dx: 0.5, dy: 0.95)).tap() }; gone(app.buttons[other]) }
     /// Uses the Foldlatch website, which has photos and videos, so it needs the internet.
     func testBrowserSavesPhotosByPicture() {
         start(); onboard(); tab("Tools"); wait(app.navigationBars["Tools"]); tool("Private browser"); wait(app.navigationBars["Browser"])
@@ -494,9 +505,10 @@ import XCTest
         XCTAssertTrue(app.buttons["page-album"].label.contains("From the web"))
         XCTAssertTrue(app.navigationBars.staticTexts.matching(NSPredicate(format: "label CONTAINS 'photo' OR label CONTAINS 'video'")).firstMatch.exists)
         let kinds = app.segmentedControls["page-kind"]; if kinds.exists { kinds.buttons.element(boundBy: 2).tap(); sleep(1); shot("w1-videos"); XCTAssertTrue(items.firstMatch.label.hasPrefix("Video")); kinds.buttons.element(boundBy: 0).tap() }
-        for k in 0..<3 { items.element(boundBy: k).tap() }; shot("w2-chosen")
-        wait(app.buttons["Save 3 items"]).tap(); wait(app.staticTexts["3 saved to your vault"], 90); shot("w3-saved")
+        for k in 0..<3 { items.element(boundBy: k).tap(); XCTAssertTrue(items.element(boundBy: k).isSelected, "the one that was tapped is the one chosen") }; shot("w2-chosen")
+        wait(app.buttons["Save 3 items"]).tap(); gone(app.buttons["page-save"], 180); shot("w3-saved")
         app.buttons["browser-save-media"].tap(); wait(items.element(boundBy: 0), 30); XCTAssertTrue(app.buttons["page-album"].label.contains("From the web"), "remembers where things go"); app.buttons["Cancel"].tap()
+        tab("Library"); albums(); let web = app.staticTexts["From the web"].firstMatch; reach(web); web.tap(); wait(app.navigationBars["From the web"]); let kept = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video' OR label BEGINSWITH 'Photo'")); wait(kept.element(boundBy: 2), 20); XCTAssertEqual(kept.count, 3, "all three are in the vault"); shot("w4-kept")
     }
     private func openFilm(_ more: [String] = []) {
         start(["-reset", "-browserfilm"] + more); onboard(); tab("Tools"); wait(app.navigationBars["Tools"]); tool("Private browser"); wait(app.navigationBars["Browser"])
@@ -716,7 +728,7 @@ import XCTest
         app.buttons["vtool-speed"].tap(); app.buttons["2×"].tap(); XCTAssertTrue(app.staticTexts["Sped up. Voices keep their own pitch."].exists); shot("v4-speed")
         app.buttons["vtool-faces"].tap(); app.switches["video-faces"].switches.firstMatch.tap(); sleep(1); shot("v5-faces")
         app.buttons["vtool-text"].tap(); let w = app.textFields["video-words"]; w.tap(); w.typeText("Day one"); app.buttons["Label"].tap(); app.buttons["Top"].tap(); sleep(2); shot("v6-text")
-        app.buttons["vtool-sound"].tap(); app.buttons["Fade in"].tap(); sleep(1); shot("v7-sound")
+        let sound = app.buttons["vtool-sound"]; for _ in 0..<3 where !sound.isHittable { app.buttons["vtool-text"].swipeLeft(); sleep(1) }; sound.tap(); app.buttons["Fade in"].tap(); sleep(1); shot("v7-sound")
         app.buttons["Play"].firstMatch.tap(); sleep(2); app.buttons["Pause"].firstMatch.tap(); sleep(1); shot("v8-played")
         app.buttons["video-save"].tap(); wait(app.buttons["Save this frame as a photo"]).tap(); wait(app.staticTexts["Saved to your library"], 30); shot("v9-frame")
         app.buttons["video-save"].tap(); wait(app.buttons["Save as a copy"]).tap(); wait(app.navigationBars["Edit a video"], 120)
@@ -731,7 +743,7 @@ import XCTest
     }
     /// A video in the viewer plays with its own controls, zooms with a double-tap, and zooms back out.
     func testVideoZooms() {
-        start(); onboard(); loaded(30); sleep(8); let v = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; for _ in 0..<6 where !v.exists || !v.isHittable { app.swipeUp() }; wait(v).tap()
+        start(); onboard(); loaded(30); sleep(8); let v = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Video'")).firstMatch; _ = v.waitForExistence(timeout: 60); for _ in 0..<6 where !v.exists || !v.isHittable { app.swipeUp() }; wait(v).tap()
         let stage = wait(app.descendants(matching: .any)["video-stage"], 20); wait(app.buttons["video-play"]); sleep(1); shot("z0-video")
         app.buttons["video-play"].tap(); sleep(2); XCTAssertFalse(app.buttons["video-play"].exists, "playing hides the big play button")
         let spot = stage.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)); stage.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("z1-zoomed"); spot.doubleTap(); sleep(1); spot.doubleTap(); sleep(1); shot("z2-closer")
@@ -798,10 +810,10 @@ import XCTest
     }
     /// With the screenshot shield on, as on a real phone: tapping opens, and holding brings up the reactions and "Take back".
     func testChatTouchesUnderTheShield() {
-        chat([]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); let mine = app.staticTexts["Good. Nobody else ever should."]; wait(mine); for _ in 0..<4 where !mine.isHittable { app.swipeDown(velocity: 500) }
+        chat([]); let ana = app.buttons["talk-Ana"]; wait(ana, 30); wait(app.staticTexts["Sent you a video"], 40); ana.tap(); let mine = app.staticTexts["Good. Nobody else ever should."]; wait(app.descendants(matching: .any)["message"].firstMatch); sleep(2); for _ in 0..<6 where !mine.exists || !mine.isHittable { app.swipeDown(velocity: 500) }; wait(mine)
         sleep(1); shot("c70-before-hold"); mine.press(forDuration: 0.5); wait(app.buttons["Take back"]); app.buttons["Cancel"].firstMatch.tap()
         let photo = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Photo, 10 seconds'")).firstMatch; photo.press(forDuration: 0.5); wait(app.buttons["React with ❤️"]); XCTAssertFalse(app.buttons["Take back"].exists, "it isn't mine"); app.buttons["Cancel"].firstMatch.tap(); photo.tap(); wait(app.staticTexts["You have 10 seconds"]); app.buttons["Not now"].tap()
-        let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("ping"); app.buttons["Send"].tap(); wait(app.staticTexts["pong"], 15); app.staticTexts["pong"].press(forDuration: 0.5); wait(app.buttons["React with ❤️"]).tap(); wait(app.staticTexts["Reactions ❤️"]); app.staticTexts["ping"].press(forDuration: 0.5); wait(app.buttons["Take back"]).tap(); wait(app.staticTexts["You took this back"], 15)
+        let box = app.descendants(matching: .any)["message"].firstMatch; wait(box).tap(); box.typeText("ping"); app.buttons["Send"].tap(); wait(app.staticTexts["pong"], 15); app.staticTexts["pong"].press(forDuration: 0.5); wait(app.buttons["React with ❤️"]).tap(); wait(app.staticTexts["Reactions ❤️"]); gone(app.buttons["React with ❤️"]); app.staticTexts["ping"].press(forDuration: 0.5); wait(app.buttons["Take back"]).tap(); wait(app.staticTexts["You took this back"], 15)
     }
     /// From an empty list to a first chat, with the rules, the code and the question who it is.
     func testChatBeginning() {
@@ -838,13 +850,14 @@ import XCTest
 
     /// With Plus on sale, someone new meets the offer, while security and what they already have stay open.
     /// The Island and the Lock Screen may say the vault is locking, and nothing about what is in it.
-    func testIslandCountsDownAndLocks() {
-        start(); onboard(); loaded(30); tab("Settings"); let island = wait(app.switches["Show status in Dynamic Island"]); if island.value as? String == "0" { island.switches.firstMatch.tap() }
+    func testIslandCountsDownAndLocks() throws {
+        start(); try XCTSkipIf(app.windows.firstMatch.frame.width < 393, "this iPhone has no Dynamic Island"); onboard(); loaded(30); tab("Settings"); let island = wait(app.switches["Show status in Dynamic Island"]); if island.value as? String == "0" { island.switches.firstMatch.tap() }
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lock when I leave'")).firstMatch.tap(); wait(app.buttons["After 20 seconds"]).tap(); sleep(1)
-        XCUIDevice.shared.press(.home); sleep(4); let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "i0-compact"; a.lifetime = .keepAlways; add(a)
-        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"); phone.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.04)).press(forDuration: 1.2); sleep(1)
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard"), lock = phone.buttons["Lock vault"]; XCUIDevice.shared.press(.home); sleep(4); let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = "i0-compact"; a.lifetime = .keepAlways; add(a)
+        // A busy Mac can take a few seconds to put the island up.
+        for _ in 0..<4 where !lock.exists { phone.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.04)).press(forDuration: 1.2); _ = lock.waitForExistence(timeout: 2) }
         let b = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); b.name = "i1-expanded"; b.lifetime = .keepAlways; add(b)
-        wait(phone.buttons["Lock vault"]).tap(); sleep(2); app.activate(); wait(app.staticTexts["Enter your PIN"])
+        wait(lock).tap(); sleep(2); app.activate(); wait(app.staticTexts["Enter your PIN"])
     }
     func testPlus() {
         start(["-reset", "-seed", "-plus"]); onboard(); loaded(30); tab("Tools"); tool("Clip"); wait(app.staticTexts["Clips and GIFs are part of Plus"]); shot("p0-offer"); tapFront("Not now"); wait(app.navigationBars["Tools"])

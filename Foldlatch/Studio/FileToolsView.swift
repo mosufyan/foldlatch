@@ -303,7 +303,7 @@ struct VideoStudio: View {
                 strip { ForEach(Look.allCases) { l in
                     Button { c.grade.look = l; c.grade.strength = 1; Haptic.select() } label: {
                         VStack(spacing: 5) {
-                            Group { if let i = looks[l] { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Color.white.opacity(0.1) } }.frame(width: 60, height: 60).clipShape(FoldedSheet(fold: 12, radius: 8))
+                            Group { if let i = looks[l] { Image(decorative: i, scale: 1).resizable().scaledToFill() } else { Color.white.opacity(0.1) } }.frame(width: 60, height: 60).clipShape(FoldedSheet(fold: 12, radius: 8)).contentShape(.rect)
                                 .overlay { if c.grade.look == l { FoldedSheet(fold: 12, radius: 8).stroke(Color.studio, lineWidth: 2.5) } }
                             Text(l.title).font(.caption2).foregroundStyle(c.grade.look == l ? .white : .white.opacity(0.65))
                         }
